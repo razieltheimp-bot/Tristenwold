@@ -39,7 +39,7 @@ public partial class Main : Node3D
     bool InTavern => _indoors is { IsTavern: true } || _area is "The Gallows Perch" or "The Salt Barrel" or "The Gilded Flagon" or "The Scholar's Rest";
     string? _deviantJson;
     bool _limitWasReady;
-    double _clock, _lastScore, _fightMusicUntil, _lastRespawnCheck, _lastReveal, _lastPlaces, _lastSave, _lastMoved, _lastTold;
+    double _clock, _lastScore, _fightMusicUntil, _lastRespawnCheck, _lastReveal, _lastPlaces, _lastSave, _lastMoved, _lastTold, _councilsAt = double.MinValue;
     Moved? _told;
     Visitors _visitors = null!;
     readonly Dictionary<Lair, List<Enemy>> _lairs = [];
@@ -464,6 +464,7 @@ public partial class Main : Node3D
             () => _raids.Seen.Select(Raids.Get).OfType<Raid>().Select(r => (r.X, r.Z, r.Name)),
             () => _cave is { } cave ? cave.Chart(_player) : _atSea is { } sea ? sea.DeckChart(_player) : null, // inside something, the map is its plan
             Belongings);
+        _hud.MapHoldings(Holdings);
 
         _tracker = new EncounterTracker(
             (area, enemies) => _client?.Send(new EncounterStarted(area, enemies, _player.Hero.Level)),
@@ -899,11 +900,13 @@ public partial class Main : Node3D
             if (_hud.JournalShowing) _hud.ToggleWindow(); // J again closes it
             else { _hud.ShowJournal(_journal, StoryLine(pos)); _hud.OpenJournal(); }
         }
+        if (_hud.WindowOpen && _clock - _councilsAt > 2) { _councilsAt = _clock; _hud.ShowCouncils(CouncilsPage()); } // the Councils page, kept current while it's open
         if (Input.IsActionJustPressed("party") && !_hud.Talking) ShowParty();
         if (Input.IsActionJustPressed("skills") && !_hud.Talking) ShowSkills();
         if (Input.IsActionJustPressed("pack") && !_hud.Talking) ShowPack();
         if (Input.IsActionJustPressed("drink")) QuickDrink();
-        if (Input.IsActionJustPressed("draw_on") && !_hud.Talking) DrawOnHeroes();
+        TendDrawKey(delta);
+        _hud.FightReady(_drawn && !_player.Downed);
         if (Input.IsActionJustPressed("summon") && !_hud.Talking) CallSummon();
         if (Input.IsActionJustPressed("ride")) ToggleRide();
         if (Input.IsActionJustPressed("rest") && !_tracker.InFight) Rest();

@@ -219,6 +219,7 @@ public sealed partial class CityEconomy
     {
         var rng = new Rng(Seed ^ (ulong)Day * 31 ^ (ulong)Halls.Count);
         foreach (var h in Halls.Values) News.AddRange(Gameplay.Halls.Tick(h, seconds, Day, rng));
+        TendColonyCouncils();
     }
 
     /// <summary>Whether a new hall may stand here: clear of the others.</summary>
@@ -236,6 +237,7 @@ public sealed partial class CityEconomy
                 {
                     var council = CouncilOf(Halls[key].Town);
                     council.Name = h.Name;
+                    council.Colony = true;
                     if (!council.Heroes.Contains(h.Owner)) council.Heroes.Add(h.Owner);
                 }
                 News.Add($"{h.Hero} has founded {h.Name}.");

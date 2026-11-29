@@ -62,10 +62,14 @@ public partial class Main
     /// <summary>Something already done to our copy of the city, told to the server.</summary>
     public void Report(CityAction a) => Share(a);
 
-    /// <summary>What we just did to our copy of the city, done to the server's too (on a server).</summary>
+    /// <summary>
+    /// What we just did to our copy of the city, done to the server's too (on a server). Out of touch for a moment, it
+    /// waits with the link and goes as soon as we're back, rather than being lost (a seat taken at a council, say, that
+    /// the server's next word would otherwise wipe).
+    /// </summary>
     void Share(CityAction a)
     {
-        if (_sharedCity && _client?.Status == ClientStatus.Connected) _client.Send(new CityTrade(a));
+        if (_sharedCity && _client is { Status: not ClientStatus.Rejected }) _client.Send(new CityTrade(a));
     }
     public Workings WorkingsNode => _workings;
 

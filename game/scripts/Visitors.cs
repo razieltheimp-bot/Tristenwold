@@ -89,6 +89,31 @@ public partial class Visitors : Node3D
         }
     }
 
+    /// <summary>
+    /// A player who's struck this hero, though this game hasn't heard where they are (they've only just come near, or
+    /// word of them went stale): a stand-in for them here, unseen until their next word, so the blow still counts and
+    /// this hero can hit back. The server only passes on blows between players who are both on.
+    /// </summary>
+    public Enemy Ensure(string player, Vector3 near)
+    {
+        if (StandIn(player) is { } known) return known;
+        var v = new Visitor { Name = $"Visitor_{player}", Player = player };
+        _here[player] = v;
+        AddChild(v);
+        v.Position = v.Target = near;
+        v.Heard = _clock;
+        v.AddChild(v.Stand = Enemy.ForHero(player, player));
+        v.Stand.GlobalPosition = near;
+        return v.Stand;
+    }
+
+    /// <summary>Why a blow at this player can't land, if it can't: they're in a tavern, or already down.</summary>
+    public string? WhyNot(string player) =>
+        _here.TryGetValue(player, out var v) ? v.Safe ? "is in a tavern, where nobody's blows land" : v.Down ? "is already down" : null : null;
+
+    /// <summary>Whether a player is about but in the shadows, where nobody can pick them out to strike.</summary>
+    public bool AnyHiddenWithin(Vector3 at, float range) => _here.Values.Any(v => v.Hidden && v.Position.DistanceTo(at) < range);
+
     public void Seen(string player, Moved where)
     {
         if (!_here.TryGetValue(player, out var v))
@@ -140,6 +165,8 @@ public partial class Visitors : Node3D
         bool _marked;
         /// <summary>In the shadows: not drawn, no name over them, and not there to be struck.</summary>
         public bool Hidden;
+        /// <summary>In a tavern, or knocked down, as they last said: blows at them don't land.</summary>
+        public bool Safe, Down;
 
         /// <summary>Gone from the game, and left standing where they were.</summary>
         public bool Asleep;
@@ -210,6 +237,7 @@ public partial class Visitors : Node3D
             _speed = m.Speed;
             if (_plate is not null && _plate.Text != m.Name && !Asleep) _plate.Text = m.Name;
             Hidden = m.Hidden;
+            (Safe, Down) = (m.Safe, m.Down);
             if (_figure is not null) _figure.Visible = !Hidden;
             if (_plate is not null) _plate.Visible = !Hidden;
             if (m.Clip is { } clip && m.Beat != _beat)
@@ -273,6 +301,8 @@ public partial class Visitors : Node3D
             else moved = 0;
             Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _yaw, (float)Math.Min(1, delta * 10)), 0);
             _figure?.Move(Math.Min(moved, Math.Max(_speed, 0.5f) * 1.2f) is var pace2 && far > 0.05f ? Math.Max(pace2, 0.6f) : 0, true, false);
+            // What's struck is where they last said they were, not the figure easing along behind them.
+            if (IsInstanceValid(Stand)) Stand.GlobalPosition = Target;
         }
     }
 }

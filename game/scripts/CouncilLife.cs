@@ -21,25 +21,36 @@ public partial class Main
         var council = _city.CouncilOf(town);
         var me = _player.Company;
         yield return ("Who sits on the council here?", () => Say(person, CouncilSays(town, name, council)));
+        foreach (var o in TableTalk(person, town, name)) yield return o;
+        if (council.Ruler == me) yield break;
+        if (!council.Heroes.Contains(me))
+            yield return ("I'd like to speak to the council about joining it.", () => AskForSeat(person, town, name));
+        if (person.Npc.Id.EndsWith(TownCouncils.ClerkId) || !council.Members.ContainsKey(person.Npc.Id)) yield break;
+        yield return ($"Draw on {person.Npc.First}, to the death.", () => CouncilBlood(person, town, name));
+    }
+
+    /// <summary>
+    /// What a hero at a council's table can do there: collect what it voted them; rule it, if they're the last at it (the
+    /// purse, the raiders); or put motions and vote, if they share it. A councillor or the clerk offers it, and so does a
+    /// colony's reeve, for the colony's own council.
+    /// </summary>
+    IEnumerable<(string, Action)> TableTalk(Person person, string town, string name)
+    {
+        var council = _city.CouncilOf(town);
+        var me = _player.Company;
         if (council.Owed.GetValueOrDefault(me) is > 0 and var owed)
             yield return ($"Collect what the council voted you ({owed} crowns).", () => CollectOwed(person, town));
         if (council.Ruler == me)
         {
-            yield return ($"Open the town's purse ({council.Purse} crowns).", () => TakePurse(person, town));
+            yield return ($"Open {(council.Colony ? "the colony's" : "the town's")} purse ({council.Purse} crowns).", () => TakePurse(person, town));
             yield return ("Send out raiders.", () => ChooseRaid(person, town, name, sure: true));
             yield break;
         }
-        if (!council.Heroes.Contains(me))
-            yield return ("I'd like to speak to the council about joining it.", () => AskForSeat(person, town, name));
-        else if (_city.MayPropose(town, me))
-        {
-            foreach (var m in council.Motions.Where(m => !(m.Kind == MotionKind.Unseat && m.Target == me)).ToList())
-                yield return ($"Vote on {(m.By == me ? "your" : m.By + "'s")} motion to {_city.Said(m)}{(m.Votes.TryGetValue(me, out var mine) ? $" (you voted {(mine ? "for" : "against")})" : "")}.", () => VoteOn(person, town, m.Id));
-            yield return ("I want the council to send out raiders.", () => ChooseRaid(person, town, name, sure: false));
-            yield return ("Put a motion to the council.", () => ChooseMotion(person, town, name));
-        }
-        if (person.Npc.Id.EndsWith(TownCouncils.ClerkId) || !council.Members.ContainsKey(person.Npc.Id)) yield break;
-        yield return ($"Draw on {person.Npc.First}, to the death.", () => CouncilBlood(person, town, name));
+        if (!_city.MayPropose(town, me)) yield break;
+        foreach (var m in council.Motions.Where(m => !(m.Kind == MotionKind.Unseat && m.Target == me)).ToList())
+            yield return ($"Vote on {(m.By == me ? "your" : m.By + "'s")} motion to {_city.Said(m)}{(m.Votes.TryGetValue(me, out var mine) ? $" (you voted {(mine ? "for" : "against")})" : "")}.", () => VoteOn(person, town, m.Id));
+        yield return ("I want the council to send out raiders.", () => ChooseRaid(person, town, name, sure: false));
+        yield return ("Put a motion to the council.", () => ChooseMotion(person, town, name));
     }
 
     string CouncilSays(string town, string name, TownCouncil council)
@@ -159,14 +170,29 @@ public partial class Main
     /// <summary>Where to send raiders, and what for. A ruler just gives the word; a seat at the table has to carry the others.</summary>
     void ChooseRaid(Person person, string town, string name, bool sure)
     {
-        if (!_city.MayRaid(town)) { Say(person, "They've not long been out. Nobody's going back on the road this week."); return; }
+        if (!_city.MayRaid(town)) { Say(person, $"They've not long been out. Nobody's going back on the road for {_city.RaidWait(town)} day{(_city.RaidWait(town) == 1 ? "" : "s")} yet (a day's ten minutes)."); return; }
+        // A colony that's never raided is left alone; the first raiders it sends make it fair game.
+        if (_city.CouncilOf(town) is { Colony: true, Raider: false })
+        {
+            _hud.Talk($"The raiders of {name}", $"Nobody has ever raided {name}, because {name} has never raided anybody. Send raiders out once, and it's fair game from then on: towns, and the deviants that sit at their tables, can come for it, its stores, its till, the place itself.",
+            [
+                ($"Raise them anyway.", () => PickRaid(person, town, name, sure)),
+                ("Leave it be.", () => Say(person, "As you say. Quiet's worth something.")),
+            ]);
+            return;
+        }
+        PickRaid(person, town, name, sure);
+    }
+
+    void PickRaid(Person person, string town, string name, bool sure)
+    {
         var options = _city.Neighbours(town).Take(6).Select(id =>
         {
-            var there = _city.CouncilOf(id).Name is { Length: > 0 } n ? n : _trade.Towns.GetValueOrDefault(id)?.Name ?? id;
+            var there = _city.PlaceCalled(id);
             return ($"Raid {there}", (Action)(() => RaidFor(person, town, name, id, there, sure)));
         }).ToList();
         options.Add(("Not today.", () => Say(person, "As you say.")));
-        _hud.Talk($"The raiders of {name}", "Towns remember who raided them, and a bad enough name brings the neighbours down on you together.", [.. options]);
+        _hud.Talk($"The raiders of {name}", "Towns remember who raided them, and a bad enough name brings the neighbours down on you together. What happened shows in the journal, under Councils.", [.. options]);
     }
 
     void RaidFor(Person person, string town, string name, string on, string there, bool sure)
@@ -175,10 +201,11 @@ public partial class Main
         {
             // A seat at the table puts it to a vote.
             if (!sure) { Put(person, town, MotionKind.Raid, on, aim); return; }
+            var news = _city.News.Count;
             DoCity(CityAction.TownRaid(town, on, aim, _player.Company));
-            Repute.Deed(-3, on);
+            if (!Settling.IsColony(on)) Repute.Deed(-3, on);
             Save();
-            Say(person, _city.News.LastOrDefault() ?? "They've gone.");
+            Say(person, _city.News.Count > news ? _city.News[^1] : "They can't go. Not there, not now.");
         });
         _hud.Talk($"Raid {there}", "What for?",
         [
@@ -188,6 +215,100 @@ public partial class Main
             ("Leave it.", () => Say(person, "As you say.")),
         ]);
     }
+
+    // ---- the Councils page ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The journal's Councils page: every council this hero rules or sits on (their colonies' too), and every one a
+    /// deviant threw them off. For each, its purse, when its raiders can go out again, what it holds and who pays it, who
+    /// it answers to, its name with its neighbours, what's before it, and how its last raids went.
+    /// </summary>
+    public List<(string Head, string Body, IReadOnlyList<(string Label, Action Act)> Votes)> CouncilsPage()
+    {
+        var me = _player.Company;
+        var rows = new List<(string, string, IReadOnlyList<(string, Action)>)>();
+        string Called(string id) => _city.PlaceCalled(id);
+        foreach (var (town, c) in _city.Councils.Where(c => c.Value.Heroes.Contains(me)).OrderBy(c => c.Value.Colony ? 0 : 1).ThenBy(c => Called(c.Key), StringComparer.Ordinal))
+        {
+            var name = Called(town);
+            var others = c.Heroes.Where(h => h != me).ToList();
+            var head = c.Ruler == me ? $"{name}: you rule it" : $"{name}: you sit on its council, with {string.Join(", ", others.Concat(c.Living).DefaultIfEmpty("nobody"))}";
+            if (c.Warlord is { } lord) head += $" (and {lord.Name}, a deviant)";
+            var lines = new List<string> { TownSays(town, c), $"Purse: {c.Purse} crowns{(c.Owed.GetValueOrDefault(me) is > 0 and var owed ? $"; {owed} voted you, waiting to be collected there" : "")}." };
+            var wait = _city.RaidWait(town);
+            lines.Add(wait == 0 ? "Its raiders are ready to go out." : $"Its raiders are back on the road in {wait} day{(wait == 1 ? "" : "s")} (about {wait * 10} min).");
+            if (c.Holds.Count > 0) lines.Add($"Holds {string.Join(", ", c.Holds.Select(Called).Order())}: each pays it a quarter of what it earns.");
+            if (c.Tribute.Count > 0) lines.Add($"Paid tribute by {string.Join(", ", c.Tribute.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{Called(t.Key)} ({Math.Max(0, t.Value - _city.Day)} days left)"))}.");
+            if (_city.Overlord(town) is { } over) lines.Add($"Answers to {Called(over)}, which takes a quarter of what it earns. Beat {Called(over)} in a raid to be out from under it.");
+            if (_city.TributeTo(town) is { } payee) lines.Add($"Pays tribute to {Called(payee)}.");
+            if (c.Colony) lines.Add(c.Raider ? "It has sent raiders out, so it's fair game: towns and deviants can raid it." : "It has never sent raiders out, so nobody raids it.");
+            lines.Add(c.Standing <= CityEconomy.BadName ? "Its name is mud: its neighbours are talking of banding together against it."
+                : c.Standing < 0 ? $"Its name with its neighbours is poor ({c.Standing:0.0}); quiet weeks mend it." : "Its name with its neighbours is sound.");
+            var votes = new List<(string, Action)>();
+            foreach (var m in c.Motions)
+            {
+                var mine = m.Votes.TryGetValue(me, out var v) ? v ? " You voted for it." : " You voted against it." : " You haven't voted.";
+                lines.Add($"Before its council: {(m.By == me ? "your" : m.By + "'s")} motion to {_city.Said(m)} ({Tally(c, m)}).{(m.Kind == MotionKind.Unseat && m.Target == me ? " It's about you, so you've no vote on it." : mine)}");
+                if (m.Kind == MotionKind.Unseat && m.Target == me) continue;
+                var id = m.Id;
+                if (!m.Votes.TryGetValue(me, out var was) || !was) votes.Add(($"Vote for {(m.By == me ? "your" : m.By + "'s")} motion to {_city.Said(m)} ({name})", () => VoteFromAfar(town, id, true)));
+                if (!m.Votes.TryGetValue(me, out was) || was) votes.Add(($"Vote against {(m.By == me ? "your" : m.By + "'s")} motion to {_city.Said(m)} ({name})", () => VoteFromAfar(town, id, false)));
+            }
+            if (c.Raids.Count > 0) lines.Add("Raids:\n   " + string.Join("\n   ", c.Raids.AsEnumerable().Reverse()));
+            else lines.Add("No raids yet, sent or suffered.");
+            rows.Add((head, string.Join("\n", lines), votes));
+        }
+        foreach (var (lordTown, lord) in _city.WarlordTowns)
+            foreach (var on in lord.Thrown.Keys.Concat(lord.Ousted.Keys).Distinct().Where(t => lord.ThrownOff(t).Contains(me)).Order(StringComparer.Ordinal))
+                rows.Add(($"{Called(on)}: thrown off its council", $"{lord.Name}, who rules {Called(lordTown)}, took {Called(on)} and threw you off its council. Your seat's yours again when {lord.Name} falls, or {Called(on)} gets out from under {Called(lordTown)}.", []));
+        return rows;
+    }
+
+    /// <summary>What a town is, how it's doing, and what it thinks of this hero.</summary>
+    string TownSays(string town, TownCouncil c)
+    {
+        var what = town == CityEconomy.Capital ? "Tristinwold, the capital."
+            : _world.Find(town) is { } s ? $"{s.Name}, {(s.IsCity ? s.Epithet : s.What)}."
+            : _city.ColonyAt(town) is { } colony ? $"{colony.Name}, your colony: {colony.Members} settler{(colony.Members == 1 ? "" : "s")}, {colony.Guards} guard{(colony.Guards == 1 ? "" : "s")}, {colony.Till} crowns in its till."
+            : $"{_city.PlaceCalled(town)}.";
+        var p = _city.Prosperity(town);
+        var trade = p >= 0.5 ? "Trade is booming" : p >= 0.15 ? "Trade is good" : p > -0.15 ? "Trade is getting by" : p > -0.5 ? "Trade is struggling" : "Trade is dying";
+        var fabric = _city.FabricOf(town);
+        var homes = fabric.Burnt > 0 || fabric.Derelict > 0 ? $"; {(fabric.Burnt > 0 ? $"{fabric.Burnt} burned home{(fabric.Burnt == 1 ? "" : "s")}" : "")}{(fabric.Burnt > 0 && fabric.Derelict > 0 ? " and " : "")}{(fabric.Derelict > 0 ? $"{fabric.Derelict} left empty" : "")}" : "";
+        var you = c.Colony ? "" : $" What it thinks of you: {ReputationBook.Number(Repute.Town(town))} of 5.";
+        return $"{what} {trade}{homes}.{you}";
+    }
+
+    /// <summary>A vote cast from the Towns page, wherever the hero is: word goes to the council like any other.</summary>
+    void VoteFromAfar(string town, int id, bool yes)
+    {
+        var council = _city.CouncilOf(town);
+        if (council.Motions.FirstOrDefault(m => m.Id == id) is not { } m) { _hud.Toast("That's been settled already.", 4); _hud.ShowCouncils(CouncilsPage(), force: true); return; }
+        var news = _city.News.Count;
+        DoCity(CityAction.CouncilVote(town, _player.Company, id, yes, Repute.Town(town)));
+        Save();
+        _hud.Toast(council.Motions.Any(o => o.Id == id)
+            ? $"Your vote's sent to {_city.PlaceCalled(town)}: {(yes ? "for" : "against")} the motion to {_city.Said(m)} ({Tally(council, m)})."
+            : _city.News.Count > news ? _city.News[^1] : "It's settled.", 8);
+        _hud.ShowCouncils(CouncilsPage(), force: true);
+    }
+
+    /// <summary>For the self-test: the Councils page drawn as it stands.</summary>
+    public void ShowCouncilsForTest() => _hud.ShowCouncils(CouncilsPage());
+
+    /// <summary>The places this hero's councils have to do with, for the map: "rule" or "seat" for their own, "held" for what those hold.</summary>
+    IEnumerable<(double X, double Z, string Kind)> Holdings()
+    {
+        var me = _player.Company;
+        foreach (var (town, c) in _city.Councils.Where(c => c.Value.Heroes.Contains(me)))
+        {
+            if (!c.Colony && PlaceAt(town) is { } at) yield return (at.X, at.Z, c.Ruler == me ? "rule" : "seat");
+            foreach (var held in c.Holds) if (PlaceAt(held) is { } h) yield return (h.X, h.Z, "held");
+        }
+    }
+
+    (double X, double Z)? PlaceAt(string town) =>
+        town == CityEconomy.Capital ? (0, 0) : _world.Find(town) is { } s ? (s.X, s.Z) : _city.ColonyAt(town) is { } colony ? (colony.X, colony.Z) : null;
 
     /// <summary>A councillor can be killed like anyone. The town doesn't forget it.</summary>
     void CouncilBlood(Person person, string town, string name) =>

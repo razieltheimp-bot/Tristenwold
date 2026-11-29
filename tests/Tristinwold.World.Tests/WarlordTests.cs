@@ -70,8 +70,53 @@ public class WarlordTests
         Assert.Contains(c.News, n => n.Contains("Grask the Grinning, of") && n.Contains("Greywater"));
         Assert.Empty(c.CouncilOf(Grey).Heroes);
         Assert.Contains(Grey, c.CouncilOf(town).Holds);
-        Assert.Equal(Joe, lord.Ousted[Grey]);
+        Assert.Contains(Joe, lord.ThrownOff(Grey));
         Assert.Null(c.CouncilOf(Grey).Ruler);
+    }
+
+    [Fact]
+    public void Every_hero_thrown_off_a_council_gets_their_seat_back_not_just_one_of_them()
+    {
+        var c = World();
+        foreach (var id in c.CouncilOf(Grey).Members.Keys.ToList()) c.Apply(CityAction.CouncilFall(Grey, id));
+        c.Apply(CityAction.CouncilSeat(Grey, "Vann-Tres"));
+        c.Apply(CityAction.CouncilSeat(Grey, "Ratsbane"));
+        // A deviant rules Dell, and takes Greywater: both heroes are thrown off its council.
+        foreach (var id in c.CouncilOf(Dell).Members.Keys.ToList()) c.Apply(CityAction.CouncilFall(Dell, id));
+        c.CouncilOf(Dell).Warlord = new Warlord { Id = "d1", Name = "Grask", Kind = "bandit_chief", Rules = true };
+        c.Day = 50;
+        for (var seed = 0; c.CouncilOf(Grey).Heroes.Count > 0 && seed < 2000; seed++)
+        {
+            c.CouncilOf(Dell).LastRaid = -99;
+            c.WarlordRaidsForTest(Dell, new Rng((ulong)seed));
+        }
+        Assert.Empty(c.CouncilOf(Grey).Heroes);
+        Assert.Equal(["Vann-Tres", "Ratsbane"], c.CouncilOf(Dell).Warlord!.ThrownOff(Grey).Order().Reverse());
+        // Old saves kept one hero only: that one comes back too.
+        c.CouncilOf(Dell).Warlord!.Ousted[Grey] = "Mara's Band";
+        Assert.True(c.Apply(CityAction.WarlordFell(Dell, null)));
+        Assert.Equal(["Vann-Tres", "Ratsbane", "Mara's Band"], c.CouncilOf(Grey).Heroes);
+    }
+
+    [Fact]
+    public void A_town_that_gets_out_from_under_a_deviant_gives_back_the_seats_it_threw_off()
+    {
+        var c = World();
+        foreach (var id in c.CouncilOf(Dell).Members.Keys.ToList()) c.Apply(CityAction.CouncilFall(Dell, id));
+        c.CouncilOf(Dell).Warlord = new Warlord { Id = "d1", Name = "Grask", Kind = "bandit_chief", Rules = true };
+        c.CouncilOf(Dell).Holds.Add(Grey);
+        c.CouncilOf(Dell).Warlord!.Thrown[Grey] = ["Vann-Tres", "Ratsbane"];
+        // Druitt raids Greywater and takes it: it's out of Grask's hands, and its heroes sit again.
+        c.Day = 50;
+        for (var seed = 0; c.CouncilOf(Dell).Holds.Contains(Grey) && seed < 200; seed++)
+        {
+            c.CouncilOf(Druitt).LastRaid = -99;
+            c.Raid(Druitt, Grey, RaidAim.Land, new Rng((ulong)seed));
+        }
+        Assert.DoesNotContain(Grey, c.CouncilOf(Dell).Holds);
+        Assert.Contains("Vann-Tres", c.CouncilOf(Grey).Heroes);
+        Assert.Contains("Ratsbane", c.CouncilOf(Grey).Heroes);
+        Assert.Empty(c.CouncilOf(Dell).Warlord!.Thrown);
     }
 
     [Fact]

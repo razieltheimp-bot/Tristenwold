@@ -87,9 +87,10 @@ public sealed record CityTrade(Gameplay.CityAction Action) : Message;
 /// the same server see them walk by. <paramref name="Look"/> and <paramref name="Avatar"/> say what to draw
 /// (the class look and the character page's choices); <paramref name="Clip"/> is the last move performed (a
 /// swing, a spell, a jump) and <paramref name="Beat"/> counts them, so each is played once. <paramref name="Hidden"/>:
-/// a rogue in the shadows, whom nobody else's game draws.
+/// a rogue in the shadows, whom nobody else's game draws. <paramref name="Safe"/>: in a tavern, where nobody's blows
+/// land; <paramref name="Down"/>: knocked down. Both only so a hero swinging at them can be told why nothing lands.
 /// </summary>
-public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false) : Message;
+public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false) : Message;
 
 /// <summary>
 /// This hero's blow landed on another player's hero (any blow, any reason: there's no asking). The harm is worked

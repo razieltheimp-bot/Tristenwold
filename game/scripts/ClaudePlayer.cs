@@ -4933,7 +4933,7 @@ public partial class Main
             Choice? With(string words) => options.FirstOrDefault(o => o.Key.Contains(words, StringComparison.OrdinalIgnoreCase));
             var room = PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices;
             if (room && P.Hero.Level >= 3 && Affords(25) && With("Would you become my") is { } ask) { GD.PrintErr($"[vann] Taking on an apprentice: {Hud.TalkTitle}"); return ask; }
-            if (With("Open the town's purse") is { } purse) return purse;
+            if ((With("Open the town's purse") ?? With("Open the colony's purse")) is { } purse) return purse;
             if (With("Collect what the council voted you") is { } owed) return owed;
             // A motion before the table: his court's own, and whatever fills their pockets or the town's, he backs; the rest he votes down.
             if (Game.VotingOn is { } on && With("Vote for it") is { } aye && With("Vote against it") is { } nay)

@@ -12,7 +12,7 @@ public partial class Hud : CanvasLayer
     ProgressBar _health = new(), _mana = new(), _stamina = new(), _limit = new();
     Label _area = new(), _toastLabel = new(), _status = new(), _crowns = new(), _center = new(), _party = new();
     PanelContainer _window = new();
-    VBoxContainer _board = new(), _companies = new(), _deviants = new(), _journal = new();
+    VBoxContainer _board = new(), _companies = new(), _deviants = new(), _journal = new(), _councils = new();
     Control _root = new();
     TabContainer _tabs = new();
     MapView? _mini, _full;
@@ -67,6 +67,8 @@ public partial class Hud : CanvasLayer
         bars.AddChild(_crowns);
         _crowns.LabelSettings = Small(12, Colors.White); // level, crowns, meat: small, outlined
         root.AddChild(_area = new Label { Position = new Vector2(24, 136), LabelSettings = Small(13, Colors.White) });
+        // Ready to fight other players (B): said plainly, for as long as it's so.
+        root.AddChild(_fightMark = new Label { Position = new Vector2(24, 176), Visible = false, Text = "READY TO FIGHT PLAYERS  (hold B to stand down)", LabelSettings = new LabelSettings { FontSize = 12, FontColor = new Color("#ff6a5a"), OutlineSize = 4, OutlineColor = Colors.Black } });
         root.AddChild(_status = new Label { Position = new Vector2(24, 158), Modulate = new Color(1, 1, 1, 0.8f), LabelSettings = new LabelSettings { FontSize = 10, OutlineSize = 3, OutlineColor = Colors.Black } }); // the controls, small, outlined so they read over anything
         // What just happened, for a few seconds, small, down the left where the quest list used to be.
         root.AddChild(_toastLabel = new Label { Position = new Vector2(24, 200), Size = new Vector2(420, 0), AutowrapMode = TextServer.AutowrapMode.Word, LabelSettings = Small(12, Colors.White) });
@@ -103,6 +105,7 @@ public partial class Hud : CanvasLayer
         };
         tabs.AddChild(chronicle);
         tabs.AddChild(Scroll("Journal", _journal));
+        tabs.AddChild(Scroll("Towns", _councils));
 
         // A conversation: who, what they said, and what you can say back.
         // Long lists (a shop's stock, a full pack) scroll.
@@ -300,6 +303,13 @@ public partial class Hud : CanvasLayer
     public float ColumnStrength => _column.Modulate.A;
 
     // ---- the map ---------------------------------------------------------------------------
+
+    /// <summary>The places the hero's councils have to do with, ringed on both maps: "rule", "seat", "held".</summary>
+    public void MapHoldings(Func<IEnumerable<(double X, double Z, string Kind)>> holdings)
+    {
+        if (_mini is not null) _mini.Holdings = holdings;
+        if (_full is not null) _full.Holdings = holdings;
+    }
 
     public void AttachMap(WorldGen world, ExploredMap explored, Func<Vector3> player, Func<Vector3> facing, Func<IEnumerable<(double X, double Z)>> goals,
         Func<IEnumerable<(double X, double Z, string Name)>>? lairs = null, Func<StructureChart?>? structure = null, Func<IEnumerable<(double X, double Z, string Name, string Kind)>>? belongings = null)
@@ -616,6 +626,60 @@ public partial class Hud : CanvasLayer
             });
         if (log.Entries.Count == 0) _journal.AddChild(new Label { Text = story is null ? "No quests yet. Look for people marked with \"!\" and ask them for work." : "No other quests yet. Look for people marked with \"!\" and ask them for work." });
     }
+
+    Label _fightMark = null!;
+
+    /// <summary>The "ready to fight players" mark, shown while it's so.</summary>
+    public void FightReady(bool ready)
+    {
+        if (_fightMark is not null && _fightMark.Visible != ready) _fightMark.Visible = ready;
+    }
+
+    public bool FightMarkShowing => _fightMark?.Visible == true;
+
+    string _councilsShown = "";
+
+    /// <summary>
+    /// The Towns page: each town the hero sits on the council of, rules, or was thrown off, what it is and how it stands;
+    /// and a button for each way they can vote on what's before its council, from wherever they are.
+    /// </summary>
+    public void ShowCouncils(IReadOnlyList<(string Head, string Body, IReadOnlyList<(string Label, Action Act)> Votes)> rows, bool force = false)
+    {
+        var key = string.Join("|", rows.Select(r => r.Head + r.Body + string.Join(",", r.Votes.Select(v => v.Label))));
+        if (!force && key == _councilsShown && _councils.GetChildCount() > 0) return; // as it was: leave it, scrolled where it is
+        _councilsShown = key;
+        _councilVotes.Clear();
+        Clear(_councils);
+        if (rows.Count == 0)
+            _councils.AddChild(new Label { Text = "You don't sit on any town's council yet. Do good in a town until it thinks well of you, then ask one of its councillors (or the clerk) for a seat. A colony you found has a council of its own, and you rule it.", AutowrapMode = TextServer.AutowrapMode.Word });
+        foreach (var (head, body, votes) in rows)
+        {
+            _councils.AddChild(new Label { Text = head, AutowrapMode = TextServer.AutowrapMode.Word, Modulate = new Color(1f, 0.85f, 0.4f) });
+            _councils.AddChild(new Label { Text = body, AutowrapMode = TextServer.AutowrapMode.Word });
+            foreach (var (label, act) in votes)
+            {
+                var button = new Button { Text = label, Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, CustomMinimumSize = new Vector2(0, 34) };
+                button.Pressed += act;
+                _councils.AddChild(button);
+                _councilVotes.Add((label, act));
+            }
+            _councils.AddChild(new Label { Text = "" });
+        }
+    }
+
+    readonly List<(string Label, Action Act)> _councilVotes = [];
+
+    /// <summary>Presses a vote button on the Towns page, by the start of its label (for the self-test).</summary>
+    public bool PressCouncilVote(string startsWith)
+    {
+        var (label, act) = _councilVotes.FirstOrDefault(v => v.Label.StartsWith(startsWith, StringComparison.OrdinalIgnoreCase));
+        if (act is null) return false;
+        act();
+        return true;
+    }
+
+    /// <summary>The Towns page's lines as they show (for the self-test).</summary>
+    public IEnumerable<string> CouncilLines => _councils.GetChildren().OfType<Label>().Where(l => !l.IsQueuedForDeletion()).Select(l => l.Text);
 
     public void OpenJournal()
     {

@@ -35,11 +35,26 @@ public sealed class TownCouncil
     public List<Motion> Motions { get; set; } = [];
     public int LastMotion { get; set; }
     public Dictionary<string, int> Owed { get; set; } = [];
+    /// <summary>A hero's colony: there's nobody at its table but whoever founded it (and whoever they let sit), so its founder rules it from the first day.</summary>
+    public bool Colony { get; set; }
+    /// <summary>It has sent raiders out. A colony that never has is left alone; one that has is fair game.</summary>
+    public bool Raider { get; set; }
+    /// <summary>The last few raids it sent or suffered, and how they went, newest last ("Day 12: ...").</summary>
+    public List<string> Raids { get; set; } = [];
 
     [JsonIgnore] public IEnumerable<string> Living => Members.Where(m => !Fallen.Contains(m.Key)).Select(m => m.Value);
 
     /// <summary>The hero who rules here: the only one left at the table, with no deviant at it.</summary>
-    [JsonIgnore] public string? Ruler => Warlord is null && Heroes.Count == 1 && (Members.Count > 0 || Emptied) && Members.Keys.All(Fallen.Contains) ? Heroes[0] : null;
+    [JsonIgnore] public string? Ruler => Warlord is null && Heroes.Count == 1 && (Members.Count > 0 || Emptied || Colony) && Members.Keys.All(Fallen.Contains) ? Heroes[0] : null;
+
+    /// <summary>The raids remembered, at most this many.</summary>
+    public const int RaidsKept = 6;
+
+    public void Remember(int day, string raid)
+    {
+        Raids.Add($"Day {day}: {raid}");
+        if (Raids.Count > RaidsKept) Raids.RemoveRange(0, Raids.Count - RaidsKept);
+    }
 }
 
 public sealed partial class CityEconomy
@@ -59,6 +74,16 @@ public sealed partial class CityEconomy
     public TownCouncil CouncilOf(string town) => Councils.TryGetValue(town, out var c) ? c : Councils[town] = new TownCouncil();
 
     string TownName(string town) => Councils.TryGetValue(town, out var c) && c.Name.Length > 0 ? c.Name : Roads.Towns.TryGetValue(town, out var m) ? m.Name : PlaceName(town);
+
+    /// <summary>What a place is called, as its council and the news call it.</summary>
+    public string PlaceCalled(string town) => TownName(town);
+
+    /// <summary>The council a place answers to (holds it), and the one it pays tribute to, if any.</summary>
+    public string? Overlord(string town) => Councils.Where(c => c.Value.Holds.Contains(town)).Select(c => c.Key).Order(StringComparer.Ordinal).FirstOrDefault();
+    public string? TributeTo(string town) => Councils.Where(c => c.Value.Tribute.ContainsKey(town)).Select(c => c.Key).Order(StringComparer.Ordinal).FirstOrDefault();
+
+    /// <summary>Days before a council's raiders can go out again (0: ready).</summary>
+    public int RaidWait(string town) => Math.Max(0, RaidEvery - (Day - CouncilOf(town).LastRaid));
 
     /// <summary>A place's council, the first time anyone comes to it: members as "id|name".</summary>
     bool Meet(string town, string? name, IEnumerable<string> members)
@@ -99,13 +124,24 @@ public sealed partial class CityEconomy
         if (living is { Count: > 0 }) MemberFalls(town, rng.Pick(living));
     }
 
-    double TownSize(string town) => town == Capital ? 1 : Roads.Towns.TryGetValue(town, out var m) ? m.Size : 0.15;
+    /// <summary>A hero's colony, by the town its council is kept under.</summary>
+    public Hall? ColonyAt(string town) => Settling.IsColony(town) ? Halls.Values.FirstOrDefault(h => h.Kind == HallKind.Colony && h.Town == town) : null;
 
-    /// <summary>How much a town can put in the field: its size, and how well it's doing; and a deviant's band, when one rules it.</summary>
+    double TownSize(string town) => town == Capital ? 1 : Roads.Towns.TryGetValue(town, out var m) ? m.Size
+        : ColonyAt(town) is { } h ? Math.Min(0.6, 0.15 + 0.02 * h.Members + 0.03 * GrownOf(town)) : 0.15;
+
+    /// <summary>How much a town can put in the field: its size, and how well it's doing; a deviant's band, when one rules it; a colony's guards and walls.</summary>
     double Strength(string town) => TownSize(town) * (1.5 + Prosperity(town))
-        + (Councils.GetValueOrDefault(town)?.Warlord is { Rules: true } lord ? 0.25 + 0.03 * Math.Min(lord.Level, 30) : 0);
+        + (Councils.GetValueOrDefault(town)?.Warlord is { Rules: true } lord ? 0.25 + 0.03 * Math.Min(lord.Level, 30) : 0)
+        + (ColonyAt(town) is { } h ? 0.06 * h.Guards + (GrownOf(town) >= Settling.Walls ? 0.15 : 0) : 0);
 
-    /// <summary>Its stores carried off. What's taken goes to the raiders' stores, as much as they can carry.</summary>
+    /// <summary>Where a place is: a town on the roads, the capital, or a hero's colony.</summary>
+    (double X, double Z) WhereIs(string town) => Roads.Towns.TryGetValue(town, out var m) ? (m.X, m.Z) : ColonyAt(town) is { } h ? (h.X, h.Z) : (0, 0);
+
+    /// <summary>Whether a colony can be raided: only once it's sent raiders out itself.</summary>
+    public bool FairGame(string town) => !Settling.IsColony(town) || Councils.GetValueOrDefault(town)?.Raider == true;
+
+    /// <summary>Its stores carried off. What's taken goes to the raiders' stores, as much as they can carry; a colony's raiders sell theirs, into its purse.</summary>
     void Sack(string from, string on)
     {
         var loot = new Dictionary<Good, double>();
@@ -117,9 +153,38 @@ public sealed partial class CityEconomy
             foreach (var g in m.Stock.Keys.ToList()) { loot[g] = m.Stock[g] * 0.45; m.Stock[g] -= loot[g]; }
             m.Raided++;
         }
+        else if (ColonyAt(on) is { } colony)
+        {
+            // A colony's stores: near half of what's in its chest, and of its till.
+            foreach (var (id, n) in colony.Chest.ToList())
+                if (n - n * 55 / 100 is var taken and > 0 && (colony.Chest[id] -= taken) <= 0) colony.Chest.Remove(id);
+            var till = colony.Till * 45 / 100;
+            colony.Till -= till;
+            CouncilOf(from).Purse += till / 2;
+        }
         foreach (var (g, n) in loot)
             if (from == Capital) Stock[g] = Stock.GetValueOrDefault(g) + n / 2;
             else if (Roads.Towns.TryGetValue(from, out var theirs)) theirs.Stock[g] = theirs.Stock.GetValueOrDefault(g) + n / 2;
+            else CouncilOf(from).Purse += (int)(n / 2 * (Goods.FirstOrDefault(i => i.Good == g)?.Worth ?? 3));
+    }
+
+    /// <summary>
+    /// Whoever a deviant threw off a council gets their seat back, once the deviant's town no longer holds the place:
+    /// it was freed, or taken by someone else, or set free by a vote. (Its death gives every seat back; see WarlordFell.)
+    /// </summary>
+    void ReturnSeats()
+    {
+        foreach (var (lordTown, c) in Councils.Where(c => c.Value.Warlord is not null).OrderBy(c => c.Key, StringComparer.Ordinal).ToList())
+            foreach (var on in c.Warlord!.Thrown.Keys.Concat(c.Warlord.Ousted.Keys).Distinct().Where(t => !c.Holds.Contains(t)).Order(StringComparer.Ordinal).ToList())
+            {
+                var there = CouncilOf(on);
+                if (there.Warlord is not null) continue; // another deviant at that table now: they wait
+                var heroes = c.Warlord.ThrownOff(on).ToList();
+                foreach (var hero in heroes.Where(h => !there.Heroes.Contains(h))) there.Heroes.Add(hero);
+                c.Warlord.Thrown.Remove(on);
+                c.Warlord.Ousted.Remove(on);
+                News.Add($"{TownName(on)} is out of {c.Warlord.Name}'s hands: {string.Join(", ", heroes)} {(heroes.Count == 1 ? "has a seat" : "have their seats")} on its council back.");
+            }
     }
 
     /// <summary>Whether a town can send out raiders yet.</summary>
@@ -128,42 +193,61 @@ public sealed partial class CityEconomy
     /// <summary>One town raids another, and what came of it, for the news. Null if it can't go.</summary>
     public string? Raid(string from, string on, RaidAim aim, Rng rng, string? by = null)
     {
-        if (from == on || !MayRaid(from) || TownSize(on) <= 0) return null;
+        if (from == on || !MayRaid(from) || TownSize(on) <= 0 || !FairGame(on)) return null;
         var (raiders, target) = (CouncilOf(from), CouncilOf(on));
         raiders.LastRaid = Day;
         raiders.Standing = Math.Max(-5, raiders.Standing - RaidShame);
+        raiders.Raider = true; // a colony that sends raiders out is fair game from now on
         var (us, them) = (TownName(from), TownName(on));
         var led = by is null ? us : $"{by}, of {us},";
+        string told;
         if (Strength(from) * (0.7 + rng.NextDouble() * 0.6) < Strength(on) * (0.7 + rng.NextDouble() * 0.6))
         {
             FallsAtRandom(from, rng, RaidKillsMember / 2);
-            return $"{led} sent raiders against {them} and they were beaten back.";
+            told = $"{led} sent raiders against {them} and they were beaten back.";
         }
-        FallsAtRandom(on, rng, RaidKillsMember);
-        switch (aim)
+        else
         {
-            case RaidAim.Trade:
-                raiders.Tribute[on] = Day + TributeDays;
-                return $"{led} raided {them} and forced a tribute out of it: {them} trades on {us}'s terms now.";
-            case RaidAim.Land:
-                foreach (var c in Councils.Values) c.Holds.Remove(on);
-                raiders.Holds.Add(on);
-                return $"{led} raided {them} and took it: {them} answers to {us} now.";
-            default:
-                Sack(from, on);
-                raiders.Purse += target.Purse / 2;
-                target.Purse -= target.Purse / 2;
-                return $"{led} raided {them} and carried off its stores.";
+            FallsAtRandom(on, rng, RaidKillsMember);
+            // A place that beats the town it answers to, or pays, is out from under it.
+            var thrownOff = target.Holds.Remove(from) | target.Tribute.Remove(from);
+            told = aim switch
+            {
+                RaidAim.Trade => $"{led} raided {them} and forced a tribute out of it: {them} trades on {us}'s terms now.",
+                RaidAim.Land => $"{led} raided {them} and took it: {them} answers to {us} now.",
+                _ => $"{led} raided {them} and carried off its stores.",
+            };
+            switch (aim)
+            {
+                case RaidAim.Trade:
+                    raiders.Tribute[on] = Day + TributeDays;
+                    break;
+                case RaidAim.Land:
+                    foreach (var c in Councils.Values) c.Holds.Remove(on);
+                    raiders.Holds.Add(on);
+                    break;
+                default:
+                    Sack(from, on);
+                    raiders.Purse += target.Purse / 2;
+                    target.Purse -= target.Purse / 2;
+                    break;
+            }
+            if (thrownOff) told += $" {us} answers to {them} no more.";
+            ReturnSeats();
         }
+        raiders.Remember(Day, told);
+        target.Remember(Day, told);
+        return told;
     }
 
-    /// <summary>The towns near a place, nearest first.</summary>
+    /// <summary>The places near a town, nearest first: the towns on the roads, the capital, and any hero's colony that's fair game.</summary>
     public IEnumerable<string> Neighbours(string town)
     {
-        var (x, z) = Roads.Towns.TryGetValue(town, out var m) ? (m.X, m.Z) : (0, 0);
-        var others = Roads.Towns.Values.Where(o => o.Id != town).Select(o => (o.Id, D: o.DistanceTo(x, z)));
-        if (town != Capital) others = others.Append((Capital, Math.Sqrt(x * x + z * z)));
-        return others.OrderBy(o => o.D).ThenBy(o => o.Id, StringComparer.Ordinal).Select(o => o.Id);
+        var (x, z) = WhereIs(town);
+        var others = Roads.Towns.Values.Select(o => (o.Id, D: o.DistanceTo(x, z)))
+            .Append((Id: Capital, D: Math.Sqrt(x * x + z * z)))
+            .Concat(Halls.Values.Where(h => h.Kind == HallKind.Colony && FairGame(h.Town)).Select(h => (Id: h.Town, D: Math.Sqrt((h.X - x) * (h.X - x) + (h.Z - z) * (h.Z - z)))));
+        return others.Where(o => o.Id != town).OrderBy(o => o.D).ThenBy(o => o.Id, StringComparer.Ordinal).Select(o => o.Id).Distinct();
     }
 
     /// <summary>A town with a bad name, and its neighbours have had enough: they band together and come for it.</summary>
@@ -187,14 +271,16 @@ public sealed partial class CityEconomy
     IEnumerable<string> TownsTurn(Rng rng)
     {
         var told = new List<string>();
-        foreach (var town in Roads.Towns.Keys.Append(Capital).Order(StringComparer.Ordinal).ToList())
+        TendColonyCouncils();
+        var colonies = Halls.Values.Where(h => h.Kind == HallKind.Colony).Select(h => h.Town);
+        foreach (var town in Roads.Towns.Keys.Append(Capital).Concat(colonies).Distinct().Order(StringComparer.Ordinal).ToList())
         {
             var c = CouncilOf(town);
             var earned = (int)(100 * TownSize(town) * Math.Max(0, 1 + Prosperity(town)));
             if (Councils.Values.FirstOrDefault(o => o.Holds.Contains(town)) is { } lord) { lord.Purse += earned / 4; earned -= earned / 4; }
             c.Purse += earned;
             c.Standing += Math.Sign(-c.Standing) * Math.Min(QuietWeek, Math.Abs(c.Standing));
-            if (Prosperity(town) <= Fails && FabricOf(town).Derelict < DerelictCap)
+            if (!c.Colony && Prosperity(town) <= Fails && FabricOf(town).Derelict < DerelictCap)
             {
                 FabricOf(town).Derelict++;
                 told.Add($"Times are hard in {TownName(town)}: another home's been left to the mould.");
@@ -208,6 +294,7 @@ public sealed partial class CityEconomy
                 CouncilOf(under).Purse -= due;
                 c.Purse += due;
             }
+        ReturnSeats();
         if (Bands(rng) is { } banded) told.Add(banded);
         if (rng.Chance(TownRaidChance))
         {
@@ -216,5 +303,16 @@ public sealed partial class CityEconomy
                 && Raid(from, on, rng.Pick(Enum.GetValues<RaidAim>()), rng) is { } raid) told.Add(raid);
         }
         return told;
+    }
+
+    /// <summary>Every colony's council is a colony's: kept under its name, its founder ruling it (colonies founded before councils knew it, too).</summary>
+    public void TendColonyCouncils()
+    {
+        foreach (var h in Halls.Values.Where(h => h.Kind == HallKind.Colony))
+        {
+            var c = CouncilOf(h.Town);
+            c.Colony = true;
+            if (c.Name.Length == 0) c.Name = h.Name;
+        }
     }
 }

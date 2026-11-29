@@ -138,21 +138,48 @@ public partial class Main
         // Round the yard, each building given as much of the ring as it's wide (and a gap), so none runs into the next;
         // the ring and the fence let out as a colony grows, rather than its buildings crowding into each other.
         var (ring, yard, angles) = HallLayout(kinds, roof);
-        var cursor = gate + angles[^1] / 2; // the last is the gap left for the gate
-        for (var i = 0; i < kinds.Count; i++)
+        // A colony on the water, with its pier come ashore right by it: a second way in, facing the pier, with no building in it.
+        float? water = null;
+        if (WaterSide(h, centre, yard, gate) is { } toPier)
         {
+            (ring, yard, angles) = HallLayout(kinds, roof, extraGates: 1);
+            water = toPier;
+        }
+        var gateGap = angles[kinds.Count];
+        var waterGap = water is null ? 0 : angles[kinds.Count + 1];
+        var cursor = gate + gateGap / 2;
+        // Where in the round the water gate's gap goes: before whichever building puts it nearest the pier.
+        var waterSlot = -1;
+        if (water is { } w)
+        {
+            var best = float.MaxValue;
+            var at = cursor;
+            for (var k = 0; k <= kinds.Count; k++)
+            {
+                var off = Math.Abs(Mathf.Wrap(at + waterGap / 2 - w, -Mathf.Pi, Mathf.Pi));
+                if (off < best) (best, waterSlot) = (off, k);
+                if (k < kinds.Count) at += angles[k];
+            }
+        }
+        float? waterAt = null;
+        for (var i = 0; i <= kinds.Count; i++)
+        {
+            if (i == waterSlot) { waterAt = cursor + waterGap / 2; cursor += waterGap; }
+            if (i == kinds.Count) break;
             var a = cursor + angles[i] / 2;
             cursor += angles[i];
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * ring;
             Buildings.Place(root, kinds[i], at with { Y = City.FloorAt(at) }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), i + 7, roof, inside: kinds[i] == "longhall" && h.Kind == HallKind.Colony ? "council" : null);
         }
+        _waterGates[h.Key] = waterAt;
         var walled = h.Kind == HallKind.Colony && _city.GrownOf(h.Town) >= Settling.Walls;
-        if (walled) FortifiedWall(root, centre, yard, gate, h.Key);
+        if (walled) FortifiedWall(root, centre, yard, gate, h.Key, waterAt);
         var panels = walled ? 0 : (int)(Mathf.Tau * yard / FencePanel);
         for (var i = 0; i < panels; i++)
         {
             var a = gate + (i + 0.5f) / panels * Mathf.Tau;
             if (Math.Abs(Mathf.Wrap(a - gate, -Mathf.Pi, Mathf.Pi)) < 0.26f) continue;
+            if (waterAt is { } wa && Math.Abs(Mathf.Wrap(a - wa, -Mathf.Pi, Mathf.Pi)) < 0.26f) continue; // the way down to the pier
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * yard;
             Models.Place(root, "medieval/neutral/fence_wood_straight.gltf", at with { Y = City.FloorAt(at) }, 1.8f * yard / HallYard * (int)(Mathf.Tau * HallYard / FencePanel) / panels, -a + Mathf.Pi / 2);
         }
@@ -182,31 +209,66 @@ public partial class Main
         if (h.Kind == HallKind.Colony) Encamp(h, centre, yard, people); // they keep it safe
     }
 
-    /// <summary>A colony's first fortified wall: stone, crenellated, all the way round the yard, with a gatehouse at the way in.</summary>
-    static void FortifiedWall(Node3D root, Vector3 centre, float yard, float gate, string key)
+    /// <summary>A colony's first fortified wall: stone, crenellated, all the way round the yard, with a gatehouse at the way in, and a water gate down to its pier if it has one by it.</summary>
+    static void FortifiedWall(Node3D root, Vector3 centre, float yard, float gate, string key, float? water = null)
     {
         var r = yard + 1.5f;
         const float length = 8;
         var count = Mathf.CeilToInt(Mathf.Tau * r / (length - 0.6f)); // overlapping a little at the joins, so the curve has no gaps
         var gap = (6.6f + length / 2) / r; // the gatehouse's width, each side of the way in
         var seed = Math.Abs(key.GetHashCode());
+        var gates = water is { } w ? new[] { gate, w } : [gate];
         for (var i = 0; i < count; i++)
         {
             var a = gate + (i + 0.5f) / count * Mathf.Tau;
-            if (Math.Abs(Mathf.Wrap(a - gate, -Mathf.Pi, Mathf.Pi)) < gap) continue;
+            if (gates.Any(g => Math.Abs(Mathf.Wrap(a - g, -Mathf.Pi, Mathf.Pi)) < gap)) continue;
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * r;
             Buildings.Place(root, "wall_low", at with { Y = City.FloorAt(at) - 0.3f }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), seed + i, door: false);
         }
-        var gateAt = centre + new Vector3(Mathf.Cos(gate), 0, Mathf.Sin(gate)) * r;
-        Buildings.Place(root, "gate", gateAt with { Y = City.FloorAt(gateAt) - 0.3f }, Mathf.Atan2(centre.X - gateAt.X, centre.Z - gateAt.Z), seed, door: false);
+        foreach (var g in gates)
+        {
+            var gateAt = centre + new Vector3(Mathf.Cos(g), 0, Mathf.Sin(g)) * r;
+            Buildings.Place(root, "gate", gateAt with { Y = City.FloorAt(gateAt) - 0.3f }, Mathf.Atan2(centre.X - gateAt.X, centre.Z - gateAt.Z), seed, door: false);
+        }
+    }
+
+    /// <summary>How near its wall a colony's pier has to come ashore to get a gate of its own, past the wall's line.</summary>
+    public const float WaterGateReach = 30;
+
+    /// <summary>Each colony's water gate, by key, as last drawn: which way it faces, or null for none.</summary>
+    readonly Dictionary<string, float?> _waterGates = [];
+
+    /// <summary>
+    /// Which way from a colony's middle its pier comes ashore, if it comes ashore close enough to the wall to want a gate
+    /// of its own (and isn't already in front of the main one).
+    /// </summary>
+    float? WaterSide(Hall h, Vector3 centre, float yard, float gate)
+    {
+        if (h.Kind != HallKind.Colony || LandingOf(h) is not { } l) return null;
+        var to = new Vector2(l.Shore.X - centre.X, l.Shore.Z - centre.Z);
+        if (to.Length() > yard + 1.5f + WaterGateReach) return null;
+        var way = Mathf.Atan2(to.Y, to.X);
+        return Math.Abs(Mathf.Wrap(way - gate, -Mathf.Pi, Mathf.Pi)) < 0.7f ? null : way; // the main gate already looks onto it
+    }
+
+    /// <summary>For the self-test: the way a colony's water gate faces, if it has one, and which way its pier lies.</summary>
+    public (float? Gate, Vector3? Shore) WaterGateForTest(Hall h) => (_waterGates.GetValueOrDefault(h.Key), LandingOf(h)?.Shore);
+
+    /// <summary>For the self-test: as if a colony's pier came ashore at this spot (or, with null, as the land really lies).</summary>
+    public void PierAshoreForTest(Hall h, Vector3? shore)
+    {
+        if (shore is not { } s) { _landings.Remove(h.Town); return; }
+        var seaward = (s - new Vector3((float)h.X, 0, (float)h.Z)) with { Y = 0 };
+        seaward = seaward.Normalized();
+        _landings[h.Town] = new Landing(s + seaward * 30, s, seaward, new Vector2(s.X - (float)h.X, s.Z - (float)h.Z).Length());
     }
 
     /// <summary>
     /// How a hall's buildings go round its yard: the ring their middles stand on, the fence round the lot, and the share
     /// of the circle each one takes (as wide as it is at its inner face, plus a gap), the gate's gap last. The ring lets out
-    /// till they all fit.
+    /// till they all fit. A second way in (a water gate down to a pier) takes a gate's gap more, after the first.
     /// </summary>
-    public static (float Ring, float Yard, float[] Angles) HallLayout(IReadOnlyList<string> kinds, Surface roof)
+    public static (float Ring, float Yard, float[] Angles) HallLayout(IReadOnlyList<string> kinds, Surface roof, int extraGates = 0)
     {
         const float gap = 3f, gateWidth = 9f;
         var sizes = kinds.Select((k, i) => Buildings.Extent(k, i + 7, roof)).ToList();
@@ -216,7 +278,8 @@ public partial class Main
         {
             // Each takes the angle its inner corners need (they're the ones that meet), with nothing nearer the middle than the yard's heart.
             var inner = sizes.Select(s => ring - s.Front).ToList();
-            angles = [.. sizes.Select((s, i) => 2 * Mathf.Atan((s.HalfWidth + gap / 2) / Mathf.Max(1, inner[i]))), 2 * Mathf.Atan(gateWidth / 2 / Mathf.Max(1, ring))];
+            var gateAngle = 2 * Mathf.Atan(gateWidth / 2 / Mathf.Max(1, ring));
+            angles = [.. sizes.Select((s, i) => 2 * Mathf.Atan((s.HalfWidth + gap / 2) / Mathf.Max(1, inner[i]))), .. Enumerable.Repeat(gateAngle, 1 + extraGates)];
             if (angles.Sum() <= Mathf.Tau && inner.All(r => r >= 6.5f) || ring > 80) break;
             ring += 0.5f;
         }
@@ -238,6 +301,7 @@ public partial class Main
             if (h.Kind == HallKind.Colony)
             {
                 foreach (var o in GrowthOptions(person, h.Town, h.Name)) yield return o; // building the colony up
+                foreach (var o in TableTalk(person, h.Town, h.Name)) yield return o; // its council: the purse, the raiders
                 if (_story.Home?.Id != h.Town)
                     yield return ($"Make {h.Name} my hometown.", () => { _story.Home = new Hometown(h.Town, h.Name, h.X, h.Z); Settled(h.Name, bar: false); });
             }
@@ -284,6 +348,14 @@ public partial class Main
             lines.Add(_city.GrownOf(h.Town) < Settling.Barracks ? "No barracks yet, so if anything comes at us the settlers fight it off themselves. Build one and we can hire guards."
                 : h.Guards == 0 ? $"The barracks stands empty. Hire guards (up to {ColonyDefence.MostGuards(h)}) and the settlers can stick to their work."
                 : $"{h.Guards} town guard{(h.Guards == 1 ? "" : "s")} keep{(h.Guards == 1 ? "s" : "")} the place, of {ColonyDefence.MostGuards(h)} we could have.{(_city.GrownOf(h.Town) < Settling.Walls ? " With them to man it, we can put a wall up." : "")}");
+        if (h.Kind == HallKind.Colony)
+        {
+            var council = _city.CouncilOf(h.Town);
+            lines.Add($"The council's purse holds {council.Purse} crowns.");
+            lines.Add(council.Raider ? "We've sent raiders out, so we're fair game now: towns and deviants can raid us back." : "We've never raided anybody, so nobody raids us.");
+            if (_city.Overlord(h.Town) is { } over) lines.Add($"We answer to {_city.PlaceCalled(over)}, and it takes a quarter of what we earn. Beat it in a raid and we're out from under it.");
+            if (council.Holds.Count > 0) lines.Add($"We hold {string.Join(", ", council.Holds.Select(_city.PlaceCalled))}.");
+        }
         if (h.Kind is HallKind.FightClub or HallKind.Monastery) lines.Add($"Our {(h.Kind == HallKind.FightClub ? "fighters" : "teaching")}: {h.Prowess:0.0} of 10.");
         if (h.Chest.Count > 0) lines.Add("In the stores: " + string.Join(", ", h.Chest.Select(kv => Items.Count(kv.Key, kv.Value))) + ".");
         return string.Join(" ", lines);

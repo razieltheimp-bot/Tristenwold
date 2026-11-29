@@ -163,6 +163,9 @@ public sealed class SharedWorldHost(
         catch (Exception ex) { _log($"Could not save the campaign: {ex.Message}"); }
     }
 
+    /// <summary>A snapshot of the city that nothing else holds: the same on the wire, whatever happens to the city next.</summary>
+    public static CitySnapshot Frozen(CitySnapshot s) => (CitySnapshot)Wire.Decode(Wire.Encode(s));
+
     // Lock held. Vann's lines go out once his voice has worded them.
     void Deliver(IReadOnlyList<Outgoing> outgoing)
     {
@@ -190,12 +193,16 @@ public sealed class SharedWorldHost(
     // Lock held.
     void Send(Outgoing o)
     {
+        // The city as it stands now, copied while nothing can change it. Sent as the live city, it was written out later,
+        // outside the lock, while the world went on changing under it; when that went wrong the whole batch it was in was
+        // lost, blows between heroes and all.
+        var message = o.Message is CitySnapshot city ? Frozen(city) : o.Message;
         foreach (var (name, sink) in _sinks)
         {
             var wanted = o.To is null
                 ? !name.Equals(o.Except, StringComparison.OrdinalIgnoreCase)
                 : name.Equals(o.To, StringComparison.OrdinalIgnoreCase);
-            if (wanted) sink.Send(o.Message);
+            if (wanted) sink.Send(message);
         }
         // The host may be playing too: only public news is printed, unless asked for spoilers.
         if (o.Message is Notice { Kind: not NoticeKind.Error } n && (spoilers || (o.To is null && n.Kind != NoticeKind.Vann)))

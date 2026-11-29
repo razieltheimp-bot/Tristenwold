@@ -2776,6 +2776,13 @@ public partial class SelfTest(Main main) : Node
             $"a second hero seated, the purse goes to a vote ({hud.TalkText})");
         Check(table.Motions.Count == 1 && table.Purse == 200, $"and waits for them to vote ({table.Motions.Count} open, {table.Purse} in the purse)");
         hud.EndTalk();
+        // The journal's Towns page: the town, how it stands, and the vote, cast from anywhere.
+        main.ShowCouncilsForTest();
+        Check(hud.CouncilLines.Any(l => l.StartsWith("Druitt: you sit on its council")) && hud.CouncilLines.Any(l => l.Contains("Trade is") && l.Contains("What it thinks of you") && l.Contains("Before its council")),
+            $"the Towns page tells of Druitt, how it stands, and what's before its council ({string.Join(" / ", hud.CouncilLines.Take(2))})");
+        Check(hud.PressCouncilVote("Vote against") && table.Motions.Single().Votes[p.Company] == false, "and you can change your vote from there, away from the town");
+        main.ShowCouncilsForTest();
+        Check(hud.PressCouncilVote("Vote for") && table.Motions.Single().Votes[p.Company], "and back again");
         main.DoCity(CityAction.CouncilVote(druitt.Id, "Someone Else", table.LastMotion, true, 0));
         var purseCrowns = p.Crowns;
         main.Talk(clerk);
@@ -3161,7 +3168,7 @@ public partial class SelfTest(Main main) : Node
     /// </summary>
     async Task HeroFightTest()
     {
-        var (p, visitors) = (main.PlayerNode, main.VisitorsNode);
+        var (p, visitors, hud) = (main.PlayerNode, main.VisitorsNode, main.HudNode);
         await Teleport(City.PlayerStart + new Vector3(0, 0, 6));
         await Frames(10);
         var at = p.GlobalPosition - p.GlobalTransform.Basis.Z * 1.6f;
@@ -3190,8 +3197,24 @@ public partial class SelfTest(Main main) : Node
             await Frames(40);
         }
         Check(main.LastHeroMessage is StrikeHero { Target: "Mira", Damage: > 0 }, $"and a swing lands on Mira: the blow goes to her game ({main.LastHeroMessage})");
+        await Frames(2);
+        Check(hud.FightMarkShowing, "while you're ready to fight, it says so on screen");
         main.DrawOnHeroesForTest();
-        Check(!main.DrawnForTest && main.FightingHeroForTest("Mira"), "put away, she's still one you're fighting");
+        Check(main.DrawnForTest, "B again with her right there keeps you ready: it never puts the fight away by mistake");
+        main.StandDownForTest();
+        await Frames(2);
+        Check(!main.DrawnForTest && main.FightingHeroForTest("Mira") && !hud.FightMarkShowing, $"held, B stands you down; she's still one you're fighting (drawn {main.DrawnForTest}, fighting her {main.FightingHeroForTest("Mira")}, mark {hud.FightMarkShowing})");
+        // In a tavern, nothing lands, and you're told why.
+        var still = main.LastHeroMessage;
+        visitors.Seen("Mira", new Moved("Wizard", null, "Mira", at.X, at.Y, at.Z, 0, 0, null, 1, Safe: true));
+        await Frames(3);
+        p.Face(mira.GlobalPosition);
+        p.CoolForTest();
+        p.Stats.Restore(p.Stats.MaxMana, p.Stats.MaxStamina);
+        p.Swing();
+        await Frames(40);
+        Check(main.LastHeroMessage == still && hud.Heard("in a tavern"), "she's in a tavern: your swing doesn't go, and you're told why");
+        visitors.Seen("Mira", new Moved("Wizard", null, "Mira", at.X, at.Y, at.Z, 0, 0, null, 2));
 
         // A blow from her, taken like any other; and from someone nowhere near, nothing.
         var hp = p.Stats.Health;
@@ -3199,7 +3222,9 @@ public partial class SelfTest(Main main) : Node
         Check(p.Stats.Health < hp, $"Mira's blow lands on you ({hp:0} to {p.Stats.Health:0})");
         hp = p.Stats.Health;
         main.HandleForTest(new HeroStruck("Nobody", 20, DamageKind.Physical, AttackKind.Weapon, false));
-        Check(p.Stats.Health == hp, "a player nowhere near can't reach you");
+        Check(p.Stats.Health < hp && visitors.StandIn("Nobody") is not null && main.FightingHeroForTest("Nobody"),
+            "a player this game hasn't placed yet still lands their blow (the server only passes on blows between players who are on), and is there to hit back");
+        visitors.Roster([new GroupView("Mira", "", ["Mira"], true)]); // "Nobody" logs off: their stand-in goes
 
         // She puts you down: she gets her spoils, you keep it all, and your bounty is hers.
         p.Pack.Add("healing_draught", 2);
@@ -5385,10 +5410,46 @@ public partial class SelfTest(Main main) : Node
         main.RedrawHallsForTest();
         await Frames(10);
         var wall = GetTree().GetNodesInGroup(Buildings.Group).OfType<Node3D>().Where(n => IsInstanceValid(n) && n.GlobalPosition.DistanceTo(heart) < 70).ToList();
-        Check(wall.Count(n => Buildings.KindOf(n) == "wall_low") >= 10 && wall.Count(n => Buildings.KindOf(n) == "gate") == 1, $"a fortified stone wall goes round it, with a gatehouse ({wall.Count(n => Buildings.KindOf(n) == "wall_low")} lengths)");
+        var waterGate = main.WaterGateForTest(colony).Gate is not null;
+        Check(wall.Count(n => Buildings.KindOf(n) == "wall_low") >= 10 && wall.Count(n => Buildings.KindOf(n) == "gate") == (waterGate ? 2 : 1), $"a fortified stone wall goes round it, with a gatehouse ({wall.Count(n => Buildings.KindOf(n) == "wall_low")} lengths{(waterGate ? ", and a water gate" : "")})");
+        await Frames(10);
+
+        // Its pier come ashore right by the wall, on the far side from the main gate: a second gate, facing the pier, with no building in the way.
+        var home = Mathf.Atan2(-heart.Z, -heart.X);
+        var shore = heart + new Vector3(Mathf.Cos(home + Mathf.Pi), 0, Mathf.Sin(home + Mathf.Pi)) * 40;
+        main.PierAshoreForTest(colony, shore);
+        main.RedrawHallsForTest();
+        await Frames(10);
+        var (faces, _) = main.WaterGateForTest(colony);
+        var round = GetTree().GetNodesInGroup(Buildings.Group).OfType<Node3D>().Where(n => IsInstanceValid(n) && !n.IsQueuedForDeletion() && n.GlobalPosition.DistanceTo(heart) < 70).ToList();
+        var gates = round.Where(n => Buildings.KindOf(n) == "gate").ToList();
+        var waterSide = gates.FirstOrDefault(g => g.GlobalPosition.DistanceTo(shore) < 30);
+        var blocking = round.Where(n => Buildings.KindOf(n) is not ("gate" or "wall_low") && waterSide is not null && (n.GlobalPosition - heart).Normalized().Dot((waterSide.GlobalPosition - heart).Normalized()) > 0.97f).Select(Buildings.KindOf).ToList();
+        Check(faces is not null && gates.Count == 2 && waterSide is not null && blocking.Count == 0,
+            $"the pier comes ashore by the wall: a water gate faces it, and no building stands in the way ({gates.Count} gates, {(waterSide is null ? "none" : $"{waterSide.GlobalPosition.DistanceTo(shore):0} m")} from the shore{(blocking.Count > 0 ? $", blocked by {string.Join(", ", blocking)}" : "")})");
+        main.PierAshoreForTest(colony, null);
+        main.RedrawHallsForTest();
         await Frames(10);
         main.TendColoniesForTest();
         Check(main.ColonyGuardsForTest(colony).Count == 2, "and the guards are still at their posts behind it");
+
+        // Its council: the founder rules it. The reeve sends raiders out, after a word about what that means.
+        var table = city.CouncilOf(colony.Town);
+        city.TendColonyCouncils();
+        Check(table.Ruler == p.Company && !table.Raider && !city.FairGame(colony.Town), $"you rule {colony.Name}'s council, and it's never raided anybody, so it's left alone (ruler {table.Ruler ?? "nobody"})");
+        table.LastRaid = -99;
+        steward = main.Locals.Concat(main.SharedFolkForTest).First(x => IsInstanceValid(x) && x.Npc.Id == $"hall:{colony.Key}");
+        main.Talk(steward);
+        Check(hud.Choose("Send out raiders") && hud.Options.Any(o => o.StartsWith("Raise them anyway")), $"the reeve warns that sending raiders out makes the colony fair game ({string.Join(" | ", hud.Options)})");
+        Check(hud.Choose("Raise them anyway") && hud.Options.Any(o => o.StartsWith("Raid ")), $"and then names the places to raid ({string.Join(" | ", hud.Options)})");
+        var target = hud.Options.FirstOrDefault(o => o.StartsWith("Raid ")) ?? "Raid ";
+        hud.Choose(target);
+        hud.Choose("Their stores");
+        Check(table.Raider && table.Raids.Count == 1 && city.FairGame(colony.Town), $"sent: the colony's fair game now, and the raid is remembered ({table.Raids.LastOrDefault() ?? "none"})");
+        hud.EndTalk();
+        main.ShowCouncilsForTest();
+        Check(hud.CouncilLines.Any(l => l.StartsWith($"{colony.Name}: you rule it")) && hud.CouncilLines.Any(l => l.Contains("fair game") && l.Contains("Raids:")),
+            $"the journal's Councils page shows it: ruled, fair game, and the raid ({string.Join(" / ", hud.CouncilLines.Take(2))})");
     }
 
     async Task OpenSeaTest()

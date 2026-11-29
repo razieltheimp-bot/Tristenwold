@@ -638,9 +638,10 @@ public partial class Enemy : Fighter
         if (Leader is { } leader)
         {
             // A companion fights what its hero is fighting: whatever is after the hero, what the hero last struck,
-            // and whatever is attacking the hero's other companions.
+            // whatever is attacking the hero's other companions, and any other player the hero is fighting.
             return all.Where(e => !e.Friendly && !e.Sparring && e.GlobalPosition.DistanceTo(leader.GlobalPosition) < 35
                     && (e.FightingCompany || e == leader.LastStruck || e._rival?.Leader == leader))
+                .Concat((leader.Rivals?.Invoke() ?? []).Where(e => IsInstanceValid(e) && e.GlobalPosition.DistanceTo(leader.GlobalPosition) < 35))
                 .MinBy(e => e.GlobalPosition.DistanceTo(GlobalPosition));
         }
         // The guard comes to whoever's in trouble in its streets, from further off when it's the hero being set on.

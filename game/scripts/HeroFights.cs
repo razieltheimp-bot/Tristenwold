@@ -59,15 +59,59 @@ public partial class Main
         _client?.Send(m);
     }
 
-    /// <summary>B: draw on every other player about, or put it away. Anyone already fighting this hero still can be.</summary>
+    /// <summary>
+    /// B: be ready to fight every other player about. Pressed again it only stands down when there's nobody about to
+    /// fight (or on a phone, whose bubble says "Stop fighting"); with someone right there, it keeps you ready, so a
+    /// press meant as "attack" never puts the fight away. Holding B stands down anywhere. Anyone already fighting this
+    /// hero can still be hit back. Whatever stops it, the hero's told why.
+    /// </summary>
     void DrawOnHeroes()
     {
-        _drawn = !_drawn;
-        _hud.Toast(_drawn
-            ? "You're ready to fight other players: your blows reach any of them now (their names go red). B again to stop. Nobody fights in a tavern."
-            : _heroFeuds.Values.Any(t => t > _clock)
-                ? "You stop picking fights. Anyone already fighting you, you can still hit back."
-                : "You stop fighting other players.", 6);
+        if (_player.Downed) { _hud.Toast("You're down. Get up first.", 3); return; }
+        if (!_drawn)
+        {
+            if (_player.Safe) { _hud.Toast("This is a tavern: nobody raises a hand to anyone in here. Step outside to fight.", 5); return; }
+            _drawn = true;
+            _hud.FightReady(true);
+            var near = _visitors.StandIns.Any(e => e.GlobalPosition.DistanceTo(_player.GlobalPosition) < 30);
+            _hud.Toast("You're ready to fight other players: your blows reach any of them now (their names go red). Hold B to stand down. Nobody fights in a tavern."
+                + (!near && _visitors.AnyHiddenWithin(_player.GlobalPosition, 30) ? " Someone's about in the shadows, though: you can't pick them out to strike." : !near ? " There's nobody about just now." : ""), 6);
+            return;
+        }
+        if (!TouchMode && NearestDrawn(12) is { } foe) { _hud.Toast($"You're already ready to fight ({foe.Stats.Name} is right there). Hold B to stand down.", 4); return; }
+        StandDown();
+    }
+
+    void StandDown()
+    {
+        if (!_drawn) return;
+        _drawn = false;
+        _hud.FightReady(false);
+        _hud.Toast(_heroFeuds.Values.Any(t => t > _clock)
+            ? "You stop picking fights. Anyone already fighting you, you can still hit back."
+            : "You stop fighting other players.", 6);
+    }
+
+    /// <summary>Another player about, within reach of a fight.</summary>
+    Enemy? NearestDrawn(float range) => _visitors.StandIns.Where(e => e.GlobalPosition.DistanceTo(_player.GlobalPosition) < range).MinBy(e => e.GlobalPosition.DistanceTo(_player.GlobalPosition));
+
+    /// <summary>How long B has been held, if it was pressed while ready to fight (holding it then stands down).</summary>
+    double _bHeld = -1;
+    public const double HoldToStandDown = 0.7;
+
+    /// <summary>B each frame: a press, and a hold. A talk on screen keeps it from doing anything, and says so.</summary>
+    void TendDrawKey(double delta)
+    {
+        if (Input.IsActionJustPressed("draw_on"))
+        {
+            if (_hud.Talking) { _hud.Toast("Finish talking first (E closes the conversation), then B.", 3); return; }
+            _bHeld = _drawn ? 0 : -1; // a hold only counts if it started while ready
+            DrawOnHeroes();
+            return;
+        }
+        if (_bHeld < 0) return;
+        if (!Input.IsActionPressed("draw_on")) { _bHeld = -1; return; }
+        if ((_bHeld += delta) >= HoldToStandDown) { _bHeld = -1; StandDown(); }
     }
 
     /// <summary>How close another player has to be for the "B: Attack" prompt.</summary>
@@ -98,10 +142,18 @@ public partial class Main
     /// </summary>
     string? TouchAttackLabel() => _drawn ? (_player.Downed || _player.Safe ? null : "Stop fighting") : NearestUnfought() is { } e ? $"Attack {e.Stats.Name}" : null;
 
-    /// <summary>This hero's blow landed on another player's stand-in: off it goes to their game.</summary>
+    /// <summary>When this hero was last told why a blow at another player didn't land: not every swing.</summary>
+    double _toldWhyNotAt = double.MinValue;
+
+    /// <summary>This hero's blow landed on another player's stand-in: off it goes to their game, unless it can't land there (and then this hero's told why).</summary>
     void StrikeHero(Enemy standIn, double damage, DamageKind kind, AttackKind attack, bool crit)
     {
         if (standIn.Hero is not { } who || !IsInstanceValid(standIn)) return;
+        if (_visitors.WhyNot(who) is { } why)
+        {
+            if (_clock - _toldWhyNotAt > 4) { _toldWhyNotAt = _clock; _hud.Toast($"{standIn.Stats.Name} {why}.", 4); }
+            return;
+        }
         // The first blow of a fight: this hero started it (and on someone asleep, if they were).
         if (_heroFeuds.GetValueOrDefault(who) <= _clock) _firstBlow[who] = (true, _visitors.SleeperAt(who) is not null);
         _heroFeuds[who] = _clock + FeudSeconds;
@@ -112,7 +164,8 @@ public partial class Main
     /// <summary>Another player's blow, landing on this hero: taken like any other, unless this is a tavern.</summary>
     void StruckByHero(HeroStruck h)
     {
-        if (_visitors.StandIn(h.From) is not { } from) return; // nowhere near: it can't have reached
+        // Not heard where they are lately: the server says they're on and swinging, so it counts, and they're here to hit back.
+        var from = _visitors.StandIn(h.From) ?? _visitors.Ensure(h.From, _player.GlobalPosition + _player.GlobalTransform.Basis.Z * 2);
         var fresh = _heroFeuds.GetValueOrDefault(h.From) <= _clock;
         if (fresh) _firstBlow[h.From] = (false, false); // they started it: whatever this hero does now is self-defence
         _heroFeuds[h.From] = _clock + FeudSeconds;
@@ -218,6 +271,7 @@ public partial class Main
     // ---- for the self-test ----
 
     public void DrawOnHeroesForTest() => DrawOnHeroes();
+    public void StandDownForTest() => StandDown();
     public SleepSpot? SleepSpotForTest => SpotNow();
     public bool DrawnForTest => _drawn;
     public string? AttackHintForTest => AttackHint();

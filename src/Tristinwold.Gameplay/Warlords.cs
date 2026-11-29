@@ -20,8 +20,14 @@ public sealed class Warlord
     public int Since { get; set; }
     /// <summary>The rest of the council is dead, and it rules.</summary>
     public bool Rules { get; set; }
-    /// <summary>The heroes it threw off the councils of the towns it took, by town: their seats are theirs again if it falls.</summary>
+    /// <summary>One hero it threw off each council, by town: what was kept before it kept all of them (see <see cref="Thrown"/>). Read, never written now.</summary>
     public Dictionary<string, string> Ousted { get; set; } = [];
+    /// <summary>Every hero it threw off the councils of the towns it took, by town: their seats are theirs again when it falls, or the town gets out from under it.</summary>
+    public Dictionary<string, List<string>> Thrown { get; set; } = [];
+
+    /// <summary>Who it threw off a town's council, the old way and the new.</summary>
+    public IEnumerable<string> ThrownOff(string town) =>
+        (Thrown.GetValueOrDefault(town) ?? []).Concat(Ousted.TryGetValue(town, out var one) ? [one] : []).Distinct();
 }
 
 /// <summary>
@@ -105,7 +111,8 @@ public sealed partial class CityEconomy
         }
 
         bool Seated(string id) => WarlordTowns.Any(w => w.Lord.Id == id);
-        var rulers = Councils.Where(c => c.Value.Ruler is not null).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => (Home: c.Key, Hero: c.Value.Ruler!)).ToList();
+        // A hero's colony draws no rival until it's sent raiders out (see FairGame).
+        var rulers = Councils.Where(c => c.Value.Ruler is not null && FairGame(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => (Home: c.Key, Hero: c.Value.Ruler!)).ToList();
         foreach (var (home, hero) in rulers)
         {
             if (RivalOf(hero) is not null || !rng.Chance(Warlords.RivalComes)) continue;
@@ -182,11 +189,15 @@ public sealed partial class CityEconomy
             foreach (var seated in CouncilOf(on).Heroes.ToList())
             {
                 CouncilOf(on).Heroes.Remove(seated);
-                lord.Ousted[on] = seated;
-                News.Add($"{lord.Name} has thrown {seated} off the council of {TownName(on)}.");
+                if (!lord.Thrown.TryGetValue(on, out var thrown)) lord.Thrown[on] = thrown = [];
+                if (!thrown.Contains(seated)) thrown.Add(seated);
+                News.Add($"{lord.Name} has thrown {seated} off the council of {TownName(on)}. The seat's theirs again when {TownName(on)} is free of it.");
             }
         return true;
     }
+
+    /// <summary>For the tests: a deviant at the head of a town's table sends its raiders out, if it does today.</summary>
+    public bool WarlordRaidsForTest(string town, Rng rng) => CouncilOf(town).Warlord is { Rules: true } lord && WarlordRaids(town, lord, rng);
 
     /// <summary>
     /// A deviant at a council's table is dead, by a hero's hand (<paramref name="by"/>) or some other way. Its town is
@@ -203,12 +214,17 @@ public sealed partial class CityEconomy
         var freed = c.Holds.Select(TownName).ToList();
         c.Holds.Clear();
         c.Tribute.Clear();
-        foreach (var (t, hero) in lord.Ousted)
-            if (!CouncilOf(t).Heroes.Contains(hero)) CouncilOf(t).Heroes.Add(hero);
+        var back = new List<string>();
+        foreach (var t in lord.Thrown.Keys.Concat(lord.Ousted.Keys).Distinct().Order(StringComparer.Ordinal))
+            foreach (var hero in lord.ThrownOff(t))
+            {
+                if (!CouncilOf(t).Heroes.Contains(hero)) CouncilOf(t).Heroes.Add(hero);
+                if (!back.Contains(hero)) back.Add(hero);
+            }
         if (by is { Length: > 0 and <= 60 } && !c.Heroes.Contains(by)) c.Heroes.Add(by);
         var news = by is { Length: > 0 and <= 60 } ? $"{by} has struck down {lord.Name}, who sat at the head of the council of {TownName(town)}." : $"{lord.Name} is dead, and the council of {TownName(town)} is rid of it.";
         if (freed.Count > 0) news += $" {string.Join(", ", freed)} {(freed.Count == 1 ? "is" : "are")} free of it.";
-        if (lord.Ousted.Count > 0) news += $" {string.Join(", ", lord.Ousted.Values.Distinct())} {(lord.Ousted.Values.Distinct().Count() == 1 ? "has a seat" : "have their seats")} back.";
+        if (back.Count > 0) news += $" {string.Join(", ", back)} {(back.Count == 1 ? "has a seat" : "have their seats")} back.";
         if (by is not null && c.Ruler == by) news += $" With the rest of the council dead, {by} rules {TownName(town)} now.";
         News.Add(news);
         return true;

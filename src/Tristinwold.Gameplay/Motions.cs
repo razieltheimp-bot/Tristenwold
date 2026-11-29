@@ -51,7 +51,7 @@ public sealed partial class CityEconomy
         if (!MayPropose(town, by) || c.Motions.Count >= MostMotions || c.Motions.Any(m => m.By == by && m.Kind == kind && m.Target == target)) return false;
         var fits = kind switch
         {
-            MotionKind.Raid => target.Length is > 0 and <= 80 && target != town && TownSize(target) > 0,
+            MotionKind.Raid => target.Length is > 0 and <= 80 && target != town && TownSize(target) > 0 && FairGame(target),
             MotionKind.SharePurse or MotionKind.Spend => c.Purse > 0,
             MotionKind.PayPurse => c.Purse > 0 && c.Heroes.Contains(target),
             MotionKind.Free => c.Holds.Contains(target),

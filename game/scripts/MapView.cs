@@ -19,6 +19,8 @@ public partial class MapView : Control
     public Func<IEnumerable<(double X, double Z, string Name)>> Lairs { get; init; } = () => [];
     /// <summary>The hero's own things left about the world (a colony, a ship, a wagon, a skyboat), so they're never lost: kind is "colony", "ship", "wagon" or "skyboat".</summary>
     public Func<IEnumerable<(double X, double Z, string Name, string Kind)>> Belongings { get; init; } = () => [];
+    /// <summary>The places the hero's councils have to do with: one they rule ("rule", gold), sit on ("seat", green), or hold over another ("held", red).</summary>
+    public Func<IEnumerable<(double X, double Z, string Kind)>> Holdings { get; set; } = () => [];
     public bool Mini { get; init; }
     /// <summary>The plan of whatever the hero is inside (the mine, a ship), drawn in place of the world while they are; null out of doors.</summary>
     public Func<StructureChart?>? Structure { get; init; }
@@ -174,6 +176,16 @@ public partial class MapView : Control
             if (Mini && !s.IsCity) continue;
             var label = heard ? $"{s.Name} ?" : s.Name;
             DrawString(font, p + new Vector2(r + 3, 4), label, HorizontalAlignment.Left, -1, s.IsCity ? 15 : 12, colour);
+        }
+
+        // Rings round the places the hero's councils rule, sit on, or hold.
+        foreach (var (x, z, kind) in Holdings())
+        {
+            var p = ToScreen(x, z);
+            if (p.X < -20 || p.Y < -20 || p.X > size.X + 20 || p.Y > size.Y + 20) continue;
+            var ring = kind switch { "rule" => new Color("#ffd27a"), "seat" => new Color("#7ad87a"), _ => new Color("#e06050") };
+            DrawArc(p, Mini ? 7 : 10, 0, Mathf.Tau, 28, ring, 2.5f);
+            if (kind == "held" && !Mini) DrawString(font, p + new Vector2(-14, -13), "held", HorizontalAlignment.Left, -1, 10, ring);
         }
 
         foreach (var (x, z, name) in Lairs())
