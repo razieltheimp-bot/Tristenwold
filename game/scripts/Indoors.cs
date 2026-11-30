@@ -236,7 +236,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
             case "mineshaft":
                 // The way in, with the lift's frame and a cart; the drifts beyond (see CutWarren); the face at the far end, where the trouble is; and a side room or two.
                 Put("ph:crate.glb", -2.2f, deep / 2 - 3, 1, 0.4f);
-                Light(new Vector3(0, 3, deep / 2 - 3), 1.2f, 10);
+                HangLantern(Stage + new Vector3(1.2f, 0, deep / 2 - 3), "#ffc890", 1.2f, 10);
                 Sign(new Vector3(0, 3, deep / 2 - 3.5f), "Mind your head");
                 if (Maze?.Rooms.FirstOrDefault(m => m.Id == "face") is { } face)
                 {
@@ -245,7 +245,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
                     DwarfDoor.Build(this, DeepDoorAt, 0);
                     Seams(wide, deep); // ore to work with a pick, at the face, in the side rooms and along the drifts
                     Put("ph:crate.glb", at.X - Stage.X + size.X / 2 - 1.5f, at.Z - Stage.Z, 1, 1.2f);
-                    Light(at - Stage + new Vector3(0, 3, 0), 1.1f, 12);
+                    HangLantern(at, "#ffc890", 1.1f, 12);
                     main.PeopleTheShaft(this, seed, at + new Vector3(0, 0.4f, 1));
                 }
                 foreach (var (m, i) in SideRooms.Select((m, i) => (m, i)))
@@ -261,18 +261,18 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
                             break;
                         case 1: // a drift that came down
                             for (var k = 0; k < 5; k++) Block(at + new Vector3(((float)rng.NextDouble() - 0.5f) * size.X * 0.6f, 0.4f, ((float)rng.NextDouble() - 0.5f) * size.Y * 0.6f), new Vector3(1 + (float)rng.NextDouble(), 0.8f + (float)rng.NextDouble(), 1 + (float)rng.NextDouble()), Surface.Stone);
-                            Glow(at + Vector3.Up * 2.5f, "#ffb070", 0.7f, 9);
+                            HangLantern(at + new Vector3(size.X * 0.25f, 0, 0), "#ffb070", 0.7f, 9);
                             break;
                         case 2: // the tool store
                             Put("ph:crate.glb", at.X - Stage.X - 1.5f, at.Z - Stage.Z - 1.5f, 1, 0.2f);
                             Put("ph:crate.glb", at.X - Stage.X + 1.2f, at.Z - Stage.Z - 1.8f, 1, 1.1f);
                             Put("dungeon/keg.glb", at.X - Stage.X - 1.8f, at.Z - Stage.Z + 1.4f, 0.7f);
-                            Glow(at + Vector3.Up * 2.8f, "#ffc890", 1, 10);
+                            HangLantern(at, "#ffc890", 1, 10);
                             break;
                         default: // a rich seam, half worked
                             var gold = new StandardMaterial3D { AlbedoColor = new Color("#d8b050"), EmissionEnabled = true, Emission = new Color("#b08020"), EmissionEnergyMultiplier = 1.2f, Metallic = 0.7f };
                             for (var k = 0; k < 4; k++) AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.6f, 0.6f, 0.6f) }, MaterialOverride = gold, Position = at + new Vector3(-1.5f + k, 0.3f, size.Y / 2 - 0.8f), Rotation = new Vector3(0, k, 0.3f) });
-                            Glow(at + Vector3.Up * 2.5f, "#ffd27a", 1, 10);
+                            HangLantern(at, "#ffd27a", 1, 10);
                             break;
                     }
                 }

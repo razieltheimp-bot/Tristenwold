@@ -34,8 +34,8 @@ public partial class Main
 
     (string Verb, Action Act)? DeepAction(Vector3 pos)
     {
-        // Greyhollow, past the old face: the way down to the trench under Tristinwold.
-        if (_cave is not null && _mine.Broken && pos.DistanceTo(Cave.FaceAt) < 5)
+        // Greyhollow, at the bottom of the deep past the old face: the way down to the trench under Tristinwold.
+        if (_cave is not null && _mine.Broken && pos.DistanceTo(Cave.DeepDoorAt) < 4)
             return ("open the dwarf door down to the Deep Trenches", () => { var out_ = MineDoor + new Vector3(0, 0, 3); _ = LeaveMine(); _outside = out_; GoDeep("trench", Deeps.Get(_world, 0, 0)); });
         if (_indoors is null) return null;
         var stage = Indoors.StageAt;
@@ -116,6 +116,7 @@ public partial class Main
         }
         foreach (var z in new[] { -12f, 6f, 20f })
         {
+            room.HangLantern(stage + new Vector3(0, 0, z), "#ffb060", low: 9, scale: 1.6f); // the city's great lamps, on long chains from the roof of its hall
             room.AddChild(Placed(Lairfolk.Light("#ffb060", 1.8f, 18, flicker: 0.1f), stage + new Vector3(0, 9, z)));
             room.AddChild(Placed(Lairfolk.Motes(new Color(0.6f, 0.8f, 1f, 0.5f), 0.05f, 20, new Vector3(10, 4, 4), 0.1f), stage + new Vector3(0, 6, z)));
         }
