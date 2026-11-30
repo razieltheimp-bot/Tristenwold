@@ -105,3 +105,35 @@ Format: used for → title, author, URL, license.
 - sfx/bard/page_1..2 → "10 Book Page Flips", StarNinjas, https://opengameart.org/content/10-book-page-flips, CC0
 - sfx/bard/quill_1 → "Pencil Sounds" (writing), AntumDeluge, https://opengameart.org/content/pencil-sounds, CC0
 - sfx/bard/lute_3 (plucked phrase), lute_4 (strum), harp_1 (glissando), drum_1 (frame drum), drum_2 (tabor), horn_1 (horn call), chant_1 (sung "aah" chord) → made for this game, CC0. I synthesised these with numpy (Karplus-Strong plucked strings, a pitched drum body with a filtered noise burst, an additive brass tone with vibrato, and formant-filtered voices).
+
+## Creature voices (sfx/voice): each kind its own
+Every creature in the bestiary has a set of cries (aggro, attack, hurt, die, and an idle for some), chosen in `game/scripts/Voices.cs`. Most were cut, pitched, layered, filtered or echoed from the packs below and the game's own sounds above; the rest were made for this game, as noted.
+- voice/zombie_* (draugr) → "Zombies Sound Pack", artisticdude, https://opengameart.org/content/zombies-sound-pack, CC0
+- voice/human_*, brute_*, immortal_*, goblin_*, troll_*, skeleton_*, zombie_die_* → "Zombie / Skeleton / Monster Voice Effects", ArcadeParty, https://opengameart.org/content/zombie-skeleton-monster-voice-effects, CC0
+- voice/ghost_*, demon_aggro_1, pyre_die_1, melee/hit_spirit_* → "Ghost Voice Pack", Sorth, https://opengameart.org/content/ghost-voice-pack, CC0
+- voice/human_attack_*, human_hurt_*, brute_*, immortal_attack_1 → "grunts of male death and pain", thebardofblasphemy, https://opengameart.org/content/grunts-male-death-and-pain, CC0
+- voice/bear_*, imp_*, troll_*, demon_*, dragon_attack_*, dragon_hurt_*, wyrm_hurt_1, serpent_hurt_1, storm_hurt_1, pyre_*, rat_hurt_1 → "Monster Sound Effects Pack", Ogrebane, https://opengameart.org/content/monster-sound-effects-pack, CC0
+- voice/ape_*, cat_*, bear_*, griffon_*, treant_aggro_*, stone_aggro_1, storm_*, dragon_die_1, troll_idle_1 → "Gorilla Sounds", AntumDeluge, https://opengameart.org/content/gorilla-sounds, CC0
+- voice/wolf_*, hound_*, fox_* → "Dog sounds", pauliuw, https://opengameart.org/content/dog-sounds, CC0
+- voice/boar_* → "Boar", fvcalderan, https://opengameart.org/content/boar-0, CC0
+- voice/stone_* → "Breaking Rock", themightyglider, https://opengameart.org/content/breaking-rock, CC0
+- voice/skeleton_*, creature/bones_1..3 (the dead falling apart), melee/hit_bone_1..4 → "Fleshy Bone Break/Snap SFX", Zane Little Music, https://opengameart.org/content/fleshy-bone-breaksnap-sfx, CC0
+- voice/construct_*, mite_*, crab_*, skeleton_* and creature/bones_* (rattles), treant_hurt_1 → "Impact Sounds", Kenney, https://kenney.nl/assets/impact-sounds, CC0
+- voice/treant_* (creaks, snapping twigs) → "Fantasy Sound Effects (Tinysized SFX)", Vehicle, https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx, CC0
+- voice/treant_die_1 → "tree chop fall thud", kheetor, https://opengameart.org/content/tree-chop-fall-thud, CC0
+- voice/stone_die_1 → "Battle at sea" (a shot through a wall), Thimras, https://opengameart.org/content/battle-at-sea, CC0
+- voice/wolf_*, hound_*, bear_aggro_*, cat_*, dragon_*, goblin_aggro_1, troll_aggro_1, wyrm_*, hawk_hurt_1, griffon_hurt_1, angel_*, storm_*, pyre_*, immortal_*, demon_* also reuse the game's own creature, magic and bard sounds credited above.
+- voice/deer_*, cow_*, goat_*, horse_*, rat_*, housecat_*, hen_*, hawk_* (screeches), the hisses of serpent_*, cat_* and wyrm_*, the clicks of crab_* and mite_*, the whir of construct_* → made for this game, CC0. I synthesised these with numpy (formant-shaped voices with vibrato and tremolo for bleats, moos, whinnies and meows; filtered noise for hisses and snorts; filtered clicks and saw-wave whirs).
+
+## Sword and shield (sfx/melee, sfx/foot)
+- sfx/melee/clash_1..5 (blade on blade), draw_1..3 (unsheathing), sheathe_1..2 → "Fantasy Sound Effects (Tinysized SFX)", Vehicle, https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx, CC0
+- sfx/melee/block_metal_1..6 (a blow on an iron or steel shield) → "10 Impact/Shield Blocks", StarNinjas, https://opengameart.org/content/10-impactshield-blocks, CC0
+- sfx/melee/block_wood_1..4 (on a wooden shield), hit_metal_4..6 (blade on plate), hit_stone_1..3, hit_wood_1..3, hit_bone_1..4, sfx/foot/armour_1..3 (mail and plate clinking as you walk) → "Impact Sounds", Kenney, https://kenney.nl/assets/impact-sounds, CC0
+- sfx/melee/hit_stone_1..3 → also "Breaking Rock", themightyglider, https://opengameart.org/content/breaking-rock, CC0
+
+## The world (sfx/world)
+- world/chest_open_1..2, chest_close_1, door_open_1..2, door_close_1, lock_pick_1..2, lock_open_1, lock_fail_1, swim_1..3, fish_cast_1, fish_catch_1, rope_creak_1..2, ship_creak_1..2, tree_fall_1 (the creak) → "Fantasy Sound Effects (Tinysized SFX)", Vehicle, https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx, CC0
+- world/chest_close_1, door_close_1..2, chop_2..3, pick_1..3, ore_break_1..2, fish_reel_1 → "Impact Sounds", Kenney, https://kenney.nl/assets/impact-sounds, CC0
+- world/chop_1, chop_3, tree_fall_1 → "tree chop fall thud", kheetor, https://opengameart.org/content/tree-chop-fall-thud, CC0
+- world/ore_break_1..2 → "Breaking Rock", themightyglider, https://opengameart.org/content/breaking-rock, CC0
+- world/cannon_1, cannon_hit_1, cannon_hit_ship_1, cannon_miss_1, ship_ram_1, ship_break_1, splash_1..2 → "Battle at sea", Thimras, https://opengameart.org/content/battle-at-sea, CC0
