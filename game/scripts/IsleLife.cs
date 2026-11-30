@@ -1458,7 +1458,7 @@ void fragment() {
             body.Rotation = new Vector3(0, Mathf.Atan2(step.X, step.Z), 0);
         }
         if (_flying) Fly(delta);
-        if ((_manned is not null || _patrol is not null) && !main.HudNode.Talking && (_gunReload -= delta) <= 0 && Input.IsActionPressed("attack")) Fire();
+        if ((_manned is not null || _patrol is not null) && !main.HudNode.Talking && (_gunReload -= delta) <= 0 && Keys.Held("attack")) Fire();
         if (_patrol is not null && !RaidOn && (_callIn -= delta) <= 0) Raid(Brasswake.RaidFor(main.Sea.Isle.Air, main.LootRng));
         var isle = main.Sea.Isle;
         if (!RaidOn && _patrol is null && main.GuildBook.PlaySeconds >= isle.NextRaidAt && !main.HudNode.Talking)

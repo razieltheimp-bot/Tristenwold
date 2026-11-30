@@ -38,6 +38,9 @@ public partial class Visitors : Node3D
 
     public Vector3? Where(string player) => _here.TryGetValue(player, out var v) ? v.Target : null;
 
+    /// <summary>Another player's company, as this game draws it (for the self-test).</summary>
+    public IReadOnlyList<Tagalong> CompanyOf(string player) => _here.TryGetValue(player, out var v) ? v.Tagalongs : [];
+
     /// <summary>Whether a player's hero is about and in the shadows (for the self-test).</summary>
     public bool HiddenForTest(string player) => _here.TryGetValue(player, out var v) && v.Hidden && v.GetChildren().OfType<Body>().All(b => !b.Visible);
 
@@ -238,6 +241,7 @@ public partial class Visitors : Node3D
             if (_plate is not null && _plate.Text != m.Name && !Asleep) _plate.Text = m.Name;
             Hidden = m.Hidden;
             (Safe, Down) = (m.Safe, m.Down);
+            Company(Hidden ? null : m.Followers);
             if (_figure is not null) _figure.Visible = !Hidden;
             if (_plate is not null) _plate.Visible = !Hidden;
             if (m.Clip is { } clip && m.Beat != _beat)
@@ -303,6 +307,98 @@ public partial class Visitors : Node3D
             _figure?.Move(Math.Min(moved, Math.Max(_speed, 0.5f) * 1.2f) is var pace2 && far > 0.05f ? Math.Max(pace2, 0.6f) : 0, true, false);
             // What's struck is where they last said they were, not the figure easing along behind them.
             if (IsInstanceValid(Stand)) Stand.GlobalPosition = Target;
+            foreach (var t in _company) t.Ease(delta);
+        }
+
+        /// <summary>Their pets, apprentices and the rest, walking along with them: one body each, kept from word to word.</summary>
+        readonly List<Tagalong> _company = [];
+
+        /// <summary>The company at their heels, as they last said.</summary>
+        public IReadOnlyList<Tagalong> Tagalongs => _company;
+
+        void Company(IReadOnlyList<Follower>? followers)
+        {
+            var now = followers ?? [];
+            while (_company.Count > now.Count) { _company[^1].QueueFree(); _company.RemoveAt(_company.Count - 1); }
+            for (var i = 0; i < now.Count; i++)
+            {
+                var first = i >= _company.Count;
+                if (first)
+                {
+                    var t = new Tagalong { Name = $"Tagalong_{i}", TopLevel = true }; // placed in the world, not after the hero
+                    AddChild(t);
+                    _company.Add(t);
+                }
+                _company[i].Take(now[i], first);
+            }
+        }
+    }
+
+    /// <summary>One of another hero's company, as their game last said: drawn, named, walking where it was.</summary>
+    public sealed partial class Tagalong : Node3D
+    {
+        Body? _body;
+        Label3D? _plate;
+        string _look = "", _gear = "";
+        float _size, _yaw, _speed;
+        Vector3 _target;
+
+        public string Look => _look;
+        public string Gear => _gear;
+        public string PlateText => _plate?.Text ?? "";
+        public Vector3 Target => _target;
+
+        public void Take(Follower f, bool first)
+        {
+            if (_body is null || f.Look != _look || Math.Abs(f.Size - _size) > 0.01f || (f.Gear ?? "") != _gear) Dress(f);
+            _target = new Vector3(f.X, f.Y, f.Z);
+            (_yaw, _speed) = (f.Yaw, f.Speed);
+            if (first) { GlobalPosition = _target; Rotation = new Vector3(0, _yaw, 0); }
+            if (_plate is not null && _plate.Text != f.Name) _plate.Text = f.Name;
+        }
+
+        void Dress(Follower f)
+        {
+            _body?.QueueFree();
+            (_look, _size, _gear) = (f.Look, f.Size, f.Gear ?? "");
+            _body = Body.For(f.Look);
+            _body.Scale = Vector3.One * Math.Clamp(f.Size, 0.1f, 20f);
+            AddChild(_body);
+            if (_body is Figure figure && _gear.Length > 0)
+            {
+                var pack = new Tristinwold.Gameplay.Pack();
+                foreach (var part in _gear.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    if (part.Split(':') is [var slot, var id] && Enum.TryParse<Tristinwold.Gameplay.Slot>(slot, out var s)) pack.Worn[s] = id;
+                Wardrobe.Wear(figure, pack);
+            }
+            var top = Math.Max(0.6f, Models.Bounds(_body).End.Y);
+            if (_plate is null)
+            {
+                _plate = new Label3D
+                {
+                    Text = f.Name, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 28, OutlineSize = 8, PixelSize = 0.008f,
+                    NoDepthTest = true, RenderPriority = 9, Modulate = new Color("#cfe8c0"),
+                };
+                Nameplates.Adopt(_plate);
+                AddChild(_plate);
+            }
+            _plate.Position = new Vector3(0, top * 0.78f, 0);
+        }
+
+        public void Ease(double delta)
+        {
+            var gap = _target - GlobalPosition;
+            var far = gap.Length();
+            var moved = 0f;
+            if (far > 30) GlobalPosition = _target;
+            else if (far > 0.02f)
+            {
+                var step = Math.Min(far, Math.Max(_speed, far * 3) * (float)delta);
+                GlobalPosition += gap / far * step;
+                moved = step / (float)Math.Max(delta, 1e-4);
+            }
+            Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _yaw, (float)Math.Min(1, delta * 10)), 0);
+            _body?.Move(far > 0.05f ? Math.Max(Math.Min(moved, Math.Max(_speed, 0.5f) * 1.2f), 0.6f) : 0, true, false);
         }
     }
 }

@@ -438,9 +438,9 @@ public partial class OwnVessel(Main main) : Node3D
         if (_sail is not null) _sail.Scale = new Vector3(1, 0.55f + 0.45f * Mathf.Clamp(_speed / MostSpeed, 0, 1), 1); // the sail fills
         if (!Aboard || Moored) return;
         var talking = main.HudNode.Talking;
-        var forward = !talking && Input.IsActionPressed("move_forward");
-        var back = !talking && Input.IsActionPressed("move_back");
-        var turn = talking ? 0 : (Input.IsActionPressed("move_left") ? 1 : 0) - (Input.IsActionPressed("move_right") ? 1 : 0);
+        var forward = !talking && Keys.Held("move_forward");
+        var back = !talking && Keys.Held("move_back");
+        var turn = talking ? 0 : (Keys.Held("move_left") ? 1 : 0) - (Keys.Held("move_right") ? 1 : 0);
         var most = MostSpeed * (float)(forward && main.Sea.Steam && main.Sea.Fuel > 0 ? Engines.SteamPace : 1);
         if (forward && main.Sea.Steam && main.Sea.Fuel > 0) main.Sea.Fuel = Math.Max(0, main.Sea.Fuel - delta);
         _speed = Mathf.Clamp(_speed + (forward ? 5 : back ? -6 : -0.6f) * d, -2, most); // like a wagon's box: W pushes her on, S pulls her up
@@ -449,8 +449,8 @@ public partial class OwnVessel(Main main) : Node3D
         if (_wheel is not null) _wheel.Rotation = new Vector3(0, 0, _spin); // the wheel goes round under your hands
         // A ship with a lift goes up with fire in her, and flies anywhere, over land or sea, till the fire's out.
         var lift = main.Sea.Flies && main.Sea.Fuel > 0;
-        var up = !talking && Input.IsActionPressed("jump") && lift;
-        var down = !talking && Input.IsActionPressed("descend");
+        var up = !talking && Keys.Held("jump") && lift;
+        var down = !talking && Keys.Held("descend");
         var at = GlobalPosition - GlobalTransform.Basis.Z * _speed * d;
         var floor = Floor(at);
         var aloft = GlobalPosition.Y > Floor(GlobalPosition) + 1;

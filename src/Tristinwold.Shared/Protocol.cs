@@ -23,6 +23,8 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(FinishContract), "finish_contract")]
 [JsonDerivedType(typeof(LeaveDrop), "leave_drop")]
 [JsonDerivedType(typeof(Say), "say")]
+[JsonDerivedType(typeof(Whisper), "whisper")]
+[JsonDerivedType(typeof(GuildSay), "guild_say")]
 [JsonDerivedType(typeof(EncounterStarted), "encounter_started")]
 [JsonDerivedType(typeof(CityTrade), "city_trade")]
 [JsonDerivedType(typeof(Moved), "moved")]
@@ -48,13 +50,16 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(HeroSpoils), "hero_spoils")]
 [JsonDerivedType(typeof(Sleepers), "sleepers")]
 [JsonDerivedType(typeof(WhileAway), "while_away")]
+[JsonDerivedType(typeof(Chat), "chat")]
+[JsonDerivedType(typeof(ChatHistory), "chat_history")]
 public abstract record Message;
 
 // ---- client -> server ----------------------------------------------------------------------
 
 /// <param name="Party">The three front-line characters' names, as this player has them.</param>
 /// <param name="Account">Set when playing a character that belongs to an account; <paramref name="Token"/> proves the login.</param>
-public sealed record Hello(string Player, string Password, int ProtocolVersion, IReadOnlyList<string> Party, string? Account = null, string? Token = null) : Message;
+/// <param name="Knows">What this game understands beyond its protocol version (<see cref="Wire.ChatFeature"/>): the server only sends a game what it can read.</param>
+public sealed record Hello(string Player, string Password, int ProtocolVersion, IReadOnlyList<string> Party, string? Account = null, string? Token = null, IReadOnlyList<string>? Knows = null) : Message;
 
 /// <summary>Sent whenever the group moves to another area or changes its line-up.</summary>
 public sealed record Presence(string Area, IReadOnlyList<string> Party, int? Level = null) : Message;
@@ -74,7 +79,14 @@ public sealed record FinishContract(string ContractId) : Message;
 
 public sealed record LeaveDrop(string Area, string Text) : Message;
 
-public sealed record Say(string Text) : Message;
+/// <summary>A line for the world chat, to every company on the server. <paramref name="Bot"/>: said by a player the game plays itself (Vann).</summary>
+public sealed record Say(string Text, bool Bot = false) : Message;
+
+/// <summary>A line for one other player only.</summary>
+public sealed record Whisper(string To, string Text) : Message;
+
+/// <summary>A line for everyone in this hero's guild: the hall they founded, or the one they've joined.</summary>
+public sealed record GuildSay(string Text) : Message;
 
 /// <summary>A fight just started in this company's game. The server says which enemies are deviants.</summary>
 public sealed record EncounterStarted(string Area, IReadOnlyList<FormationSlot> Enemies, int? Level = null) : Message;
@@ -90,7 +102,15 @@ public sealed record CityTrade(Gameplay.CityAction Action) : Message;
 /// a rogue in the shadows, whom nobody else's game draws. <paramref name="Safe"/>: in a tavern, where nobody's blows
 /// land; <paramref name="Down"/>: knocked down. Both only so a hero swinging at them can be told why nothing lands.
 /// </summary>
-public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false) : Message;
+/// <paramref name="Followers"/>: the pets, apprentices and the rest of the company at their heels, so other games draw them too.
+public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false,
+    IReadOnlyList<Follower>? Followers = null) : Message;
+
+/// <summary>
+/// One of a hero's company as other players see it: what it's called, what to draw (<paramref name="Look"/>, as the
+/// game's bodies are named, and how big), where it is, and what it's been given to wear (item ids, comma-separated).
+/// </summary>
+public sealed record Follower(string Name, string Look, float Size, float X, float Y, float Z, float Yaw, float Speed, string? Gear = null);
 
 /// <summary>
 /// This hero's blow landed on another player's hero (any blow, any reason: there's no asking). The harm is worked
@@ -132,6 +152,21 @@ public sealed record Drops(string Area, IReadOnlyList<DeadDropView> Notes) : Mes
 public sealed record Roster(IReadOnlyList<GroupView> Groups) : Message;
 
 public enum NoticeKind { Chat, Dm, NearMiss, World, Contract, Error, Vann }
+
+/// <summary>Who a chat line is for: everyone, one player, a guild, or the server itself (whoever runs it).</summary>
+public enum ChatChannel { World, Whisper, Guild, Server }
+
+/// <summary>
+/// One line of chat. <paramref name="From"/> is the player who said it; <paramref name="To"/> who a whisper was for;
+/// <paramref name="Guild"/> the guild's name, for a guild line; <paramref name="Bot"/> a player the game plays itself.
+/// </summary>
+public sealed record ChatLine(ChatChannel Channel, string From, string Text, DateTime At, string? To = null, string? Guild = null, bool Bot = false);
+
+/// <summary>A chat line, as it's said.</summary>
+public sealed record Chat(ChatLine Line) : Message;
+
+/// <summary>What's been said lately, sent to a game when it joins: the world's last lines, and its guild's.</summary>
+public sealed record ChatHistory(IReadOnlyList<ChatLine> Lines) : Message;
 public sealed record Notice(NoticeKind Kind, string Text, string? From = null) : Message;
 
 /// <summary>Contract pay, in coppers (a hundred to the crown), for the group that finished it.</summary>
@@ -192,6 +227,12 @@ public static class Wire
 {
     public const int ProtocolVersion = 14; // 2: the shared city; 3: deviants; 4: their new ranks; 5: players see each other; 6: the new map; 7: longer piers at Tristinwold, and Lu at the sieges; 8: the king's roads cut through the land; 9: spur roads to every trading place; 10: every town's own shops and council; 11: buildings moved apart, Korrin's storehouse, the dock warehouse; 12: council chambers in every town, refuges that grow, more dock thugs; 13: many colonies to a hero, and heroes fighting heroes; 14: heroes left asleep where their players go
     public const int DefaultPort = 7777;
+    /// <summary>
+    /// A game that knows the chat (<see cref="Chat"/>, <see cref="ChatHistory"/>, <see cref="Whisper"/>, <see cref="GuildSay"/>) says so
+    /// in its <see cref="Hello"/>, and a server that has it says so in its <see cref="Welcome"/>'s flags. Neither sends the other what
+    /// it can't read, so older games and servers go on as they were.
+    /// </summary>
+    public const string ChatFeature = "chat1";
 
     /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks

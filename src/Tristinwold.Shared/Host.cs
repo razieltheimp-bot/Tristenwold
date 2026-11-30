@@ -190,6 +190,8 @@ public sealed class SharedWorldHost(
         lock (_gate) Send(o with { Message = notice with { Text = line ?? notice.Text } });
     }
 
+    ChatLine? _printed;
+
     // Lock held.
     void Send(Outgoing o)
     {
@@ -203,6 +205,12 @@ public sealed class SharedWorldHost(
                 ? !name.Equals(o.Except, StringComparison.OrdinalIgnoreCase)
                 : name.Equals(o.To, StringComparison.OrdinalIgnoreCase);
             if (wanted) sink.Send(message);
+        }
+        // The chat, once a line however many it goes to: whoever runs the server reads along (whispers only with spoilers).
+        if (o.Message is Chat { Line: var line } && !ReferenceEquals(line, _printed) && (spoilers || line.Channel != ChatChannel.Whisper))
+        {
+            _printed = line;
+            _log($"[{(line.Channel == ChatChannel.Guild ? line.Guild : line.Channel == ChatChannel.Whisper ? $"to {line.To}" : line.Channel.ToString().ToLowerInvariant())}] {line.From}{(line.Bot ? " (bot)" : "")}: {line.Text}");
         }
         // The host may be playing too: only public news is printed, unless asked for spoilers.
         if (o.Message is Notice { Kind: not NoticeKind.Error } n && (spoilers || (o.To is null && n.Kind != NoticeKind.Vann)))

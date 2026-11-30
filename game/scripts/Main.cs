@@ -41,6 +41,7 @@ public partial class Main : Node3D
     bool _limitWasReady;
     double _clock, _lastScore, _fightMusicUntil, _lastRespawnCheck, _lastReveal, _lastPlaces, _lastSave, _lastMoved, _lastTold, _councilsAt = double.MinValue;
     Moved? _told;
+    string _toldFollowers = "";
     Visitors _visitors = null!;
     readonly Dictionary<Lair, List<Enemy>> _lairs = [];
     readonly List<Person> _townsfolk = [];
@@ -413,6 +414,7 @@ public partial class Main : Node3D
             if (hit.Killed) _tracker.Died(enemy.Id, _player.Company, _clock);
         };
         _hud.Company = _player.Company;
+        _hud.Said = SaidOnChat;
 
         Load();
         BeginStory();
@@ -490,7 +492,7 @@ public partial class Main : Node3D
         var server = _args.GetValueOrDefault("server", "127.0.0.1:7777");
         if (server == "off") { _hud.Toast("Playing alone: no shared world."); return; }
         var password = _args.GetValueOrDefault("password", "");
-        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token));
+        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature]));
         _hud.Send = m => _client?.Send(m);
         _client.Start();
     }
@@ -732,8 +734,13 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
+            // An older server's chat comes as notices: onto the chat with the rest of it.
+            case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
+            case Notice { Kind: NoticeKind.Dm } n: _hud.ChatHeard(new ChatLine(ChatChannel.Server, "DM", n.Text, DateTime.UtcNow)); break;
+            case Chat c: Heard(c); break;
+            case ChatHistory h: _hud.ChatSaidBefore(h.Lines); break;
             case Notice n: _hud.Toast(n.From is null ? n.Text : n.Kind == NoticeKind.Vann ? $"{n.From}: \"{n.Text}\"" : $"{n.From}: {n.Text}"); break;
             case HoardRecovered h: TakeBack(h.From, new Hoard { Crowns = h.Crowns, Items = new(h.Items) }); break;
             case DeviantAppears a:
@@ -755,7 +762,12 @@ public partial class Main : Node3D
             case Reward r: _player.Crowns += r.Coppers / 100; _hud.Toast($"Contract paid: {r.Coppers / 100} crowns."); break;
             case Board b: _hud.ShowBoard(b.Contracts); break;
             case CitySnapshot c: TakeCity(c); break;
-            case Roster r: _hud.ShowCompanies(r.Groups); _visitors.Roster(r.Groups); break;
+            case Roster r:
+                _hud.ShowCompanies(r.Groups);
+                _visitors.Roster(r.Groups);
+                _onlineNow.Clear();
+                _onlineNow.UnionWith(r.Groups.Where(g => g.Online).Select(g => g.Player));
+                break;
             case Seen s: _visitors.Seen(s.Player, s.Where); break;
             case HeroStruck h: StruckByHero(h); break;
             case HeroSpoils s: TakeSpoils(s); break;
@@ -829,10 +841,12 @@ public partial class Main : Node3D
         if (_client?.Status == ClientStatus.Connected && _clock - _lastMoved > 0.2)
         {
             _lastMoved = _clock;
-            var report = _player.Report();
-            if (report != _told || _clock - _lastTold > 5)
+            var report = _player.Report() with { Followers = FollowersNow() };
+            var followers = FollowersKey(report.Followers);
+            if (report with { Followers = null } != _told || followers != _toldFollowers || _clock - _lastTold > 5)
             {
-                _told = report;
+                _told = report with { Followers = null };
+                _toldFollowers = followers;
                 _lastTold = _clock;
                 _client.Send(report);
             }
@@ -847,7 +861,7 @@ public partial class Main : Node3D
             id => FindEnemy(id) is { FightingCompany: true } e && e.GlobalPosition.DistanceTo(_player.GlobalPosition) < 40,
             id => FindEnemy(id) is { } e ? ToNumerics(e.GlobalPosition) : null);
         _player.InFight = _tracker.InFight || _player.Attackers().Any();
-        _player.Frozen = _hud.Talking || _hud.MapOpen || _working;
+        _player.Frozen = _hud.Talking || _hud.MapOpen || _working || Keys.Typing;
         TendCity(delta);
         TendLine(delta);
         TendCompany(delta);
@@ -886,30 +900,31 @@ public partial class Main : Node3D
             var attack = _hud.Talking ? null : AttackHint();
             _hud.Center(use is not null && attack is not null ? $"{use}\n{attack}" : use ?? attack ?? "");
         }
-        if (Input.IsActionJustPressed("interact"))
+        if (Keys.Pressed("interact"))
         {
             if (_hud.Talking) _hud.EndTalk();
             else near?.Act();
         }
-        if (Input.IsActionJustPressed("save")) _ = SaveNow(announce: true);
-        if (Input.IsActionJustPressed("game_menu")) Back();
-        if (Input.IsActionJustPressed("menu")) _hud.ToggleWindow();
-        if (Input.IsActionJustPressed("map")) _hud.ToggleMap();
-        if (Input.IsActionJustPressed("journal"))
+        if (Keys.Pressed("save")) _ = SaveNow(announce: true);
+        if (Keys.Pressed("game_menu")) Back();
+        if (Keys.Pressed("menu")) _hud.ToggleWindow();
+        if (Keys.Pressed("map")) _hud.ToggleMap();
+        if (Keys.Pressed("journal"))
         {
             if (_hud.JournalShowing) _hud.ToggleWindow(); // J again closes it
             else { _hud.ShowJournal(_journal, StoryLine(pos)); _hud.OpenJournal(); }
         }
-        if (_hud.WindowOpen && _clock - _councilsAt > 2) { _councilsAt = _clock; _hud.ShowCouncils(CouncilsPage()); } // the Councils page, kept current while it's open
-        if (Input.IsActionJustPressed("party") && !_hud.Talking) ShowParty();
-        if (Input.IsActionJustPressed("skills") && !_hud.Talking) ShowSkills();
-        if (Input.IsActionJustPressed("pack") && !_hud.Talking) ShowPack();
-        if (Input.IsActionJustPressed("drink")) QuickDrink();
+        if (_hud.WindowOpen && _clock - _councilsAt > 2) { _councilsAt = _clock; _hud.ShowCouncils(CouncilsPage()); ShowGuildPage(); } // the Towns and Guild pages, kept current while they're open
+        TendChatKey();
+        if (Keys.Pressed("party") && !_hud.Talking) ShowParty();
+        if (Keys.Pressed("skills") && !_hud.Talking) ShowSkills();
+        if (Keys.Pressed("pack") && !_hud.Talking) ShowPack();
+        if (Keys.Pressed("drink")) QuickDrink();
         TendDrawKey(delta);
         _hud.FightReady(_drawn && !_player.Downed);
-        if (Input.IsActionJustPressed("summon") && !_hud.Talking) CallSummon();
-        if (Input.IsActionJustPressed("ride")) ToggleRide();
-        if (Input.IsActionJustPressed("rest") && !_tracker.InFight) Rest();
+        if (Keys.Pressed("summon") && !_hud.Talking) CallSummon();
+        if (Keys.Pressed("ride")) ToggleRide();
+        if (Keys.Pressed("rest") && !_tracker.InFight) Rest();
         var status = _client is null ? "alone" : $"{_player.Company} | {_client.Status}{(_client.Status != ClientStatus.Connected && _client.LastError is { } err ? $" ({err})" : "")}";
         _hud.InFight = _tracker.InFight;
         // The keys, while the hero's new to them; after a few minutes only the way to the menu stays.
@@ -1323,7 +1338,7 @@ public partial class Main : Node3D
         Key("interact", Godot.Key.E); Key("map", Godot.Key.M); Key("journal", Godot.Key.J);
         Key("party", Godot.Key.P); Key("skills", Godot.Key.K); Key("ride", Godot.Key.V); Key("descend", Godot.Key.C);
         Key("pack", Godot.Key.I); Key("drink", Godot.Key.H); Key("draw_on", Godot.Key.B); Key("summon", Godot.Key.G); Key("stealth", Godot.Key.F);
-        Key("save", Godot.Key.F5); Key("game_menu", Godot.Key.Escape);
+        Key("save", Godot.Key.F5); Key("game_menu", Godot.Key.Escape); Key("chat", Godot.Key.Enter); Key("chat", Godot.Key.KpEnter);
         foreach (var (name, key) in new[] { ("1", Godot.Key.Key1), ("2", Godot.Key.Key2), ("3", Godot.Key.Key3), ("4", Godot.Key.Key4), ("5", Godot.Key.Key5), ("6", Godot.Key.Key6), ("7", Godot.Key.Key7), ("8", Godot.Key.Key8), ("9", Godot.Key.Key9), ("0", Godot.Key.Key0) })
             Key($"quick_{name}", key);
     }

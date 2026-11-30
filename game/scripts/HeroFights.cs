@@ -102,7 +102,7 @@ public partial class Main
     /// <summary>B each frame: a press, and a hold. A talk on screen keeps it from doing anything, and says so.</summary>
     void TendDrawKey(double delta)
     {
-        if (Input.IsActionJustPressed("draw_on"))
+        if (Keys.Pressed("draw_on"))
         {
             if (_hud.Talking) { _hud.Toast("Finish talking first (E closes the conversation), then B.", 3); return; }
             _bHeld = _drawn ? 0 : -1; // a hold only counts if it started while ready
@@ -110,7 +110,7 @@ public partial class Main
             return;
         }
         if (_bHeld < 0) return;
-        if (!Input.IsActionPressed("draw_on")) { _bHeld = -1; return; }
+        if (!Keys.Held("draw_on")) { _bHeld = -1; return; }
         if ((_bHeld += delta) >= HoldToStandDown) { _bHeld = -1; StandDown(); }
     }
 

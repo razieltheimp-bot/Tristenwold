@@ -420,8 +420,8 @@ public partial class Player : Fighter
             return;
         }
 
-        var input = Input.GetVector("move_left", "move_right", "move_forward", "move_back");
-        var sprint = Input.IsActionPressed("sprint") && (Stats.Stamina > 1 || Class.Id == "Thief") && !Burdened;
+        var input = Keys.Vector("move_left", "move_right", "move_forward", "move_back");
+        var sprint = Keys.Held("sprint") && (Stats.Stamina > 1 || Class.Id == "Thief") && !Burdened;
         var dir = (Transform.Basis * new Vector3(input.X, 0, input.Y)).Normalized();
         if (Mount is not null)
         {
@@ -431,7 +431,7 @@ public partial class Player : Fighter
         {
             var speed = (sprint ? SprintSpeed : WalkSpeed) * (float)Stats.SpeedMult * (Burdened ? 0.7f : 1);
             if (sprint && input != Vector2.Zero && Class.Id != "Thief") Stats.Spend(AttackKind.Weapon, 15 * delta);
-            if (Input.IsActionJustPressed("jump") && !IsOnFloor() && !Swimming && CanJet && !_jetting && _suitLeft > LandingReserve + 2)
+            if (Keys.Pressed("jump") && !IsOnFloor() && !Swimming && CanJet && !_jetting && _suitLeft > LandingReserve + 2)
             {
                 // Ignition: the furnace roars, the construct kicks off the air, and from here every second aloft burns three of the suit's.
                 _jetting = true;
@@ -440,7 +440,7 @@ public partial class Player : Fighter
                 for (var i = 0; i < 3; i++) Effects.Burst(GetParent(), GlobalPosition + new Vector3((i - 1) * 0.7f, 0.3f, 0), DamageKind.Fire, 2.2f);
                 Said?.Invoke($"Ignition! {FlightSecondsLeft:0}s of flight in her.");
             }
-            else if (Input.IsActionJustPressed("jump") && (IsOnFloor() || Swimming))
+            else if (Keys.Pressed("jump") && (IsOnFloor() || Swimming))
             {
                 Velocity = Velocity with { Y = JumpSpeed * (float)Math.Sqrt(Pack.JumpHeight) * (Swimming ? 1.5f : 1f) }; // twice the speed would be four times the height; out of the water, half again, enough to get up onto a dock or a bank
                 if (!Swimming) { Figure.Perform("Jump_Start", 0.22, 1.5f); Sound.At("move/jump", GlobalPosition, -6); } // a crouch and a spring
@@ -475,11 +475,11 @@ public partial class Player : Fighter
         var widen = GroundSpeed > WalkSpeed * 1.15f ? 82f : 75f;
         Camera.Fov = Mathf.Lerp(Camera.Fov, widen, (float)Math.Min(1, delta * 3));
 
-        if (Input.IsActionJustPressed("attack")) Swing();
-        if (Input.IsActionJustPressed("spell")) Cast();
-        if (Input.IsActionJustPressed("cycle_element")) Use(Class.Utility);
-        if (Input.IsActionJustPressed("limit")) LimitBreak();
-        if (Input.IsActionJustPressed("stealth")) Hide();
+        if (Keys.Pressed("attack")) Swing();
+        if (Keys.Pressed("spell")) Cast();
+        if (Keys.Pressed("cycle_element")) Use(Class.Utility);
+        if (Keys.Pressed("limit")) LimitBreak();
+        if (Keys.Pressed("stealth")) Hide();
     }
 
     /// <summary>Set by the game while a fight is on, for regeneration.</summary>
@@ -1184,7 +1184,7 @@ public partial class Player : Fighter
     /// <summary>The construct in the air: where you're heading, as fast as it'll go, with jump to climb and descend to sink, and fire under it the whole while.</summary>
     void Jet(Vector3 dir, float speed, double delta)
     {
-        var climb = Input.IsActionPressed("jump") ? 1 : Input.IsActionPressed("descend") ? -1 : 0;
+        var climb = Keys.Held("jump") ? 1 : Keys.Held("descend") ? -1 : 0;
         var top = City.FloorAt(GlobalPosition) + 70;
         if (GlobalPosition.Y > top) climb = Math.Min(climb, 0);
         Velocity = dir * speed * 1.7f + Vector3.Up * climb * 9;
@@ -1507,7 +1507,7 @@ public partial class Player : Fighter
 
     void Ride(Vector3 dir, bool fast)
     {
-        var climb = Input.IsActionPressed("jump") ? 1 : Input.IsActionPressed("descend") ? -1 : 0;
+        var climb = Keys.Held("jump") ? 1 : Keys.Held("descend") ? -1 : 0;
         Reins = (dir, climb, fast);
         if (!IsInstanceValid(Mount)) { Dismount(); return; }
         // Sit in the saddle, facing the way the dragon faces; the camera is yours to turn.
@@ -1577,7 +1577,7 @@ public partial class Player : Fighter
     {
         var face = -_wallNormal;
         var right = face.Cross(Vector3.Up).Normalized();
-        if (Input.IsActionJustPressed("jump"))
+        if (Keys.Pressed("jump"))
         {
             _climbing = false;
             _regripAt = Now + 0.6; // kicked off, they don't snatch at the same wall on the way down

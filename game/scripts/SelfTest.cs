@@ -38,6 +38,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--feud-only")) { await TheFeud(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--tavern-only")) { await TheTavern(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--herofight-only")) { await HeroFightTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--chat-only")) { await ChatTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--store-only")) { await OtherStoreTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sleepers-only")) { await SleeperTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--shipvisit-only")) { await ShipVisitTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--summoner-only")) { await SummonerTest(); Finish(0); return; }
@@ -3166,6 +3168,176 @@ public partial class SelfTest(Main main) : Node
     /// taken here, and a fall to them that pays them (a copy of the pack, gear as crowns, the purse, the bounty) while
     /// this hero keeps everything.
     /// </summary>
+    /// <summary>
+    /// The chat at the bottom left and the journal's Chat page; Enter to type without the keys doing anything else; /w, /r
+    /// and /g; an older server's chat; joining another hero's hall as its guild, and the Guild page; and another hero's
+    /// pets and apprentices walking along with them in this game.
+    /// </summary>
+    async Task ChatTest()
+    {
+        var (p, hud, visitors, city) = (main.PlayerNode, main.HudNode, main.VisitorsNode, main.Economy);
+        var link = new TestLink { Status = ClientStatus.Connected };
+        main.UseLinkForTest(link);
+        main.ServerChatsForTest = true;
+        main.HandleForTest(new Roster([new GroupView(p.Company, "", [p.Company], true), new GroupView("Mira", "", ["Mira"], true), new GroupView("Old Tom", "", ["Old Tom"], true)]));
+
+        main.HandleForTest(new Chat(new ChatLine(ChatChannel.World, "Mira", "Anyone for the Northwood?", DateTime.UtcNow)));
+        await Ticks(2);
+        Check(hud.ChatShowing && hud.ChatShortText.Contains("Mira: Anyone for the Northwood?"), $"a line on the world chat shows at the bottom left ({hud.ChatShortText}; showing {hud.ChatShowing}, window {hud.WindowOpen}, map {hud.MapOpen}, {hud.ChatStateForTest})");
+        Check(hud.ChatPageText.Contains("Mira: Anyone for the Northwood?"), "and on the journal's Chat page");
+        Check(!hud.Heard("Anyone for the Northwood"), "not as a toast lost among the news");
+
+        hud.OpenChat();
+        await Ticks(3);
+        Check(Keys.Typing && p.Frozen, $"Enter opens the chat line, and the hero stands still while you type (typing {Keys.Typing}, frozen {p.Frozen})");
+        Input.ActionPress("journal");
+        await Ticks(2);
+        Input.ActionRelease("journal");
+        await Ticks(2);
+        Check(!hud.JournalShowing, "a J typed into it doesn't open the journal");
+        hud.CloseChat();
+        await Ticks(3);
+        Check(!Keys.Typing && !hud.ChatOpen, "Esc puts it away");
+
+        hud.TypeChatForTest("I'm in. Meet at the gate.");
+        Check(link.Sent.LastOrDefault() is Say { Text: "I'm in. Meet at the gate.", Bot: false } && !hud.ChatOpen, $"a plain line goes to the whole world ({link.Sent.LastOrDefault()})");
+        hud.TypeChatForTest("/w Old Tom see you there");
+        Check(link.Sent.LastOrDefault() is Whisper { To: "Old Tom", Text: "see you there" }, $"/w whispers to one player, even one with a space in their name ({link.Sent.LastOrDefault()})");
+        main.HandleForTest(new Chat(new ChatLine(ChatChannel.Whisper, "Mira", "bring rope", DateTime.UtcNow, To: p.Company)));
+        Check(hud.ChatShortText.Contains("Mira whispers: bring rope"), "a whisper to you says who it's from");
+        hud.TypeChatForTest("/r will do");
+        Check(link.Sent.LastOrDefault() is Whisper { To: "Mira", Text: "will do" }, $"and /r answers it ({link.Sent.LastOrDefault()})");
+        var sent = link.Sent.Count;
+        hud.TypeChatForTest("/g anyone?");
+        Check(link.Sent.Count == sent && hud.ChatShortText.Contains("not in a guild"), "/g with no guild: nothing goes, and you're told why");
+        hud.TypeChatForTest("/dance");
+        Check(link.Sent.Count == sent && hud.ChatShortText.Contains("There's no /dance"), "a command there isn't: you're told what there is");
+
+        main.ServerChatsForTest = false;
+        hud.TypeChatForTest("/w Mira hello?");
+        Check(link.Sent.Count == sent && hud.ChatShortText.Contains("older Tristinwold"), "an older server: no whisper goes it couldn't read, and you're told");
+        main.HandleForTest(new Notice(NoticeKind.Chat, "old ways", "Bram"));
+        Check(hud.ChatShortText.Contains("Bram: old ways") && !hud.Heard("old ways"), "its world chat still shows on the chat");
+        main.ServerChatsForTest = true;
+        main.HandleForTest(new ChatHistory([new ChatLine(ChatChannel.World, "Bram", "said before you came", DateTime.UtcNow.AddMinutes(-5)), new ChatLine(ChatChannel.Server, "Server", "Restart at midnight", DateTime.UtcNow.AddMinutes(-4))]));
+        Check(hud.ChatPageText.Contains("Bram: said before you came") && hud.ChatPageText.Contains("[Server] Restart at midnight") && hud.ChatPageText.Contains("Mira whispers: bring rope"),
+            "joining, you're sent what was said before, and your whispers stay");
+
+        // Another hero's monastery: join its guild, pay half, its Guild page.
+        var at = p.GlobalPosition + new Vector3(90, 0, 0);
+        main.DoCity(CityAction.HallFound(new Hall { Owner = "Mira", Hero = "Mira", Kind = HallKind.Monastery, Name = "Mira's Monastery", X = at.X, Z = at.Z }));
+        await Teleport(at + new Vector3(4, 0, 6));
+        await Frames(10);
+        main.TendHallsForTest();
+        await Ticks(5);
+        var monastery = city.HallOf("Mira", HallKind.Monastery)!;
+        var elder = main.SharedFolkForTest.FirstOrDefault(x => x.Npc.Id == $"hall:{monastery.Key}");
+        if (elder is null) { Check(false, "Mira's monastery has its elder"); return; }
+        main.Talk(elder);
+        Check(hud.Options.Any(o => o == "Join Mira's Monastery") && hud.Options.Any(o => o.StartsWith("Train with the disciples (40")), $"its keeper offers to put you on the rolls ({string.Join(" | ", hud.Options)})");
+        Check(hud.Choose("Join Mira's Monastery") && monastery.Guild.Contains(p.Company) && link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "guild_join" } a && a.Item == p.Company),
+            "join, and you're on its rolls, and the server's told");
+        hud.EndTalk();
+        main.Talk(elder);
+        Check(hud.Options.Any(o => o.StartsWith("Train with the disciples (20")) && hud.Options.Contains("Leave Mira's Monastery"), $"on the rolls you pay half, and can leave ({string.Join(" | ", hud.Options)})");
+        hud.EndTalk();
+        main.ShowGuildForTest();
+        Check(hud.GuildPageText.Contains("Mira's Monastery") && hud.GuildPageText.Contains("Mira (on)") && hud.GuildButtons.Contains("Leave Mira's Monastery"), $"the Guild page says whose it is and who's on ({hud.GuildPageText})");
+        hud.TypeChatForTest("/g thanks for having me");
+        Check(link.Sent.LastOrDefault() is GuildSay { Text: "thanks for having me" }, "and /g talks to the guild");
+        main.HandleForTest(new Chat(new ChatLine(ChatChannel.Guild, "Mira", "welcome", DateTime.UtcNow, To: monastery.Key, Guild: monastery.Name)));
+        main.ShowGuildForTest();
+        Check(hud.GuildPageText.Contains("[Mira's Monastery] Mira: welcome"), "the guild's lines are on its page");
+        Check(hud.PressGuildButton("Leave Mira's Monastery") && !monastery.Guild.Contains(p.Company), "leave from the page, away from the hall");
+        monastery.Open = false;
+        main.Talk(elder);
+        Check(hud.Choose("Ask Mira to let me join") && monastery.Asking.Contains(p.Company) && !monastery.Guild.Contains(p.Company), "a hall by its founder's leave: you ask, and wait");
+        hud.EndTalk();
+        main.ShowGuildForTest();
+        Check(hud.GuildPageText.Contains("asked to join Mira's Monastery") && hud.PressGuildButton("Take back my asking") && monastery.Asking.Count == 0, "and can take it back");
+
+        // Your own: the rolls are yours to keep.
+        var mine = p.GlobalPosition + new Vector3(0, 0, 90);
+        main.DoCity(CityAction.HallFound(new Hall { Owner = p.Company, Hero = p.Company, Kind = HallKind.Spire, Name = $"{p.Company}'s Spire", X = mine.X, Z = mine.Z }));
+        city.HallOf(p.Company, HallKind.Spire)!.Asking.Add("Bram"); // (Mira has her own monastery: a founder is on nobody else's rolls)
+        await Teleport(mine + new Vector3(4, 0, 6));
+        await Frames(10);
+        main.TendHallsForTest();
+        await Ticks(5);
+        var spire = city.HallOf(p.Company, HallKind.Spire)!;
+        var magister = main.SharedFolkForTest.FirstOrDefault(x => x.Npc.Id == $"hall:{spire.Key}");
+        if (magister is not null) main.Talk(magister);
+        Check(magister is not null && hud.Choose("The guild's rolls") && hud.Choose("Let Bram in") && spire.Guild.Contains("Bram"), $"your own hall's keeper: let in who asked ({string.Join(" | ", hud.Options)})");
+        Check(hud.Choose("From now on, only those I let in") && !spire.Open, "and shut the doors to all but those you let in");
+        hud.EndTalk();
+
+        // Another hero's company walks with them here.
+        var by = p.GlobalPosition + new Vector3(3, 0, 3);
+        Moved Mira(params Follower[] f) => new("Ranger", null, "Mira", by.X, by.Y, by.Z, 0, 0, null, 0, Followers: f.Length == 0 ? null : f);
+        visitors.Seen("Mira", Mira(new Follower("Bubbles", "wolf", 0.9f, by.X + 2, by.Y, by.Z, 0, 0), new Follower("Pip", "apprentice", 1, by.X - 2, by.Y, by.Z, 0, 0, "Weapon:iron_sword")));
+        await Frames(10);
+        var company = visitors.CompanyOf("Mira");
+        Check(company.Count == 2 && company[0].PlateText == "Bubbles" && company[0].Look == "wolf" && company[1].Gear == "Weapon:iron_sword" && company[0].GlobalPosition.DistanceTo(new Vector3(by.X + 2, by.Y, by.Z)) < 0.5f,
+            $"another hero's pet and apprentice are drawn beside her, named ({string.Join(", ", company.Select(c => $"{c.PlateText} {c.Look}"))})");
+        visitors.Seen("Mira", Mira(new Follower("Bubbles", "wolf", 0.9f, by.X + 6, by.Y, by.Z, 0, 3)));
+        await Frames(30);
+        company = visitors.CompanyOf("Mira");
+        Check(company.Count == 1 && company[0].GlobalPosition.X > by.X + 3, "they walk where they're told, and one sent home is gone");
+        visitors.Seen("Mira", Mira() with { Hidden = true });
+        await Ticks(2);
+        Check(visitors.CompanyOf("Mira").Count == 0, "and a hero in the shadows has none drawn");
+
+        // And this hero's own company goes out with them.
+        var wolf = main.BringForTest(new Bond { Id = "test/chatwolf", KindId = "wolf", Role = BondRole.Pet, Name = "Ash" });
+        await Ticks(5);
+        var told = main.FollowersForTest();
+        Check(told is not null && told.Any(f => f.Name == "Ash" && f.Look == "wolf"), $"this hero's own pet goes out with where they are ({string.Join(", ", told?.Select(f => $"{f.Name} {f.Look}") ?? [])})");
+        wolf.QueueFree();
+        main.UseLinkForTest(null);
+    }
+
+    /// <summary>Another hero's shop, alone and on a server: buy off its shelves, sell to its counter.</summary>
+    async Task OtherStoreTest()
+    {
+        var (p, hud, city) = (main.PlayerNode, main.HudNode, main.Economy);
+        foreach (var shared in new[] { false, true })
+        {
+            var link = shared ? new TestLink { Status = ClientStatus.Connected } : null;
+            main.UseLinkForTest(link);
+            var owner = shared ? "Mira" : "Dax";
+            var at = p.GlobalPosition + new Vector3(12, 0, 12);
+            var house = new House { Owned = true, Built = Housing.Stages.Count, IsHome = true, Furniture = ["shop_counter"], ForSale = ["iron_ingot"], Buying = ["wolf_pelt"], Till = 200, Chest = new() { ["iron_ingot"] = 3 } };
+            main.DoCity(CityAction.StoreSet(new PlayerStore { Owner = owner, Name = $"{owner}'s Shop", X = at.X, Z = at.Z, Workers = 1, House = house }));
+            main.TendStoresForTest();
+            await Ticks(5);
+            var keeper = main.StoreKeepersForTest.FirstOrDefault(k => k.Npc.Id == $"store:{owner}");
+            Check(keeper is not null, $"[{(shared ? "server" : "alone")}] {owner}'s shop has someone at the counter (open {city.StoreOf(owner)?.Open}, stores {string.Join(", ", city.Stores.Keys)})");
+            if (keeper is null) continue;
+            await Teleport(keeper.GlobalPosition + new Vector3(1.5f, 0, 0));
+            await Ticks(5);
+            p.Crowns = 500;
+            var (crowns, ingots) = (p.Crowns, p.Pack.Count("iron_ingot"));
+            main.Talk(keeper);
+            var talked = string.Join(" | ", hud.Options);
+            Check(hud.Choose("Let me see what's for sale"), $"[{(shared ? "server" : "alone")}] the keeper offers the shelves ({talked})");
+            var shelves = string.Join(" | ", hud.Options);
+            Check(hud.Choose("Iron Ingot") && p.Pack.Count("iron_ingot") == ingots + 1 && p.Crowns < crowns && city.StoreOf(owner)!.House.Chest.GetValueOrDefault("iron_ingot") == 2,
+                $"[{(shared ? "server" : "alone")}] you can buy an ingot ({shelves}; pack {p.Pack.Count("iron_ingot")}, crowns {crowns}->{p.Crowns}, chest {city.StoreOf(owner)?.House.Chest.GetValueOrDefault("iron_ingot")}; {hud.TalkText})");
+            hud.EndTalk();
+            p.Pack.Add("wolf_pelt", 2);
+            var pelts = p.Pack.Count("wolf_pelt");
+            crowns = p.Crowns;
+            main.Talk(keeper);
+            Check(hud.Choose("I've things to sell"), $"[{(shared ? "server" : "alone")}] the keeper will buy");
+            var counter = string.Join(" | ", hud.Options);
+            Check(hud.Choose("Wolf Pelt") && p.Pack.Count("wolf_pelt") == pelts - 1 && p.Crowns > crowns,
+                $"[{(shared ? "server" : "alone")}] you can sell a pelt ({counter}; crowns {crowns}->{p.Crowns}; {hud.TalkText})");
+            hud.EndTalk();
+            if (shared) Check(link!.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "store_buy") && link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "store_sell"), "and the server's told of both");
+        }
+        main.UseLinkForTest(null);
+    }
+
     async Task HeroFightTest()
     {
         var (p, visitors, hud) = (main.PlayerNode, main.VisitorsNode, main.HudNode);
@@ -7421,6 +7593,12 @@ public partial class SelfTest(Main main) : Node
             if (!(spells && p.Cast())) p.Swing();
             await Frames(1);
         }
+    }
+
+    /// <summary>Whole frames, the game's and the HUD's own (a slow headless frame can run several physics steps before one of them).</summary>
+    async Task Ticks(int n)
+    {
+        for (var i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     async Task Frames(int n)

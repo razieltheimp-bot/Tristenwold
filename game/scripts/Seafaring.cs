@@ -926,8 +926,8 @@ public partial class AtSea(Main main, Voyage voyage) : Node3D
         var turn = talking ? 0 : Input.GetAxis("move_right", "move_left");
         _rudder = Mathf.Lerp(_rudder, turn, Math.Min(1, delta * 2.5));
         _heading = Mathf.Wrap(_heading + _rudder * Helm.TurnRate * delta, -Math.PI, Math.PI);
-        if (!talking && Input.IsActionPressed("move_back")) _sail = Math.Max(Helm.ReefSail, _sail - delta * 0.6);
-        else if (!talking && Input.IsActionPressed("move_forward")) _sail = Math.Min(1, _sail + delta * 0.6);
+        if (!talking && Keys.Held("move_back")) _sail = Math.Max(Helm.ReefSail, _sail - delta * 0.6);
+        else if (!talking && Keys.Held("move_forward")) _sail = Math.Min(1, _sail + delta * 0.6);
         var dir = new Vector2((float)Math.Sin(_heading), (float)Math.Cos(_heading));
         _at += dir * (float)(Helm.FullSpeed * _sail * delta);
         if (_wheel is not null) _wheel.Rotation = new Vector3(Mathf.Pi / 2, (float)_rudder * 2.5f, 0);

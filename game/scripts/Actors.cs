@@ -38,8 +38,12 @@ public abstract partial class Fighter : CharacterBody3D
     CollisionShape3D _shape = null!;
 
     /// <summary>Changes how it looks (a hero joining another class) without touching the rest.</summary>
+    /// <summary>The body it was given, as <see cref="Body.For"/> names them (for other players' games to draw it the same).</summary>
+    public string LookId { get; protected set; } = "";
+
     protected void Restyle(string look, Func<Body>? make = null)
     {
+        LookId = look;
         Figure.QueueFree();
         Figure = make?.Invoke() ?? Body.For(look);
         AddChild(Figure);
@@ -423,6 +427,7 @@ public partial class Enemy : Fighter
             e.Stats.Name = bond.Name;
             e.Stats.Lose(e.Stats.MaxHealth * (1 - Math.Clamp(bond.Health, 0.05, 1)));
         }
+        e.LookId = look ?? kind.Id;
         e.Dress(look ?? kind.Id, (float)Math.Max(kind.Height, 0.6) * (kind.Id == "frost_troll" ? 1.2f : 1),
             kind.Height < 1 ? 0.3f : kind.Id is "bear" or "frost_troll" ? 0.6f : kind.Height > 2.3 ? (float)kind.Height * 0.22f : 0.4f);
         e.Shape();

@@ -4452,6 +4452,8 @@ public partial class Main
                 (_struckBy, _struckAt) = (h.From, _clock);
                 _doing = null; // whatever it was doing, the fight comes first
             }
+            if (m is Tristinwold.Shared.Chat { Line: var said } && !said.From.Equals(Me, StringComparison.OrdinalIgnoreCase))
+                Heard(said.Channel == Tristinwold.Shared.ChatChannel.Whisper ? $"{said.From} whispers: {said.Text}" : $"{said.From}: {said.Text}");
             if (m is Tristinwold.Shared.Roster r)
             {
                 _online.Clear();
@@ -4596,7 +4598,7 @@ public partial class Main
 
         void SayNow(string line)
         {
-            Game._client?.Send(new Tristinwold.Shared.Say(line));
+            Game._client?.Send(new Tristinwold.Shared.Say(line, Bot: true));
             GD.PrintErr($"[vann] says: {line}");
             _sayAt = _clock + 90 + _dice.Next(150);
         }

@@ -66,6 +66,9 @@ public sealed partial class ServerCore
 
     public IEnumerable<string> Online => _online;
 
+    /// <summary>The most of a hero's company that other games are told about.</summary>
+    public const int MostFollowers = 10;
+
     // ---- Connections --------------------------------------------------------------------------
 
     public bool PasswordOk(string password) => _options.Password.Length == 0 || password == _options.Password;
@@ -93,13 +96,14 @@ public sealed partial class ServerCore
         if (group.Keystone is null && group.Party.Count > 0) group.Keystone = _rng.Pick(group.Party);
         group.LastSeen = _clock();
         _online.Add(name);
+        KnowsChat(name, hello);
         Dirty = true;
         var asleep = State.Sleepers.ContainsKey(name);
         var away = WakeUp(name);
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -112,12 +116,14 @@ public sealed partial class ServerCore
         // Everyone who's gone, asleep where they left; and if this one was asleep too, they're up now (and told what they missed).
         outgoing.Add(new(asleep ? null : name, SleepersMessage()));
         if (away is not null) outgoing.Add(new(name, away));
+        if (ChatFor(name) is { } said) outgoing.Add(said); // what's been said lately
         return outgoing;
     }
 
     public IReadOnlyList<Outgoing> Disconnect(string player)
     {
         if (!_online.Remove(player)) return [];
+        _chatters.Remove(player);
         FallAsleep(player);
         _sights.Remove(player);
         if (State.Groups.TryGetValue(player, out var g) && g.Area.Length > 0) _lastLeft[player] = (g.Area, _clock());
@@ -140,7 +146,9 @@ public sealed partial class ServerCore
             FinishContract f when _options.PlayersFinishContracts => OnPlayerFinish(group, f.ContractId),
             FinishContract => [new(player, new Notice(NoticeKind.Error, "The DM closes contracts in this campaign. Tell them you're done."))],
             LeaveDrop d => OnDrop(group, d),
-            Say s when !string.IsNullOrWhiteSpace(s.Text) => [new(null, new Notice(NoticeKind.Chat, Clip(s.Text, 400), player))],
+            Say s => OnSay(player, s),
+            Whisper w => OnWhisper(player, w),
+            GuildSay g => OnGuildSay(player, g),
             EncounterStarted e => OnEncounter(player, e),
             CityTrade t => OnCityTrade(player, t),
             Moved m => OnMoved(player, m),
@@ -154,7 +162,11 @@ public sealed partial class ServerCore
     /// <summary>A hero moved: everyone else sees where. Nothing is saved; a position is stale the moment it's sent.</summary>
     IReadOnlyList<Outgoing> OnMoved(string player, Moved m)
     {
-        var where = m with { Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40) };
+        var where = m with
+        {
+            Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40),
+            Followers = m.Followers?.Take(MostFollowers).Select(f => f with { Name = Clip(f.Name, 40), Look = Clip(f.Look, 60), Gear = f.Gear is null ? null : Clip(f.Gear, 300) }).ToList(),
+        };
         _sights[player] = where;
         return [new(null, new Seen(player, where), Except: player)];
     }
@@ -404,7 +416,10 @@ public sealed partial class ServerCore
         post <id> <pay> <title>    pin a new contract
         done <id>                  close a contract and pay whoever holds it
         reopen <id>                put a contract back on the board
-        say <text>                 announce to every table
+        say <text>                 announce to every table (it goes on the world chat, from the server)
+        chat [n]                   the last n lines of chat (20 if not given), and who's muted
+        mute <player> [minutes]    nothing they say on chat goes out for a while (30 minutes if not given)
+        unmute <player>            let them talk again
         tell <player> <text>       whisper to one table
         keystone <player> [name]   reveal that table's Keystone (or set it to <name>)
         flag <name> | unflag <name>   world consequences shared by every table
@@ -462,7 +477,7 @@ public sealed partial class ServerCore
                 return ("Reopened.", [new(null, new Board(PublicBoard()))]);
             }
             case "say":
-                return ("Sent.", [new(null, new Notice(NoticeKind.Dm, rest, "DM"))]);
+                return rest.Length == 0 ? ("usage: say <text>", []) : ("Sent.", ServerSays(rest));
             case "tell":
                 return State.Groups.ContainsKey(Arg(0))
                     ? ("Sent.", [new(Arg(0), new Notice(NoticeKind.Dm, After(1), "DM"))])
@@ -504,6 +519,8 @@ public sealed partial class ServerCore
             case "deviants":
                 return (string.Join('\n', World.Living.OrderByDescending(n => n.Rank)
                     .Select(n => $"{n.Rank,-8} {n.FullName} ({n.Species}, Lv {n.Level}, power {n.Power}) home {Or(n.HomeArea, "?")}")), []);
+            case "chat" or "mute" or "unmute":
+                return ChatCommand(parts[0].ToLowerInvariant(), rest)!.Value;
             default:
                 return ($"Unknown command. Try: help", []);
         }

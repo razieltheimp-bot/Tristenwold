@@ -336,6 +336,7 @@ public partial class Main
                 ("Yes, shut it down.", () => { DoCity(CityAction.HallClose(h.Key)); Save(); _hud.EndTalk(); _hud.Toast($"{h.Name} is no more.", 6); TendHallFronts(); }),
                 ("No.", () => Say(person, "Thought not."))));
         }
+        foreach (var o in GuildTalk(person, h)) yield return o; // its guild: join, leave, or (its founder) the rolls
         if (HallService(person, h, mine) is { } service) yield return service;
     }
 
@@ -387,7 +388,7 @@ public partial class Main
     (string, Action)? HallService(Person person, Hall h, bool mine)
     {
         var plan = h.Plan;
-        var price = mine ? 0 : plan.ServicePrice;
+        var price = PlayerGuilds.PriceFor(h, _player.Company, plan.ServicePrice); // free to its founder, half to its guild
         var cost = price > 0 ? $" ({price} crowns)" : "";
         var today = h.Served.GetValueOrDefault(_player.Company, -1) == _city.Day;
         switch (h.Kind)

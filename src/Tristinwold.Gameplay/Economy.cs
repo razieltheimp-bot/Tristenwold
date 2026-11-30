@@ -115,6 +115,14 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction HallGuard(string key) => new("hall_guard", Contract: key);
     public static CityAction HallServed(string key, string who) => new("hall_served", who, Contract: key);
     public static CityAction HallClose(string key) => new("hall_close", Contract: key);
+    /// <summary>A hero asks to join a hero's hall as one of its guild: they're in, or, if its founder lets people in only by their leave, asking.</summary>
+    public static CityAction GuildJoin(string key, string who) => new("guild_join", who, Contract: key);
+    /// <summary>The founder lets in a hero who asked.</summary>
+    public static CityAction GuildAdmit(string key, string who) => new("guild_admit", who, Contract: key);
+    /// <summary>A hero off the rolls (or no longer asking): they left, or the founder turned them out or away.</summary>
+    public static CityAction GuildOut(string key, string who) => new("guild_out", who, Contract: key);
+    /// <summary>Whether anyone may walk in and join (1), or only those the founder lets in (0).</summary>
+    public static CityAction GuildDoors(string key, bool open) => new("guild_doors", N: open ? 1 : 0, Contract: key);
     /// <summary>A druid's tree, set in the ground for everyone.</summary>
     public static CityAction Plant(string owner, double x, double z) => new("plant", Contract: owner, X: x, Z: z);
     // Orders for an artificer (see WorkOrder): left with the makings, fitted by a friend, and collected.
@@ -733,6 +741,7 @@ public sealed partial class CityEconomy
             case "town_name" when a.Town is not null: CouncilOf(a.Town).Standing = Math.Clamp(CouncilOf(a.Town).Standing + a.N / 10.0, -5, 5); return true;
             case "store_set" when a.Store is { Owner.Length: > 0 and <= 60 } shop: Stores[shop.Owner] = shop; return true;
             case { } hall when hall.StartsWith("hall_", StringComparison.Ordinal): return HallAct(a);
+            case { } guild when guild.StartsWith("guild_", StringComparison.Ordinal): return GuildAct(a);
             case "plant" when a.Contract is not null: return Plant(a.Contract, a.X, a.Z);
             case { } order when order.StartsWith("order_", StringComparison.Ordinal): return OrderAct(a);
             case "outlaw" when a.Item is { } outlaw: return Outlawed(outlaw, a.N);

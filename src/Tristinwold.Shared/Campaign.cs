@@ -106,6 +106,17 @@ public sealed class CampaignState
         Stage.FirstOrDefault(p => p.Equals(area, StringComparison.OrdinalIgnoreCase)) ?? area;
 
 
+    /// <summary>The world's chat lately, and each guild's (see <see cref="ServerCore.ChatKept"/>): a game joining is sent what it missed.</summary>
+    public List<ChatLine> Chat { get; set; } = [];
+
+    /// <summary>Players whoever runs the server has muted, and until when (UTC).</summary>
+    public Dictionary<string, DateTime> Muted
+    {
+        get => _muted;
+        set => _muted = new(value ?? [], StringComparer.OrdinalIgnoreCase);
+    }
+    Dictionary<string, DateTime> _muted = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Every player who's gone, left asleep where they were (see <see cref="Sleeper"/>), by player.</summary>
     public Dictionary<string, Sleeper> Sleepers
     {

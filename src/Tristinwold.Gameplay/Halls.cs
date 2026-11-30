@@ -42,6 +42,12 @@ public sealed class Hall
     public int Number { get; set; }
     /// <summary>A colony's town guards, hired once it has its barracks. Their wages come out of the till.</summary>
     public int Guards { get; set; }
+    /// <summary>The other heroes (players) who've joined it as its guild, its founder apart: they talk on its guild chat, and lend a hand.</summary>
+    public List<string> Guild { get; set; } = [];
+    /// <summary>Heroes who've asked to join and wait on the founder's word.</summary>
+    public List<string> Asking { get; set; } = [];
+    /// <summary>Anyone may walk in and join (the default), or only those the founder lets in.</summary>
+    public bool Open { get; set; } = true;
 
     [JsonIgnore] public string Key => Number > 1 ? $"{Halls.KeyOf(Owner, Kind)}{Number}" : Halls.KeyOf(Owner, Kind);
     /// <summary>A colony as a place with a council: the town it's kept under.</summary>
@@ -121,7 +127,7 @@ public static class Halls
         {
             h.Work -= JobSeconds;
             if (h.Members <= 0) { h.Work = 0; break; }
-            var n = h.Members;
+            var n = h.Members + h.Guild.Count; // heroes of its guild lend a hand
             switch (h.Kind)
             {
                 case HallKind.ThievesGuild when day < h.LowUntil:
@@ -240,6 +246,7 @@ public sealed partial class CityEconomy
                     council.Colony = true;
                     if (!council.Heroes.Contains(h.Owner)) council.Heroes.Add(h.Owner);
                 }
+                if (h.Kind != HallKind.Colony) LeaveGuilds(h.Owner, but: key); // a founder leads their own guild, and is on nobody else's rolls
                 News.Add($"{h.Hero} has founded {h.Name}.");
                 return true;
             case "hall_recruit" when Halls[key] is var r && r.Members < Gameplay.Halls.MostMembers(Math.Clamp(a.N, 1, 60)): r.Members++; return true;

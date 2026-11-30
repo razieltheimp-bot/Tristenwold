@@ -26,10 +26,15 @@ public sealed partial class ServerCore
                 || !State.Groups.TryGetValue(player, out var g) || g.Level > 0 && !World.Outclasses(dev, g.Level)) return [];
             t = t with { Action = begin with { Assault = new Assault { Town = a.Town, By = a.By, Name = dev.FullName, Kind = dev.BaseForm ?? dev.Kind, Level = dev.Level, Rank = (int)dev.Rank } } };
         }
+        // A guild's rolls are its founder's to keep: anyone joins, asks or leaves only for themselves.
+        var guild = t.Action.Kind.StartsWith("guild_", StringComparison.Ordinal);
+        if (guild && !City.GuildActionAllowed(player, t.Action)) return [Refused(player, "Only the hall's founder can do that.")];
         City.Apply(t.Action);
         _cityChanged = true;
         // A gift that finishes the works is news for everybody else (the giver's game has already said so).
-        return [.. City.News.Skip(news).Select(n => new Outgoing(null, new Notice(NoticeKind.World, $"In Tristinwold: {n}"), Except: player))];
+        var outgoing = City.News.Skip(news).Select(n => new Outgoing(null, new Notice(NoticeKind.World, $"In Tristinwold: {n}"), Except: player)).ToList();
+        if (guild) outgoing.AddRange(GuildWord(player, t.Action));
+        return outgoing;
     }
 
     /// <summary>The city's clock, and its news; and the city as it stands to every game, when it's changed.</summary>

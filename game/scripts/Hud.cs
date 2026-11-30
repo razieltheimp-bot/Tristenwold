@@ -45,7 +45,6 @@ public partial class Hud : CanvasLayer
     /// <summary>An upright phone has its own controller under the picture: the on-screen one steps aside.</summary>
     public bool PhonePad { get; set; }
     Label _log = new();
-    LineEdit _say = new();
 
     public Action<Message>? Send { get; set; }
     public string Company { get; set; } = "";
@@ -97,15 +96,10 @@ public partial class Hud : CanvasLayer
         var logScroll = new ScrollContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         logScroll.AddChild(_log = new Label { AutowrapMode = TextServer.AutowrapMode.Word, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         chronicle.AddChild(logScroll);
-        chronicle.AddChild(_say = new LineEdit { PlaceholderText = "Say something to every company (Enter)" });
-        _say.TextSubmitted += text =>
-        {
-            if (text.Trim().Length > 0) Send?.Invoke(new Say(text.Trim()));
-            _say.Clear();
-        };
         tabs.AddChild(chronicle);
         tabs.AddChild(Scroll("Journal", _journal));
         tabs.AddChild(Scroll("Towns", _councils));
+        BuildChat(tabs);
 
         // A conversation: who, what they said, and what you can say back.
         // Long lists (a shop's stock, a full pack) scroll.
@@ -141,6 +135,7 @@ public partial class Hud : CanvasLayer
         if (Touch.Visible && !show) Touch.ReleaseAll();
         Touch.Visible = show;
         PlaceColumn(delta);
+        TendChat();
     }
 
     // ---- the right-hand column: mini-map, quests, (on a touch screen) the party ------------------

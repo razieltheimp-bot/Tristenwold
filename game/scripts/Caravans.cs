@@ -454,7 +454,7 @@ public partial class Main
         _riddenYaw = wagon.Rotation.Y;
         var driving = wagon.Reins && !_hud.Talking;
         wagon.Steer = driving ? Input.GetAxis("move_left", "move_right") : 0;
-        wagon.Urge = !driving ? (wagon.Goal is null ? 0 : Wagon.RidePace) : Input.IsActionPressed("move_back") ? 0 : Input.IsActionPressed("move_forward") ? Wagon.PushPace : Wagon.RidePace;
+        wagon.Urge = !driving ? (wagon.Goal is null ? 0 : Wagon.RidePace) : Keys.Held("move_back") ? 0 : Keys.Held("move_forward") ? Wagon.PushPace : Wagon.RidePace;
     }
 
     /// <summary>For the self-test.</summary>

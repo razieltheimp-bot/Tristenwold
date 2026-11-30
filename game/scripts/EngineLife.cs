@@ -537,11 +537,11 @@ public partial class Skyboat(Main main) : Node3D
         foreach (var s in _lifters) s.Rotation += new Vector3(0, 0, d * (Mathf.Abs(_climb) * 2.5f + Mathf.Abs(_speed) * 0.4f));
         if (!Aboard) return;
         var talking = main.HudNode.Talking;
-        var forward = !talking && Input.IsActionPressed("move_forward");
-        var back = !talking && Input.IsActionPressed("move_back");
-        var turn = talking ? 0 : (Input.IsActionPressed("move_left") ? 1 : 0) - (Input.IsActionPressed("move_right") ? 1 : 0);
-        var up = !talking && Input.IsActionPressed("jump");
-        var down = !talking && Input.IsActionPressed("descend");
+        var forward = !talking && Keys.Held("move_forward");
+        var back = !talking && Keys.Held("move_back");
+        var turn = talking ? 0 : (Keys.Held("move_left") ? 1 : 0) - (Keys.Held("move_right") ? 1 : 0);
+        var up = !talking && Keys.Held("jump");
+        var down = !talking && Keys.Held("descend");
         var working = forward || up || _speed > 1;
         var steam = !working || main.BurnSkyFuel(delta * (up ? 1.4 : 1));
         if (!steam) (forward, up) = (false, false);

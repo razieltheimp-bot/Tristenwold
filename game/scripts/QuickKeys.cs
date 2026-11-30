@@ -22,7 +22,7 @@ public partial class Main
             bar.Stock(_player.Pack.Contents.Where(c => c.Item.Usable && c.Item.Kind == ItemKind.Potion).Select(c => c.Item.Id));
         }
         for (var slot = 0; slot < QuickBar.Size; slot++)
-            if (Input.IsActionJustPressed($"quick_{QuickBar.Key(slot)}")) PressBar(slot);
+            if (Keys.Pressed($"quick_{QuickBar.Key(slot)}")) PressBar(slot);
         _hud.ShowBar(Enumerable.Range(0, QuickBar.Size).Select(SquareOf));
     }
 
