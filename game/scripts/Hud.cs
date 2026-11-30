@@ -429,15 +429,17 @@ public partial class Hud : CanvasLayer
     /// The pack's contents under the words, by section (equipped, trades, gear, materials, food), each a heading and its
     /// things wrapped under it, in a scroll of their own that shares the window with the replies.
     /// </summary>
-    public void PackSections(IEnumerable<(string Title, IReadOnlyList<string> Lines)> sections)
+    public void PackSections(IEnumerable<(string Title, IReadOnlyList<string> Lines)> sections, Func<string, IReadOnlyList<(Tristinwold.Gameplay.Item Item, int N)>?>? grid = null)
     {
         Clear(_packList);
         _packTitles.Clear();
+        _packTiles.Clear();
         foreach (var (title, lines) in sections)
         {
             if (lines.Count == 0) continue;
             _packTitles.Add(title);
             _packList.AddChild(new Label { Text = title, LabelSettings = Small(13, new Color("#d8b46a")) });
+            if (grid?.Invoke(title) is { Count: > 0 } things) { _packList.AddChild(PackGrid(things)); continue; } // a picture of each, with its count
             _packList.AddChild(new Label { Text = string.Join(", ", lines), AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color("#e8dcc4"), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         }
         _packScroll.ScrollVertical = 0;
@@ -448,7 +450,7 @@ public partial class Hud : CanvasLayer
     public IReadOnlyList<string> PackTitles => _packTitles;
 
     /// <summary>All the words in the pack's list (for the self-test).</summary>
-    public string PackLines => string.Join("\n", _packList.GetChildren().OfType<Label>().Select(l => l.Text));
+    public string PackLines => string.Join("\n", _packList.GetChildren().OfType<Label>().Select(l => l.Text).Concat(_packTiles.Where(IsInstanceValid).Select(t => t.TooltipText.Split('\n')[0])));
 
     /// <summary>The talk window, the pack's list and the replies, as boxes on the screen (for the self-test).</summary>
     public (Rect2 Window, Rect2 List, Rect2 Replies) TalkBoxes => (_talk.GetGlobalRect(), _packScroll.GetGlobalRect(), _talkRow.GetGlobalRect());

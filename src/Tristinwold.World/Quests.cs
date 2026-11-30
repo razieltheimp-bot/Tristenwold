@@ -212,6 +212,7 @@ public static class Quests
         }
 
         var lair = rng.Pick(lairs);
+        if (kind == QuestKind.Fetch) lair = Dungeons.FetchSite(world.Seed, npc.Id, lairs, lair); // old things are mostly found in tombs
         var danger = WorldGen.Danger(lair.X, lair.Z);
         var foes = Plural(lair.Lair!.KindId);
         var bounty = (int)(lair.Lair.Total * 15 * danger + lair.DistanceTo(home.X, home.Z) / 30);
@@ -219,7 +220,7 @@ public static class Quests
         {
             case QuestKind.Slay:
                 return new Quest(id, kind, $"Clear out {lair.Name}",
-                    $"{lair.Name} is crawling with {foes}. They took two sheep last week and a man the week before. Clear them out and I'll pay {bounty} crowns.",
+                    $"{lair.Name} is crawling with {foes}. They took two sheep last week and a man the week before. Clear them out and I'll pay {bounty} crowns.{Below(world, lair)}",
                     npc.Id, npc.Name, home.Id, home.Name, npc.X, npc.Z, lair.Id, lair.Name, lair.X, lair.Z, bounty, Count: lair.Lair.Total);
             case QuestKind.Fetch:
             {
@@ -242,6 +243,17 @@ public static class Quests
             }
         }
     }
+
+    /// <summary>A word about what's under the place, if anything is: where some of the work will be.</summary>
+    static string Below(WorldGen world, Settlement lair) => Dungeons.Of(world, lair) switch
+    {
+        DungeonKind.Tomb => " They keep to the barrow by day: you'll have to go down after them.",
+        DungeonKind.Catacombs => " They come up out of the catacombs under it, and there's worse further down.",
+        DungeonKind.Hideout => " There's a hatch there down into old cellars, and more of them below.",
+        DungeonKind.Warren => " Mind, there's a goblin warren dug in under it now too.",
+        DungeonKind.DwarfHall => " And there's an old dwarf door there that's stood open since the knocking started.",
+        _ => "",
+    };
 
     static string FetchItem(Rng rng, Npc npc, Settlement lair)
     {

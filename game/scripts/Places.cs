@@ -510,6 +510,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
         {
             var q = entry.Quest;
             if (b.QuestThings.ContainsKey(q.Id)) continue;
+            if (q.Kind == QuestKind.Fetch && Dungeons.FindBelow(b.Site)) continue; // laid in the burial chamber (see Main.PeopleTheDungeon)
             var at = Ground(b.Site.X + 1.5, b.Site.Z + 1.5);
             if (q.Kind == QuestKind.Fetch)
                 b.QuestThings[q.Id] = Add(b.Root, new Pickup { QuestId = q.Id, Item = q.Item!, Position = at });
@@ -555,6 +556,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
                 case SettlementKind.Barrow: Barrow(root, s, rng); break;
                 case SettlementKind.Den: Den(root, s, rng); break;
             }
+            DungeonDoor(root, s); // a way down, if there's anything under it
             Label(root, Ground(s.X, s.Z) + new Vector3(0, s.IsCity ? 40 : 12, 0), s.Name, s.IsCity ? 0.08f : 0.04f);
         }
         if (s.Id != "city:hollowheart") Fabric(root, s, rng, b);
@@ -606,7 +608,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
                 b.Guards.Add(g);
             }
 
-        if (s.Lair is { } lair && !_cleared.Contains(s.Id))
+        if (s.Lair is { } lair && !_cleared.Contains(s.Id) && !Dungeons.LairBelow(s)) // (a barrow's dead keep to their tomb)
         {
             var danger = WorldGen.Danger(s.X, s.Z);
             for (var i = 0; i < lair.Count; i++)

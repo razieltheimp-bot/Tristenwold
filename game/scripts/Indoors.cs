@@ -57,6 +57,7 @@ public partial class Main
         TendSkyboat(GetProcessDeltaTime());
         TendShaft();
         TendCrypt();
+        TendDungeon();
         TendOpenWays();
         var above = _player.GlobalPosition.Y > Indoors.Threshold;
         if (!above && _indoors is not null)
@@ -115,13 +116,15 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         "council" => (12, 15, 5),
         "trench" => (36, 110, 14),
         "depths" => (64, 150, 26),
+        _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Wide, p.Deep, p.High),
         _ => (8, 9, 3),
     };
 
     public static string Called(string kind) => kind switch
     {
         "longhall" => "long hall", "smithy" => "smithy", "barn" => "barn", "warehouse" => "warehouse", "storehouse" => "old storehouse", "church" => "church", "keep" => "keep", "tower" => "tower",
-        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", "council" => "council chamber", _ => "house",
+        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", "council" => "council chamber",
+        _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d => Tristinwold.World.Dungeons.Called(d), _ => "house",
     };
 
     public Vector3 WayIn => Stage + new Vector3(0, 0.6f, Plan(kind).Deep / 2 - 1.6f);
@@ -133,7 +136,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         City.Below = p => p.Y > Threshold ? Stage.Y : null;
         City.BelowName = p => p.Y > Threshold ? $"Inside the {Called(kind)}" : null;
         City.ShutOutSky(new Color("#b0a090"), 0.3f, 0.002f);
-        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths";
+        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
         var stone = kind is "church" or "keep" or "tower" or "smithy" or "warehouse" or "storehouse" or "council";
         Slab(Vector3.Down * 0.1f, new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : stone ? Surface.Stone : Surface.Planks);
         Slab(Vector3.Up * (high + 0.1f), new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : Surface.Timber);
@@ -162,6 +165,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == "crypt") main.LeftTheCrypt();
         if (kind is "trench" or "depths") main.LeftTheDeep();
         if (kind == "council") main.LeftTheCouncil();
+        if (Tristinwold.World.Dungeons.FromIndoor(kind) is not null) main.LeftTheDungeon();
         main.LeftTheShop();
     }
 
@@ -215,6 +219,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
     {
         if (kind == "trench") { main.FurnishTrench(this, seed); return; }
         if (kind == "depths") { main.FurnishDepths(this); return; }
+        if (Tristinwold.World.Dungeons.FromIndoor(kind) is { } dungeon) { FurnishDungeon(dungeon, wide, deep, high); return; }
         var rng = new Rng((ulong)Math.Abs(seed) + 11);
         StashIn(wide, deep);
         switch (kind)

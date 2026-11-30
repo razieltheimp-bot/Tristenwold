@@ -126,7 +126,12 @@ public partial class Main
         options.Add(("Close", _hud.EndTalk));
         _hud.Talk("Your pack", text, [.. options]);
         _hud.TallTalk(); // room for the list and the replies, both inside the screen
-        _hud.PackSections(PackSections(pack, worn));
+        _hud.PackSections(PackSections(pack, worn), title => title switch // the materials and the food as pictures, with their counts
+        {
+            "Materials" => [.. pack.Contents.Where(c => !c.Item.Wearable && c.Item.Kind is ItemKind.Material or ItemKind.Herb or ItemKind.Trophy)],
+            "Food & drink" => [.. pack.Contents.Where(c => !c.Item.Wearable && c.Item.Kind is ItemKind.Food or ItemKind.Potion)],
+            _ => null,
+        });
         _hud.Gear.Show(_player.LookAlike, pack);
         foreach (var button in _hud.OptionButtons)
         {
