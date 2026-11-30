@@ -1,0 +1,231 @@
+using Godot;
+using Tristinwold.Gameplay;
+using Tristinwold.Shared;
+using Tristinwold.World;
+
+namespace Tristinwold.Game;
+
+/// <summary>
+/// The hero's own chests (see <see cref="HeroChests"/>): the one at home (the house's, see <see cref="Chest"/>), a sea
+/// chest on their ship's deck, a strongbox at the tail of their wagon, and a chest in the yard of each colony they
+/// founded. The shared world keeps them, the hero's save keeps a copy (so a new server, or none, still has them), and
+/// only the hero puts in or takes out. Other heroes' chests stand where theirs are: by their shopfront on the row,
+/// aboard their ship tied up, at the tail of their wagon shop, and in their colonies' yards. Any of those can be broken
+/// into, for a copy of what's in it; the owner loses nothing, and hears who did it.
+/// </summary>
+public partial class Main
+{
+    /// <summary>Whether the server works out break-ins itself (see <see cref="Wire.ChestFeature"/>).</summary>
+    bool _serverChests;
+    /// <summary>When this hero last broke into each owner's chests, when there's no server to keep count.</summary>
+    readonly Dictionary<string, double> _chestsBrokenAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The chests drawn near the hero, by owner and place: what holds the model (it moves with a ship or a wagon).</summary>
+    readonly Dictionary<string, (Node3D Holder, string Owner, string Place)> _chestProps = [];
+    const float ChestReach = 2.2f;
+    /// <summary>Where the sea chest stands on a ship's deck, against the starboard rail amidships; and the strongbox, at a wagon's tail.</summary>
+    static readonly Vector3 SeaChestSpot = new(1.55f, OwnVessel.DeckTop, 0.2f);
+    static float WagonTail(Wagon w) => w.Steam ? 3.7f : 2.7f;
+
+
+    /// <summary>Where this hero keeps a chest besides home: on their wagon, aboard their ship, and in each of their colonies.</summary>
+    IEnumerable<string> MyChestPlaces()
+    {
+        if (_trade.OwnWagon) yield return HeroChests.Wagon;
+        if (_sea.OwnShip) yield return HeroChests.Ship;
+        foreach (var h in _city.ColoniesOf(Me)) yield return Keeping.ColonyPlace(h);
+    }
+
+    /// <summary>
+    /// The shared world's chests and the save's copy of them kept as one: what the world has comes down; what it hasn't
+    /// (a new server, a world that never had them) goes up whole.
+    /// </summary>
+    void SyncChests()
+    {
+        if (_client?.Status == ClientStatus.Connected && !_sharedCity) return; // the server's copy hasn't arrived yet
+        foreach (var place in MyChestPlaces())
+        {
+            if (_city.ChestOf(Me, place) is { } kept) _pursuits.Chests[place] = new(kept);
+            else if (_pursuits.Chests.TryGetValue(place, out var mine) && mine.Count > 0) DoCity(HeroChests.Set(Me, place, mine));
+        }
+    }
+
+    void TendChests()
+    {
+        SyncChests();
+        var pos = _player.GlobalPosition;
+        var want = new Dictionary<string, (Func<Node3D?> Holder, Vector3 At, float Yaw, string Owner, string Place)>();
+        // Your own: at the wagon's tail, on your ship's deck.
+        if (_wagon is { } wagon && _trade.OwnWagon) want[HeroChests.Key(Me, HeroChests.Wagon)] = (() => wagon, new Vector3(0, 0, WagonTail(wagon)), 0, Me, HeroChests.Wagon);
+        if (_vessel is { } ship && _sea.OwnShip) want[HeroChests.Key(Me, HeroChests.Ship)] = (() => ship, SeaChestSpot, -Mathf.Pi / 2, Me, HeroChests.Ship);
+        // Every colony near: its chest in the yard, across from the market stall.
+        foreach (var h in _city.Halls.Values.Where(h => h.Kind == HallKind.Colony))
+        {
+            var centre = new Vector3((float)h.X, 0, (float)h.Z);
+            if (new Vector2(centre.X - pos.X, centre.Z - pos.Z).Length() > HallsDrawnWithin || !_terrain.HasGround(centre)) continue;
+            var a = Mathf.Atan2(-centre.Z, -centre.X) + 0.75f;
+            var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 4.5f;
+            want[HeroChests.Key(h.Owner, Keeping.ColonyPlace(h))] = (() => null, at with { Y = City.FloorAt(at) }, -a, h.Owner, Keeping.ColonyPlace(h));
+        }
+        // Other heroes' homes on the row (shop open or not), and their wagons and ships with shops, wherever those stand.
+        foreach (var s in _city.Stores.Values)
+        {
+            if (new Vector2((float)s.X - pos.X, (float)s.Z - pos.Z).Length() > StoresDrawnWithin) continue;
+            var (owner, place) = ChestOfStore(s.Owner);
+            if (owner.Equals(Me, StringComparison.OrdinalIgnoreCase) || place is null) continue;
+            if (place == HeroChests.Home)
+            {
+                if (!s.House.Furniture.Contains("chest")) continue;
+                var at = new Vector3((float)s.X - 2.6f, 0, (float)s.Z + 5.2f);
+                want[HeroChests.Key(owner, place)] = (() => null, at with { Y = City.FloorAt(at) }, 0, owner, place);
+            }
+            else if (_storeFronts.TryGetValue(s.Owner, out var front) && IsInstanceValid(front.Front))
+            {
+                if (front.Front.GetChildren().OfType<OwnVessel>().FirstOrDefault() is { } moored)
+                    want[HeroChests.Key(owner, place)] = (() => moored, SeaChestSpot, -Mathf.Pi / 2, owner, place);
+                else if (front.Front.GetChildren().OfType<Wagon>().FirstOrDefault() is { } parked)
+                    want[HeroChests.Key(owner, place)] = (() => parked, new Vector3(0, 0, WagonTail(parked)), 0, owner, place);
+            }
+        }
+        foreach (var key in _chestProps.Keys.ToList())
+            if (!want.ContainsKey(key) || !IsInstanceValid(_chestProps[key].Holder) || !_chestProps[key].Holder.IsInsideTree())
+            {
+                if (IsInstanceValid(_chestProps[key].Holder)) _chestProps[key].Holder.QueueFree();
+                _chestProps.Remove(key);
+            }
+        foreach (var (key, w) in want)
+        {
+            if (_chestProps.ContainsKey(key)) continue;
+            var parent = w.Holder() ?? this;
+            var model = w.Place == HeroChests.Wagon ? "dungeon/chest.glb" : w.Place == HeroChests.Ship ? "dungeon/trunk_medium_A.glb" : "dungeon/chest.glb";
+            var holder = Models.Place(parent, model, w.At, 0.7f, w.Yaw, solid: false);
+            _chestProps[key] = (holder, w.Owner, w.Place);
+        }
+    }
+
+    /// <summary>Whose chest goes with a shop in the book of stores, and where: "Mira" at home, "Mira#ship" aboard, "Mira#colony2" in her second colony.</summary>
+    static (string Owner, string? Place) ChestOfStore(string key)
+    {
+        var hash = key.IndexOf('#');
+        if (hash < 0) return (key, HeroChests.Home);
+        var (owner, mark) = (key[..hash], key[hash..]);
+        return mark switch
+        {
+            PlayerStore.WagonMark => (owner, HeroChests.Wagon),
+            PlayerStore.ShipMark => (owner, HeroChests.Ship),
+            _ when mark.StartsWith(PlayerStore.ColonyMark) => (owner, Keeping.Colony + mark[PlayerStore.ColonyMark.Length..]),
+            _ => (owner, null),
+        };
+    }
+
+    /// <summary>At a chest: open your own, or break into someone else's. (Your chest at home is opened from the house.)</summary>
+    (string Verb, Action Act)? ChestAction(Vector3 pos)
+    {
+        foreach (var (holder, owner, place) in _chestProps.Values)
+        {
+            if (!IsInstanceValid(holder) || !holder.IsInsideTree()) continue;
+            var at = holder.GlobalPosition;
+            if (Mathf.Abs(pos.Y - at.Y) > 2.5f || new Vector2(pos.X - at.X, pos.Z - at.Z).Length() > ChestReach) continue;
+            if (owner.Equals(Me, StringComparison.OrdinalIgnoreCase)) return ($"open your {HeroChests.Name(place)}", () => OpenChest(place));
+            return ($"break into {HeroChests.Called(owner, place)}", () => ConfirmBreakIn(owner, place));
+        }
+        return null;
+    }
+
+    /// <summary>This hero's chest there, as the world has it (or, until the world has it, as the save does).</summary>
+    Dictionary<string, int> MyChest(string place)
+    {
+        if (_city.ChestOf(Me, place) is { } kept) return kept;
+        DoCity(HeroChests.Set(Me, place, _pursuits.Chests.GetValueOrDefault(place) ?? []));
+        return _city.ChestOf(Me, place) ?? [];
+    }
+
+    /// <summary>Your chest out in the world: take out what's in it, put in anything you carry.</summary>
+    void OpenChest(string place)
+    {
+        if (place == HeroChests.Home) { Chest(); return; }
+        var chest = MyChest(place);
+        var options = new List<(string, Action)>();
+        foreach (var (id, n) in chest.OrderBy(kv => kv.Key).ToList())
+            options.Add(($"Take out {Items.Count(id, n)}", () =>
+            {
+                var take = HeroChests.Take(Me, place, id, n);
+                if (!_city.Apply(take)) { Sound.Ui("error"); OpenChest(place); return; }
+                Report(take);
+                _player.Pack.Add(id, n);
+                _pursuits.Chests[place] = new(MyChest(place));
+                Save();
+                OpenChest(place);
+            }));
+        foreach (var (item, n) in _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).ToList())
+            options.Add(($"Put in {Items.Count(item.Id, n)}", () =>
+            {
+                if (!_player.Pack.Take(item.Id, n)) return;
+                DoCity(HeroChests.Put(Me, place, item.Id, n));
+                _pursuits.Chests[place] = new(MyChest(place));
+                Save();
+                OpenChest(place);
+            }));
+        options.Add(("Close it", _hud.EndTalk));
+        var where = place == HeroChests.Ship ? "Your sea chest" : place == HeroChests.Wagon ? "Your strongbox" : $"Your chest at {ColonyAt(place)?.Name ?? "the colony"}";
+        _hud.Talk(where, (chest.Count == 0 ? "Empty." : string.Join(", ", chest.Select(kv => Items.Count(kv.Key, kv.Value)))) + " It's here whether you are or not; anyone else would have to break into it.", [.. options]);
+    }
+
+    void ConfirmBreakIn(string owner, string place)
+    {
+        var called = HeroChests.Called(owner, place);
+        var chest = _city.ChestOf(owner, place);
+        var inside = chest is null || chest.Values.Sum() == 0 ? "It feels light." : "Something shifts inside when you try the lid.";
+        _hud.Talk(char.ToUpper(called[0]) + called[1..], $"Locked. {inside} It isn't yours: force it and {owner} will know who did.",
+            ("Force the lock", () => { _hud.EndTalk(); BreakIn(owner, place); }),
+            ("Leave it be", _hud.EndTalk));
+    }
+
+    /// <summary>
+    /// Into someone else's chest. On a server that keeps chests, it works out the haul and tells the owner; otherwise
+    /// (no server, or an old one), the game does it, once an hour for the same owner, as the server would.
+    /// </summary>
+    void BreakIn(string owner, string place)
+    {
+        var called = HeroChests.Called(owner, place);
+        if (_city.ChestOf(owner, place) is not { } chest || chest.Values.Sum() <= 0) { _hud.Toast($"You force {called}, and there's nothing in it worth the trouble.", 5); return; }
+        Sound.Ui("anvil", -6);
+        if (_serverChests && _sharedCity && _client is { Status: ClientStatus.Connected })
+        {
+            Share(HeroChests.Break(owner, place, Me));
+            _hud.Toast($"You set to the lock of {called}...", 3);
+            return;
+        }
+        if (_chestsBrokenAt.TryGetValue(owner, out var last) && _clock - last < SpoilsEvery)
+        {
+            var wait = (int)Math.Ceiling((SpoilsEvery - (_clock - last)) / 60);
+            _hud.Toast($"You've been at {owner}'s things too lately: there's nothing more to be had from them for {wait} minute{(wait == 1 ? "" : "s")}.", 6);
+            return;
+        }
+        _chestsBrokenAt[owner] = _clock;
+        var haul = HeroChests.Copy(chest);
+        ChestHaul(owner, place, haul.Items, haul.GearCrowns);
+    }
+
+    /// <summary>The server's word on a chest this hero broke into: what they made off with.</summary>
+    void ChestSpoils(HeroSpoils s, string owner, string place) => ChestHaul(owner, place, [.. s.Items.Select(i => (i.Id, i.N))], s.GearCrowns + s.Crowns);
+
+    void ChestHaul(string owner, string place, IReadOnlyList<(string Id, int N)> items, int gearCrowns)
+    {
+        foreach (var (id, n) in items) _player.Pack.Add(id, n);
+        _player.Crowns += gearCrowns;
+        _standing.Evil(2, $"broke into {HeroChests.Called(owner, place)}");
+        Sound.Ui("coin", -4);
+        _hud.Toast($"You force the lock of {HeroChests.Called(owner, place)} and help yourself to the like of what's in it: {Gameplay.Spoils.Tell(items, 0, gearCrowns, 0)}. Nothing's missing from it, but {owner} will hear who it was.", 10);
+        _hud.Log($"Broke into {HeroChests.Called(owner, place)}.");
+        Save();
+    }
+
+    // ---- for the self-test ----
+
+    public void OpenChestForTest(string place) => OpenChest(place);
+    public void BreakInForTest(string owner, string place) => BreakIn(owner, place);
+    public void ServerChestsForTest(bool knows) => _serverChests = knows;
+    public void ForgetBreakInsForTest() => _chestsBrokenAt.Clear();
+    public IEnumerable<(string Owner, string Place, Vector3 At)> ChestPropsForTest =>
+        _chestProps.Values.Where(p => IsInstanceValid(p.Holder) && p.Holder.IsInsideTree()).Select(p => (p.Owner, p.Place, p.Holder.GlobalPosition));
+}

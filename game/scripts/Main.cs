@@ -463,7 +463,7 @@ public partial class Main : Node3D
         // On the map you're where you are; at sea, where the ship is on her leg, heading the way she's sailing.
         _hud.AttachMap(_world, _explored, () => _atSea is { } sea ? new Vector3(sea.ChartPosition.X, 0, sea.ChartPosition.Y) : _player.GlobalPosition,
             () => _atSea is { } sea ? new Vector3(sea.ChartHeading.X, 0, sea.ChartHeading.Y) : -_player.GlobalTransform.Basis.Z, QuestGoals,
-            () => _raids.Seen.Select(Raids.Get).OfType<Raid>().Select(r => (r.X, r.Z, r.Name)),
+            () => _raids.Seen.Select(Raids.Get).OfType<Raid>().Select(r => (r.X, r.Z, r.Name)).Concat(CoveMarks()),
             () => _cave is { } cave ? cave.Chart(_player) : _atSea is { } sea ? sea.DeckChart(_player) : null, // inside something, the map is its plan
             Belongings);
         _hud.MapHoldings(Holdings);
@@ -734,7 +734,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
@@ -868,6 +868,7 @@ public partial class Main : Node3D
         TendGuilds(delta);
         TendPursuits(delta);
         TendFarLairs();
+        TendLand(delta);
         TendStory();
         TendCaravans(delta);
         TendSummoner(delta);
@@ -997,7 +998,7 @@ public partial class Main : Node3D
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>

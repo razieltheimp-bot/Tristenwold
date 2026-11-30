@@ -33,6 +33,7 @@ public partial class SelfTest(Main main) : Node
             GD.PrintErr("[selftest] ready; waiting ten physics frames");
             await Frames(10);
             GD.PrintErr("[selftest] ten physics frames passed; starting");
+            if (OS.GetCmdlineUserArgs().Contains("--land-only")) { await LandTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--rival-only")) { await TheRival(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--repute-only")) { await TheRepute(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--feud-only")) { await TheFeud(); Finish(0); return; }

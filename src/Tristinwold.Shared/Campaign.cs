@@ -125,6 +125,14 @@ public sealed class CampaignState
     }
     Dictionary<string, Sleeper> _sleepers = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Word kept for players who were away when it came (whose chest was broken into), by player, given them when they're back.</summary>
+    public Dictionary<string, List<string>> Mail
+    {
+        get => _mail;
+        set => _mail = new(value ?? [], StringComparer.OrdinalIgnoreCase);
+    }
+    Dictionary<string, List<string>> _mail = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Things Vann has said lately, so he doesn't repeat himself (and so a voice model has memory).</summary>
     public List<string> VannMemory { get; set; } = [];
 
