@@ -621,6 +621,7 @@ public partial class Enemy : Fighter
     /// <summary>Another creature attacks it (a dragon of a warring flight, a companion): it fights back.</summary>
     public void TakeHitFrom(Enemy attacker, double damage, bool crit, DamageKind? kind = null)
     {
+        if (attacker.Leader is { } led && IsInstanceValid(led)) damage *= led.CompanyMight; // a hero people follow gladly: their company hits harder for it
         if (Hero is not null) { HeroStruck?.Invoke(this, damage, kind ?? attacker.Kind.DamageKind, AttackKind.Weapon, crit); return; } // a hero's dragon, at another player
         if (State == EnemyState.Dead) return;
         var result = Stats.TakeHit(damage, kind ?? attacker.Kind.DamageKind, AttackKind.Weapon, crit, attacker.Stats);
@@ -640,15 +641,8 @@ public partial class Enemy : Fighter
     Enemy? FindRival()
     {
         var all = GetTree().GetNodesInGroup("enemies").OfType<Enemy>().Where(e => IsInstanceValid(e) && e != this && e.State != EnemyState.Dead);
-        if (Leader is { } leader)
-        {
-            // A companion fights what its hero is fighting: whatever is after the hero, what the hero last struck,
-            // whatever is attacking the hero's other companions, and any other player the hero is fighting.
-            return all.Where(e => !e.Friendly && !e.Sparring && e.GlobalPosition.DistanceTo(leader.GlobalPosition) < 35
-                    && (e.FightingCompany || e == leader.LastStruck || e._rival?.Leader == leader))
-                .Concat((leader.Rivals?.Invoke() ?? []).Where(e => IsInstanceValid(e) && e.GlobalPosition.DistanceTo(leader.GlobalPosition) < 35))
-                .MinBy(e => e.GlobalPosition.DistanceTo(GlobalPosition));
-        }
+        // A companion fights what its hero is fighting (see CompanyRival).
+        if (Leader is { } leader) return CompanyRival(leader, all);
         // The guard comes to whoever's in trouble in its streets, from further off when it's the hero being set on.
         if (Watch) return all.Where(e => e.GlobalPosition.DistanceTo(GlobalPosition) < (e.FightingCompany || e.Raider ? 95 : 70) && Disturbs(e)).MinBy(e => e.GlobalPosition.DistanceTo(GlobalPosition));
         // A sea serpent or a leviathan: anything at all that's in the deep water with it, swimmer, beast or company.
@@ -772,7 +766,7 @@ public partial class Enemy : Fighter
         var player = _target ?? Player.Local;
         if (State == EnemyState.Idle && !Kind.Wary && !Friendly && !Kin && !Young && _ignore <= 0 && player is not null && !player.Downed && !player.Hidden
             && (!SeaHunter || InTheSea(player.GlobalPosition))
-            && player.GlobalPosition.DistanceTo(GlobalPosition) < (SeaHunter ? 30 : Kind.Timid ? 16 : 14) * MathF.Sqrt(bulk))
+            && player.GlobalPosition.DistanceTo(GlobalPosition) < (SeaHunter ? 30 : Kind.Timid ? 16 : 14) * MathF.Sqrt(bulk) * (float)player.Noticed) // a light-footed hero has to be nearer
             Provoke(player);
         // A sea serpent hunts whatever's in its water, and lets go of whatever gets out of it.
         if (SeaHunter && _target is not null && !InTheSea(_target.GlobalPosition)) { _target = null; State = EnemyState.Idle; }
@@ -812,7 +806,7 @@ public partial class Enemy : Fighter
             case EnemyState.Fighting when _target is null && _rival is not null:
                 if (!IsInstanceValid(_rival) || _rival.State == EnemyState.Dead) { _rival = null; break; }
                 // A companion doesn't chase a foe far from its hero; the Watch doesn't chase one out of town.
-                if (Leader is not null && _rival.GlobalPosition.DistanceTo(Leader.GlobalPosition) > 45) { _rival = null; State = EnemyState.Idle; break; }
+                if (Leader is not null && _rival.GlobalPosition.DistanceTo(Leader.GlobalPosition) > CompanyGivesUp) { _rival = null; State = EnemyState.Idle; break; }
                 if (Watch && !Disturbs(_rival)) { _rival = null; State = EnemyState.Idle; break; }
                 var toRival = _rival.GlobalPosition - GlobalPosition;
                 toRival.Y = 0;

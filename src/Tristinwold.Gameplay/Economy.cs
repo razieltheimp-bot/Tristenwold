@@ -57,7 +57,7 @@ public sealed class Contract
 /// it's sent on and done to the one city everybody shares (see <see cref="CityEconomy.Apply"/>).
 /// </summary>
 public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0, string? Contract = null, IReadOnlyList<string>? Items = null, Good? Good = null, int N = 0,
-    string? Town = null, TownMarket? Market = null, PlayerStore? Store = null, Hall? Hall = null, double X = 0, double Z = 0, Hire? Hire = null, DemonRaid? Raid = null, Rumour? Word = null, Assault? Assault = null)
+    string? Town = null, TownMarket? Market = null, PlayerStore? Store = null, Hall? Hall = null, double X = 0, double Z = 0, Hire? Hire = null, DemonRaid? Raid = null, Rumour? Word = null, Assault? Assault = null, House? Base = null)
 {
     public static CityAction Sold(string item, int crowns) => new("sold", item, crowns);
     public static CityAction Bought(string item, int crowns) => new("bought", item, crowns);
@@ -98,7 +98,8 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction CouncilVote(string town, string hero, int motion, bool yes, double thought) => new("council_vote", Item: hero, N: motion, Crowns: yes ? 1 : 0, Town: town, X: thought);
     public static CityAction CouncilCollect(string town, string hero) => new("council_collect", Item: hero, Town: town);
     // Heroes' homes and shops (see PlayerStore): one set up or changed by its owner, shut, and a visitor trading at the counter.
-    public static CityAction StoreSet(PlayerStore store) => new("store_set", Store: store);
+    // With <paramref name="seen"/> (the shop as its owner last had it from the world), the owner's changes are laid over the world's copy, not over it wholesale (see House.Merge).
+    public static CityAction StoreSet(PlayerStore store, House? seen = null) => new("store_set", Store: store, Base: seen);
     // What a guild can be hired to do to a town: mend an empty home, or a verse against its name.
     public static CityAction Mended(string town) => new("mended", Town: town);
     public static CityAction TownName(string town, double by) => new("town_name", N: (int)Math.Round(by * 10), Town: town);
@@ -739,7 +740,11 @@ public sealed partial class CityEconomy
             case "city_stock" when a.Good is { } cg && Enum.IsDefined(cg): Stock[cg] = Math.Max(0, Stock.GetValueOrDefault(cg) + Math.Clamp(a.N, -60, 60)); return true;
             case "mended" when a.Town is not null && FabricOf(a.Town).Derelict > 0: FabricOf(a.Town).Derelict--; return true;
             case "town_name" when a.Town is not null: CouncilOf(a.Town).Standing = Math.Clamp(CouncilOf(a.Town).Standing + a.N / 10.0, -5, 5); return true;
-            case "store_set" when a.Store is { Owner.Length: > 0 and <= 60 } shop: Stores[shop.Owner] = shop; return true;
+            case "store_set" when a.Store is { Owner.Length: > 0 and <= 60 } shop:
+                if (a.Base is { } seen && Stores.TryGetValue(shop.Owner, out var was)) // what others did there since stands (on a copy: the action itself still goes to the server as sent)
+                    (shop = System.Text.Json.JsonSerializer.Deserialize<PlayerStore>(System.Text.Json.JsonSerializer.Serialize(shop))!).House = House.Merge(was.House, seen, shop.House);
+                Stores[shop.Owner] = shop;
+                return true;
             case { } hall when hall.StartsWith("hall_", StringComparison.Ordinal): return HallAct(a);
             case { } guild when guild.StartsWith("guild_", StringComparison.Ordinal): return GuildAct(a);
             case "plant" when a.Contract is not null: return Plant(a.Contract, a.X, a.Z);

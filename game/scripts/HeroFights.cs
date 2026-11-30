@@ -75,7 +75,7 @@ public partial class Main
             _hud.FightReady(true);
             var near = _visitors.StandIns.Any(e => e.GlobalPosition.DistanceTo(_player.GlobalPosition) < 30);
             _hud.Toast("You're ready to fight other players: your blows reach any of them now (their names go red). Hold B to stand down. Nobody fights in a tavern."
-                + (!near && _visitors.AnyHiddenWithin(_player.GlobalPosition, 30) ? " Someone's about in the shadows, though: you can't pick them out to strike." : !near ? " There's nobody about just now." : ""), 6);
+                + (!near && _visitors.AnyHiddenWithin(_player.GlobalPosition, 30 * (float)AbilityScores.Spotting(_player.Hero)) ? " Someone's about in the shadows, though: you can't pick them out to strike." : !near ? " There's nobody about just now." : ""), 6);
             return;
         }
         if (!TouchMode && NearestDrawn(12) is { } foe) { _hud.Toast($"You're already ready to fight ({foe.Stats.Name} is right there). Hold B to stand down.", 4); return; }

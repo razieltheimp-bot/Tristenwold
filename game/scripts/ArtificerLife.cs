@@ -22,10 +22,10 @@ public partial class Main
     TradePerk Perk => Perks.Of(_player.Class.Id);
     public (string Verb, Action Act)? ArtificerActionForTest(Vector3 pos) => ArtificerAction(pos);
     public static Vector3 ParkedWagonAt => YardWagon;
-    double PerkSell => Perk.Sell;
+    double PerkSell => Perk.Sell * AbilityScores.Sells(_player.Hero); // and the hero's way with people (charisma), both ways
     double PerkGather => Perk.Gather;
     double PerkPay => Perk.Pay;
-    double PerkShop => Perk.Shop;
+    double PerkShop => Perk.Shop * AbilityScores.Buys(_player.Hero);
     double PerkTrade => Perk.Trade;
 
     /// <summary>How many of a gathered thing, by the class's trade: a huntsman's or a refiner's extra, now and then.</summary>

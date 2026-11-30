@@ -7,7 +7,7 @@ namespace Tristinwold.Gameplay;
 /// A character's growth: experience from fights and jobs, levels, and the skill points each level brings,
 /// spent to rank up the moves of their class (each from rank 1 to 5). Saved with the company.
 /// </summary>
-public sealed class Hero
+public sealed partial class Hero
 {
     public const int MaxRank = 5;
 

@@ -36,15 +36,16 @@ public class HandiworkTests
     public void A_shop_kept_aboard_trades_slowly_selling_what_is_put_out_and_buying_in_out_of_the_till()
     {
         var shop = new House { Owned = true, Built = Housing.Stages.Count, IsHome = true, Furniture = ["shop_counter"] };
-        shop.Chest["iron_ingot"] = 3;
+        shop.Chest["iron_ingot"] = Homestead.ShelfReserve + 3;
+        shop.Till = 400;
         shop.ForSale.Add("iron_ingot");
         shop.Buying.Add("leather");
-        Homestead.Tick(shop, 1, Homestead.JobSeconds - 1);
-        Assert.Equal(0, shop.Till); // not a customer yet
-        Homestead.Tick(shop, 1, Homestead.JobSeconds * 3);
-        Assert.Equal(0, shop.Chest.GetValueOrDefault("iron_ingot"));
+        Homestead.Tick(shop, 1, Homestead.CustomerSeconds - 1);
+        Assert.Equal(400, shop.Till); // not a customer yet
+        Homestead.Tick(shop, 1, Homestead.CustomerSeconds * 3);
+        Assert.Equal(Homestead.ShelfReserve, shop.Chest.GetValueOrDefault("iron_ingot")); // the last few are left for the heroes
         Assert.True(shop.Chest.GetValueOrDefault("leather") > 0, "the till buys leather in");
-        Assert.Equal(3 * Homestead.SellsFor("iron_ingot") - shop.Chest["leather"] * Homestead.BuysFor("leather"), shop.Till);
+        Assert.Equal(400 + 3 * Homestead.SellsFor("iron_ingot") - shop.Chest["leather"] * Homestead.BuysFor("leather"), shop.Till);
     }
 
     [Fact]

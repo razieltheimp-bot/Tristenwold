@@ -32,17 +32,20 @@ public partial class Main
             return;
         }
         var store = _city.StoreOf(me);
-        if (store is not null && _storeSeen is null) h.Mirror(store.House);
+        if (store is not null && _storeSeen is null) { h.Mirror(PlayerStore.Copy(store.House)); _storeSeen = JsonSerializer.Serialize(h); }
         var now = JsonSerializer.Serialize(h);
         var workers = _bonds.Count(Homestead.Free);
-        if (store is null || now != _storeSeen && _storeSeen is not null || store.Workers != workers)
+        if (store is null || now != _storeSeen || store.Workers != workers)
         {
+            // What the hero changed goes up over the world's copy, not in place of it: a visitor's purchase made since stands (see House.Merge).
+            var seen = store is null || _storeSeen is null ? null : JsonSerializer.Deserialize<House>(_storeSeen);
             var lot = StoreLot(store is null ? _city.Stores.Count : 0);
             DoCity(CityAction.StoreSet(new PlayerStore
             {
                 Owner = me, Name = $"{me}'s Shop", X = store?.X ?? lot.X, Z = store?.Z ?? lot.Z, Workers = workers, House = PlayerStore.Copy(h),
-            }));
-            _storeSeen = now;
+            }, seen));
+            if (_city.StoreOf(me) is { } merged) h.Mirror(PlayerStore.Copy(merged.House));
+            _storeSeen = JsonSerializer.Serialize(h);
             return;
         }
         h.Mirror(PlayerStore.Copy(store.House));
@@ -136,12 +139,12 @@ public partial class Main
     void StoreSelling(Person person, string owner)
     {
         if (_city.StoreOf(owner) is not { Open: true } s) { Say(person, "We're shut. Try again another day."); return; }
-        var options = _player.Pack.Contents.Where(c => !c.Item.Bound && s.House.Buying.Contains(c.Item.Id)).Select(c =>
+        var options = _player.Pack.Contents.Where(c => !c.Item.Bound && s.House.Buys(c.Item.Id)).Select(c =>
         {
             var offer = StorePays(c.Item, s);
             return ($"{c.Item.Name} ({c.N}): {offer} crowns each", (Action)(() =>
             {
-                if (s.House.Till < offer) { Sound.Ui("error"); Say(person, "There's not that much in the till just now."); return; }
+                if (!s.House.CanPay(c.Item.Id, offer)) { Sound.Ui("error"); Say(person, s.House.Buying.Contains(c.Item.Id) ? "There's not that much in the till just now." : "Not for that much, not out of what's in the till just now. Half of it's as far as I'll go on anything I wasn't told to buy."); return; }
                 if (!_player.Pack.Take(c.Item.Id)) return;
                 DoCity(CityAction.StoreSell(owner, c.Item.Id, offer));
                 _player.Crowns += offer;
@@ -151,7 +154,7 @@ public partial class Main
             }));
         }).ToList();
         options.Add(("That's all.", () => Say(person, "Pleasure.")));
-        _hud.Talk($"{s.Name}: selling", $"A crown over what {TownShops(s)} would give you, while the till lasts: {s.House.Till} crowns in it.", [.. options]);
+        _hud.Talk($"{s.Name}: selling", $"A crown over what {TownShops(s)} would give you, while the till lasts: {s.House.Till} crowns in it.{(s.House.BuysAnything ? " We'll take anything a town shop would." : "")}", [.. options]);
     }
 
     static Vector3 StoreSpot(PlayerStore s) => new((float)s.X, 0, (float)s.Z);

@@ -91,6 +91,14 @@ public partial class Player : Fighter
     /// <summary>The foe this hero struck last: companions join in on it.</summary>
     public Enemy? LastStruck { get; private set; }
 
+    /// <summary>Everything the hero has struck lately, and when (see <see cref="StruckLately"/>): their company joins in on any of it.</summary>
+    readonly Dictionary<Enemy, double> _struckAt = [];
+
+    /// <summary>How hard the hero's company hits, for the hero's way with them (their charisma).</summary>
+    public double CompanyMight { get; private set; } = 1;
+    /// <summary>How near something has to come to notice the hero, as a share of the usual (their dexterity).</summary>
+    public double Noticed { get; private set; } = 1;
+
     /// <summary>The last foe to land a blow on the hero (the one that put them down, when they fall).</summary>
     public Enemy? LastHitBy { get; private set; }
     /// <summary>When that was (seconds since the game started).</summary>
@@ -204,8 +212,8 @@ public partial class Player : Fighter
         var (h, m, s) = Hero.Growth;
         var passive = Hero.Power(c.Passive.Id);
         var race = Race;
-        var health = (c.Health + h) * (c.Id == "Barbarian" ? 1.2 * passive : 1) * race.Health * RivalEdge * (1 + Pack.Health + Pack.Ability("health"));
-        var mana = (c.Mana + m) * (c.Id == "Wizard" ? 1 + 0.25 * passive : 1) * race.Mana * (1 + Pack.Ability("mana"));
+        var health = (c.Health + h) * (c.Id == "Barbarian" ? 1.2 * passive : 1) * race.Health * RivalEdge * (1 + Pack.Health + Pack.Ability("health")) * AbilityScores.Health(Hero);
+        var mana = (c.Mana + m) * (c.Id == "Wizard" ? 1 + 0.25 * passive : 1) * race.Mana * (1 + Pack.Ability("mana")) * AbilityScores.Mana(Hero);
         Stats.SetPools(health, mana, (c.Stamina + s) * race.Stamina * (1 + Pack.Ability("stamina")));
         Stats.Armor = c.Armor + (Hero.Level - 1) * 3;
         Stats.SpellPower = (1 + (Hero.Level - 1) * 0.04 + (c.Id == "Wizard" ? c.Passive.Power * passive : 0)) * (c.Id == "Poet" ? 1 + c.Passive.Power * passive : 1);
@@ -216,7 +224,13 @@ public partial class Player : Fighter
         Races.Apply(Stats, race, Blood, Appearance?.PureDragon == true); // their people's gifts and costs, and a dragonkind's blood
         Stats.SpeedMult *= 1 + Pack.Speed + Pack.Ability("speed") + Pack.Ability("weapon_speed");
         Stats.CritChance += Pack.Crit + Pack.Ability("crit") + Pack.Ability("weapon_crit");
-        Stats.MagicResist += Pack.Ability("ward");
+        Stats.MagicResist = Pack.Ability("ward") + AbilityScores.Ward(Hero); // set fresh each time, like the resistances
+        // What the hero's made of (see AbilityScores): an arm for a blade, an eye for a bow, a head for spells.
+        Stats.DamageMult *= Pack.WornIn(Slot.Weapon) is { Grip: Tristinwold.Gameplay.Grip.Ranged } || c.Id == "Ranger" ? AbilityScores.Bow(Hero) : AbilityScores.Melee(Hero);
+        Stats.SpellPower *= AbilityScores.Spells(Hero);
+        Stats.CritChance += AbilityScores.Crit(Hero);
+        (Stats.StaminaBack, Stats.ManaBack) = (AbilityScores.StaminaBack(Hero), AbilityScores.ManaBack(Hero));
+        (CompanyMight, Noticed) = (AbilityScores.Company(Hero), AbilityScores.Noticed(Hero));
         Stats.Resist[DamageKind.Physical] = Stats.Resist.GetValueOrDefault(DamageKind.Physical) + Pack.Ability("resist_physical");
         foreach (var slot in Enum.GetValues<Slot>())
             if (slot != Slot.Weapon && Pack.WornIn(slot)?.Fire is { } fire) Stats.Resist[fire] = Stats.Resist.GetValueOrDefault(fire) + Forging.FireResist; // armour forged in a fire stands it
@@ -743,7 +757,7 @@ public partial class Player : Fighter
             case "holy_light":
                 Figure.Perform("Spellcast_Raise", 0.8);
                 Heal(a.Power * power);
-                foreach (var c in Companions()) { c.Stats.Heal(c.Stats.MaxHealth * a.Power * power); c.Soothe(0.5 * power); c.RefreshPlate(); Effects.Rise(c); }
+                foreach (var c in Companions()) { c.Stats.Heal(c.Stats.MaxHealth * a.Power * power * AbilityScores.Healing(Hero)); c.Soothe(0.5 * power); c.RefreshPlate(); Effects.Rise(c); }
                 Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, 4);
                 foreach (var e in Around(a.Range).ToList()) Strike(e, 25 * power, DamageKind.Sun, AttackKind.Spell);
                 break;
@@ -1216,7 +1230,7 @@ public partial class Player : Fighter
     void Heal(double share)
     {
         if (share <= 0) return;
-        Stats.Heal(Stats.MaxHealth * share);
+        Stats.Heal(Stats.MaxHealth * share * AbilityScores.Healing(Hero));
         Effects.Rise(this, DamageKind.Sun);
     }
 
@@ -1342,6 +1356,7 @@ public partial class Player : Fighter
     HitResult Hit(Enemy target, double damage, DamageKind kind, AttackKind attack, bool crit)
     {
         LastStruck = target;
+        _struckAt[target] = Now;
         var result = target.TakeHit(damage, kind, attack, crit, this);
         if (attack == AttackKind.Weapon && GetParent() is { } world) // where the blow lands
             Effects.Impact(world, target.GlobalPosition + Vector3.Up * (float)Math.Max(0.8, target.Kind.Height * 0.55), target.GlobalPosition - GlobalPosition, kind, crit);
@@ -1367,7 +1382,7 @@ public partial class Player : Fighter
             Figure.Perform("Dodge_Left", 0.4, 1.6f);
             return;
         }
-        if (_rng.Chance(Math.Min(Forging.MostDodge, Pack.Ability("dodge")) / 100)) // armour that makes you harder to hit
+        if (_rng.Chance(Math.Min(Forging.MostDodge, Pack.Ability("dodge")) / 100) || attack == AttackKind.Weapon && _rng.Chance(AbilityScores.Dodge(Hero))) // armour that makes you harder to hit, or quick feet
         {
             Figure.Perform("Dodge_Left", 0.4, 1.6f);
             return;

@@ -68,13 +68,14 @@ public class HomesteadTests
     public void A_companion_sells_what_the_hero_listed_and_buys_in_what_they_asked_for_from_the_till()
     {
         var h = Home("shop_counter");
-        h.Chest["iron_ingot"] = 2;
+        h.Chest["iron_ingot"] = Homestead.ShelfReserve + 1;
+        h.Till = 300;
         h.ForSale.Add("iron_ingot");
         h.Buying.Add("coal");
-        Homestead.Tick(h, 1, Homestead.JobSeconds);
-        Assert.Equal(1, h.Chest["iron_ingot"]);
+        Homestead.Tick(h, 1, Homestead.CustomerSeconds);
+        Assert.Equal(Homestead.ShelfReserve, h.Chest["iron_ingot"]);
         Assert.Equal(1, h.Chest["coal"]);
-        Assert.Equal(Homestead.SellsFor("iron_ingot") - Homestead.BuysFor("coal"), h.Till);
+        Assert.Equal(300 + Homestead.SellsFor("iron_ingot") - Homestead.BuysFor("coal"), h.Till);
         Assert.Equal(0, Homestead.Tick(h, 0, 1000).Count); // nobody home, nobody served
     }
 }

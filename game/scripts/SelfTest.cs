@@ -40,6 +40,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--herofight-only")) { await HeroFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--chat-only")) { await ChatTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--store-only")) { await OtherStoreTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--stats-only")) { await StatsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--companyfight-only")) { await CompanyFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sleepers-only")) { await SleeperTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--shipvisit-only")) { await ShipVisitTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--summoner-only")) { await SummonerTest(); Finish(0); return; }
@@ -3336,6 +3338,7 @@ public partial class SelfTest(Main main) : Node
             if (shared) Check(link!.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "store_buy") && link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "store_sell"), "and the server's told of both");
         }
         main.UseLinkForTest(null);
+        await OwnStoreTest(); // the owner's own counter, and one with no list (SelfTestStats.cs)
     }
 
     async Task HeroFightTest()
