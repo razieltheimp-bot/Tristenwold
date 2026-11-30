@@ -30,7 +30,11 @@ public sealed class Assault
     public double Hurt { get; set; }
 
     public bool IsPride => By == Assaults.Pride;
-    public double MostHurt => IsPride ? 2 : 1;
+    /// <summary>One of the six Sins Duragon's deaths let out (see <see cref="Sins"/>): their second form comes at half their health.</summary>
+    public bool IsSin => By.StartsWith(Sins.Mark, StringComparison.Ordinal);
+    public double MostHurt => IsPride ? 2 : IsSin ? 1 + Stage : 1;
+    /// <summary>The wounds at which the second form stands up: when the first is dead, for Pride; at half its health, for a Sin.</summary>
+    public double Stage => IsSin ? 0.5 : 1;
 }
 
 /// <summary>A deviant on the roster, as far as the city needs to know it to send it after a town.</summary>
@@ -76,6 +80,7 @@ public sealed partial class CityEconomy
         foreach (var a in Assaults.ToList())
         {
             // Killed by someone (the roster's word on it), or Ronacse down: the town's free.
+            if (a.IsSin) continue; // the Sins keep their own turn (see TendSinAssaults)
             if (!a.IsPride && !living.Contains(a.By) || a.IsPride && PrideDown) { Assaults.Remove(a); continue; }
             if (Day > a.Burned)
             {
@@ -102,6 +107,13 @@ public sealed partial class CityEconomy
             }
             Told(a, "sacked", $"{a.Name} sacked the town, and nobody could stop {(a.IsPride ? "him" : "it")}", place);
         }
+        foreach (var a in Assaults.Where(a => a.IsSin && Day >= a.Ends).ToList())
+        {
+            Assaults.Remove(a);
+            if (Sins.OfAssault(a) is { } sin) SinLeft(a, sin);
+            Told(a, "sacked", $"{a.Name} had what they came for, and nobody could stop them", AssaultPlace(a.Town));
+        }
+        TendSinAssaults(strongest);
         if (strongest <= 0) return sacked; // nobody to hear of it, or no game's said how strong it is
 
         if (!PrideDown && PrideAssault is null && Day >= PrideAssaultNext && !Gameplay.Assaults.PrideHunts(strongest, PrideLevel)
@@ -112,7 +124,7 @@ public sealed partial class CityEconomy
             News.Add($"No hero alive is worth Ronacse's time, he says, so he's come for a whole town: he's laid siege to {AssaultPlace(prideTown).Name}, and meteors are falling in its streets. Its market is shut. He'll be {Gameplay.Assaults.Days} days at it, if nobody breaks him.");
             Told(a, "begun", "Ronacse came down on the town in gold, saying no hero alive was worth his time, and the sky's been falling on it since", AssaultPlace(prideTown));
         }
-        if (Day >= DeviantAssaultNext && !Assaults.Any(a => !a.IsPride)
+        if (Day >= DeviantAssaultNext && !Assaults.Any(a => !a.IsPride && !a.IsSin)
             && deviants.Where(d => d.Rank >= Gameplay.Assaults.DeviantLeastRank && d.Might > strongest + OutclassBy).MaxBy(d => d.Might) is { } dev
             && TownToAssault(2) is { } devTown)
         {
@@ -156,7 +168,7 @@ public sealed partial class CityEconomy
     /// </summary>
     bool AssaultBegun(Assault? a, string? against)
     {
-        if (a is null || a.IsPride || a.By is not { Length: > 0 and <= 60 } || a.Name is not { Length: > 0 and <= 80 } || a.Kind is not { Length: > 0 and <= 60 }
+        if (a is null || a.IsPride || a.IsSin || a.By is not { Length: > 0 and <= 60 } || a.Name is not { Length: > 0 and <= 80 } || a.Kind is not { Length: > 0 and <= 60 }
             || a.Town is not { Length: > 0 and <= 80 } || AssaultOn(a.Town) is not null || Assaults.Any(x => x.By == a.By) || Assaults.Count >= 6) return false;
         var held = Begin(a.Town, a.By, a.Name, a.Kind, Math.Clamp(a.Level, 1, 1000), Math.Clamp(a.Rank, 0, 3));
         var place = AssaultPlace(held.Town);
@@ -185,6 +197,7 @@ public sealed partial class CityEconomy
             PrideAssaultNext = Day + Gameplay.Assaults.PrideEvery;
             PrideFell(by);
         }
+        else if (Sins.OfAssault(a) is { } sin) SinFell(sin.Id, by);
         else DeviantAssaultNext = Day + Gameplay.Assaults.DeviantEvery;
         News.Add($"{by} has broken {a.Name}'s hold on {place.Name}. The town's free, and its market's open again.");
         Told(a, "broken", $"{a.Name} was driven out of the town at last, by a hero and everyone who fought before them", place);

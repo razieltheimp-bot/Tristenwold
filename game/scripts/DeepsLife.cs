@@ -274,14 +274,7 @@ public partial class Main
             var bone = new StandardMaterial3D { AlbedoColor = new Color("#d8d0c0"), Roughness = 0.8f };
             room.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3, 1, 2.4f) }, MaterialOverride = bone, Position = throne + new Vector3(0, 0.5f, -1) });
             room.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3, 4, 0.5f) }, MaterialOverride = bone, Position = throne + new Vector3(0, 2, -2) });
-            var level = _city.DuragonLevel;
-            _duragon = Enemy.Create(Bestiary.Get("duragon"), throne + new Vector3(0, 0.6f, 1), Northwood.DangerFor(level), look: "duragon");
-            _duragon.Stats.Name = $"Duragon, Lord of the Seven (level {level})";
-            (_duragon.Faction, _duragon.Roam) = (Hell, 12);
-            AddEnemy(_duragon);
-            _duragon.Scale = Vector3.One * 1.45f;
-            _duragon.RefreshPlate();
-            Aura(_duragon, new Color("#ff3030"), 4);
+            _duragon = RaiseDuragon(throne + new Vector3(0, 0.6f, 1)); // as his deaths have made him (see DuragonRisen)
             _deepFoes.Add(_duragon);
         }
     }
@@ -478,15 +471,7 @@ public partial class Main
 
     void OnDeepSlain(Enemy victim, Enemy? killer, bool byCompany)
     {
-        if (victim != _duragon) return;
-        _duragon = null;
-        DoCity(CityAction.DuragonFell(_player.Company));
-        var level = _player.Hero.Level;
-        _player.Crowns += 2000 + 80 * level;
-        GainXp(400 + 50 * level);
-        Sound.Ui("coin", -2);
-        _hud.Toast("Duragon falls into his own Rift, laughing, and the fire swallows him. He'll climb back out. But not today.", 10);
-        Save();
+        if (victim == _duragon) DuragonSlain(); // the next Sin out, and his chest on the steps (see DuragonRisen)
     }
 
     void OnDeepWin()

@@ -66,6 +66,12 @@ public static class Garments
         "demon_grunt" => new("fur", null, Pauldrons: true, Bracers: true),
         "duragon" => new(null, null, Belt: false, Bracers: true, MetalBracers: true, Cloak: true, Sash: true),
         "angel" => new(null, null, Belt: false, Sash: true),
+        "sin_wrath" or "sin_greed" => new("cuirass", null, Pauldrons: true, Bracers: true, MetalBracers: true),
+        "sin_wrath_unbound" or "sin_gluttony" or "sin_gluttony_unbound" => new(null, null, Belt: false, Bracers: true, MetalBracers: true),
+        "sin_greed_unbound" => new("cuirass", null, Belt: false, Pauldrons: true),
+        "sin_envy" or "sin_envy_unbound" or "sin_sloth" or "sin_sloth_unbound" => new("robe", null, Belt: false, Mantle: true),
+        "sin_lust" => new("robe", null, Belt: false, Cloak: true),
+        "sin_lust_unbound" => new(null, null, Belt: false, Sash: true),
         "captive" or "child" or "youth" => new(null, null, Belt: false),
         _ => new(),
     };

@@ -5450,7 +5450,7 @@ public partial class Main
 
         /// <summary>A boss: a deviant, a lair boss that took a name, an ancient dragon, or one of the failed immortals.</summary>
         static bool Big(Enemy e) => e.DeviantId is not null || e.Named || e.Size == DragonSize.Ancient
-            || e.Kind.Id.StartsWith("korrin", StringComparison.Ordinal) || e.Kind.Id.StartsWith("ronacse", StringComparison.Ordinal);
+            || e.Kind.Id.StartsWith("korrin", StringComparison.Ordinal) || e.Kind.Id.StartsWith("ronacse", StringComparison.Ordinal) || e.Kind.Id.StartsWith("sin_", StringComparison.Ordinal);
 
         readonly Dictionary<Enemy, string> _bosses = [];
 
