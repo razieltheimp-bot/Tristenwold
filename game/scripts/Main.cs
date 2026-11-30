@@ -808,10 +808,14 @@ public partial class Main : Node3D
         sound.SetMood(boss ? "boss" : _clock < _fightMusicUntil ? "battle" : tavern ? "tavern" : atCollege ? "bard" : town ? "town" : "explore");
         var high = _player.Mount is { Airborne: true } || _world.BiomeAt(pos.X, pos.Z) is Biome.Snowfield or Biome.Tundra or Biome.Crags || pos.Y > 45;
         var hour = DateTime.Now.Hour;
+        var (afloat, shore) = SeaSounds(pos); // the surf: at sea, aboard on the water, and down on the beaches
         sound.SetPlace(tavern ? "fire"
+            : _atSea is not null ? "sea"
             : _area is "The Docks" or "The Harbor" or "The Tong Sea-Caves" && !_area.Contains("Cave") ? "docks"
             : _area.Contains("Cave") || _area.Contains("Crypt") || _area is "The Warrens" ? "cave"
+            : afloat ? "sea"
             : town ? "city"
+            : shore ? "sea"
             : high ? "wind"
             : hour >= 20 || hour < 6 ? "wilds_night" : "wilds_day");
     }
@@ -873,6 +877,7 @@ public partial class Main : Node3D
         TendSummoner(delta);
         TendRide();
         TendSea(delta);
+        TendRovers(delta);
         TendColonies(delta);
         TendIsle();
         TendHunted();
@@ -989,7 +994,7 @@ public partial class Main : Node3D
     (string Verb, Action Act)? Nearest()
     {
         var pos = _player.GlobalPosition;
-        if (_player.Seat is not null) return AboardSkyboat ? ("step off the skyboat", LeaveSkyboat) : AboardShip ? ("let go of the wheel", LeaveWheel) : _ridden is not null ? ("jump down", LeaveWagon) : _isle?.SeatAction() ?? _atSea?.HelmAction();
+        if (_player.Seat is not null) return AboardSkyboat ? ("step off the skyboat", LeaveSkyboat) : AboardShip ? RoverAction(pos) ?? ("let go of the wheel", LeaveWheel) : _ridden is not null ? ("jump down", LeaveWagon) : _isle?.SeatAction() ?? _atSea?.HelmAction();
         if (FishingAction() is { } fishing) return fishing;
         var person = _places.People.Concat(_townsfolk).Concat(SharedFolk).Where(p => !p.Hidden && p.GlobalPosition.DistanceTo(pos) < 3.5f).MinBy(p => p.GlobalPosition.DistanceTo(pos));
         if (person is not null) return ($"talk to {person.Npc.Name}", () => Talk(person));
@@ -997,7 +1002,7 @@ public partial class Main : Node3D
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>

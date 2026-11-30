@@ -102,6 +102,8 @@ public static class City
 
     /// <summary>Out at sea (see <see cref="AtSea"/>): the deck's height, where there's a ship under the hero instead of land.</summary>
     public static Func<Vector3, float?>? Afloat { get; set; }
+    /// <summary>On the open water (see <see cref="Main.DeckAt"/>): the deck of a ship that's under someone standing on her, the hero's own or another's.</summary>
+    public static Func<Vector3, float?>? Decks { get; set; }
 
     /// <summary>Down the mine (see <see cref="Cave"/>): the rock floor, and the name of the chamber, where there's a cave instead of land.</summary>
     public static Func<Vector3, float?>? Below { get; set; }
@@ -160,6 +162,7 @@ public static class City
     {
         if (Below?.Invoke(p) is { } rock) return rock;
         if (Afloat?.Invoke(p) is { } deck) return deck;
+        if (Decks?.Invoke(p) is { } planks) return planks;
         if (OnPier(p)) return Mathf.Max(0, (float)WorldGen.Default.Height(p.X, p.Z)); // the boards
         var r = new Vector2(p.X, p.Z).Length();
         return r < CrownRadius ? CrownHeight : r < InnerRadius ? InnerHeight : (float)WorldGen.Default.Height(p.X, p.Z);

@@ -185,6 +185,7 @@ public partial class Main
         foreach (var o in DiamondPack()) yield return o;
         foreach (var o in HallPack()) yield return o;
         foreach (var o in EnginePack()) yield return o;
+        foreach (var o in HullPack()) yield return o;
     }
 
     // ---- feats ---------------------------------------------------------------------------------------------

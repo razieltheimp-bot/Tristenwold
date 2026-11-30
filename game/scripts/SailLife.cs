@@ -137,6 +137,7 @@ public partial class Main
     void BoardVessel()
     {
         if (_vessel is not { } ship || _player.Mount is not null) return;
+        if (ship.Grappled) { _hud.Toast("Grapples in her and boarders on her deck: there's no sailing her off till they're beaten.", 4); return; }
         ship.Aboard = true;
         ShipShopUnderWay(true); // the shop aboard shuts while she sails
         _player.Rotation = new Vector3(0, ship.Rotation.Y, 0);
@@ -462,6 +463,7 @@ public partial class OwnVessel(Main main) : Node3D
             : main.World.Height(ahead.X, ahead.Z) > WorldGen.WaterLevel - 1.2 || City.OnPier(ahead); // shoal water, or a pier
         if (blocked)
         {
+            main.RanAground(this, Mathf.Abs(_speed)); // hard onto it at speed, and her timbers go
             _speed = 0;
             at = GlobalPosition;
             if ((_aground -= delta) <= 0) { _aground = 6; main.HudNode.Toast(aloft ? "High ground ahead. Take her up, or bring her about." : main.Sea.Flies ? "Shoal water ahead. Bring her about, or take her up (Space)." : "Shoal water ahead. Bring her about.", 3); }

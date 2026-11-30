@@ -37,6 +37,7 @@ Format: used for → title, author, URL, license.
 - amb/fire → "Fireplace Sound loop", PagDev, https://opengameart.org/content/fireplace-sound-loop, CC0
 - amb/fire → "Fire Crackling", AntumDeluge, https://opengameart.org/content/fire-crackling, CC0
 - amb/wind → "Wind" (gusts), IgnasD, https://opengameart.org/content/wind, CC0
+- amb/sea → made for the game from noise alone (no recordings): the swell, the wash and the breakers, by tools/make_sea_ambience.py. Public domain (CC0).
 
 ## Footsteps and movement
 - sfx/foot/grass_1..4, sfx/foot/stone_1..4 → "Fantozzi's Footsteps (Grass/Sand & Stone)", Fantozzi (submitted by qubodup), https://opengameart.org/content/fantozzis-footsteps-grasssand-stone, CC0

@@ -123,7 +123,7 @@ public partial class Main
     /// </summary>
     void OnSeaBite(Enemy e, Enemy? at)
     {
-        if (at is not null || !AboardShip || !Wildlife.Aquatic(e.Kind.Id)) return;
+        if (at is not null || !OnOwnShip || !Wildlife.Aquatic(e.Kind.Id)) return;
         var was = _sea.Hull;
         _sea.Damage(e.Kind.Damage * 0.18);
         if (was >= 50 && _sea.Hull < 50) _hud.Toast($"{e.Kind.Name} is tearing at {_sea.ShipName}'s hull: she's at {_sea.Hull:0}%. Get clear of it, or kill it!", 7);
