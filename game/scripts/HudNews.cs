@@ -127,4 +127,6 @@ public partial class Hud
             : null;
 
     public Rect2 ChatRectForTest => _chatPanel.GetGlobalRect();
+    /// <summary>How solid the limit break's line is made at its brightest.</summary>
+    public float LimitLinePeak => LimitLineAlpha;
 }

@@ -22,10 +22,9 @@ public partial class SelfTest
         // A limit break: small, half seen-through, just over the chat at the bottom left, and on the chat log.
         var began = Time.GetTicksMsec();
         hud.LimitBanner("Meteor", "Fire from the sky on all about.", new Color("#ff6a2a"));
-        await Ticks(1);
-        var line = hud.LimitLineForTest;
+        var line = hud.LimitLineForTest; // as it's put up, before a frame passes (a loaded machine's frame can outlast it)
         var chat = hud.ChatRectForTest;
-        // Watched frame by frame till it's gone (a loaded machine's frames can be slow): how solid it ever got, and how long it stayed.
+        // Watched frame by frame till it's gone: how solid it ever got, and how long it stayed.
         var brightest = 0f;
         while (hud.LimitLineForTest is { } up && Time.GetTicksMsec() - began < 15000)
         {
@@ -33,7 +32,8 @@ public partial class SelfTest
             await Ticks(1);
         }
         var stayed = (Time.GetTicksMsec() - began) / 1000.0;
-        Check(line is { Largest: <= 22 } && brightest is > 0.2f and <= 0.6f, $"a limit break's line is small and half seen-through ({line}, at its brightest {brightest:0.00})");
+        Check(line is { Largest: <= 22, Alpha: 0 } && hud.LimitLinePeak is > 0.2f and <= 0.6f && brightest <= hud.LimitLinePeak + 0.01f,
+            $"a limit break's line is small, fades in, and is half seen-through at its brightest ({line}, made {hud.LimitLinePeak:0.00}, seen at most {brightest:0.00})");
         Check(hud.LimitLineForTest is null && stayed is > 2 and < 10, $"and gone again in about three seconds ({stayed:0.0}s)");
         var where = line!.Value.Where;
         Check(where.End.Y <= chat.Position.Y + 1 && where.Position.Y > chat.Position.Y - 90 && Math.Abs(where.Position.X - chat.Position.X) < 2 && where.Size.Y < 80,
