@@ -655,6 +655,7 @@ public partial class Main
     {
         if (_snaredUntil > 0)
         {
+            if (Clock <= _snaredUntil) _player.Frozen = true; // held fast (the game frees the hero every moment it isn't talking)
             if (Clock > _snaredUntil || !_sins.TryGetValue("lust", out var lust) || !IsInstanceValid(lust.Body) || lust.Body.State == EnemyState.Dead) Unsnare();
             else
             {

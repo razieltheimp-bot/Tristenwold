@@ -145,7 +145,7 @@ public partial class SelfTest
             // Below half health, the second form.
             p.Stats.Heal(1e9);
             e.Stats.Lose(e.Stats.Health - e.Stats.MaxHealth * 0.4);
-            await Frames(5);
+            await Until(() => main.SinUnboundForTest(s.Id), 3); // (the game's own frames, not just the physics')
             var e2 = main.SinBodyForTest(s.Id);
             Check(e2 is not null && e2 != e && main.SinUnboundForTest(s.Id) && e2.Stats.Name == $"{s.Name}, {s.Unbound} (level {level})", $"below half health: {e2?.Stats.Name}");
             if (e2 is null) return;
