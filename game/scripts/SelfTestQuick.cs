@@ -20,12 +20,13 @@ public partial class SelfTest
         if (hud.WindowOpen) hud.ToggleWindow();
 
         // A limit break: small, half seen-through, just over the chat at the bottom left, and on the chat log.
+        var began = Time.GetTicksMsec();
         hud.LimitBanner("Meteor", "Fire from the sky on all about.", new Color("#ff6a2a"));
         await Ticks(1);
         var line = hud.LimitLineForTest;
         var chat = hud.ChatRectForTest;
         // Watched frame by frame till it's gone (a loaded machine's frames can be slow): how solid it ever got, and how long it stayed.
-        var (brightest, began) = (0f, Time.GetTicksMsec());
+        var brightest = 0f;
         while (hud.LimitLineForTest is { } up && Time.GetTicksMsec() - began < 15000)
         {
             brightest = Math.Max(brightest, up.Alpha);

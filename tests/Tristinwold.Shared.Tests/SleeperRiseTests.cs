@@ -1,3 +1,4 @@
+using Tristinwold.Deviant;
 using Tristinwold.Gameplay;
 
 namespace Tristinwold.Shared.Tests;
