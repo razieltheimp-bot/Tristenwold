@@ -324,8 +324,8 @@ public partial class Main
         AddChild(_bobber);
         _lineMesh = new MeshInstance3D { Mesh = new ImmediateMesh(), MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.9f, 0.9f, 0.85f, 0.7f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_lineMesh);
-        Sound.At("melee/swing", _player.GlobalPosition + Vector3.Up, -6, 0.7f);
-        GetTree().CreateTimer(0.4).Timeout += () => { if (_line != Line.None) { Sound.At("move/land", at, -10, 1.6f); Ripple(at); } };
+        Sound.Sfx("fish_cast", _player.GlobalPosition + Vector3.Up, -6); // the line whistles out, and the float plops in
+        GetTree().CreateTimer(0.4).Timeout += () => { if (_line != Line.None) Ripple(at); };
         _hud.Toast($"You cast into the {(kind == Water.Sea ? "harbour" : kind == Water.Cold ? "icy water" : "water")}. Wait for the float to go under, then press E.", 4);
     }
 
@@ -374,7 +374,8 @@ public partial class Main
         _player.Pack.Add(id);
         var up = _player.Pack.Practise(Job.Fishing, Fishing.Xp(id));
         Hands()?.Perform("Cheer", 0.7);
-        Sound.At("move/land", _bobberAt, -4, 1.4f);
+        Sound.Sfx("fish_reel", _player.GlobalPosition + Vector3.Up, -6);
+        Sound.Sfx("fish_catch", _bobberAt, -4); // up out of the water, thrashing
         Sound.Ui("pickup");
         Ripple(_bobberAt);
         var item = Items.Get(id)!;
@@ -433,8 +434,7 @@ public partial class Main
             await ToSignal(GetTree().CreateTimer(0.45), SceneTreeTimer.SignalName.Timeout);
             if (!IsInstanceValid(this)) return;
             var hit = spot.At + Vector3.Up * (spot.IsTree ? 1.1f : 0.6f);
-            Sound.At(spot.IsTree ? "melee/arrow_hit" : "melee/hit_metal", hit, -4, spot.IsTree ? 0.8f : 0.7f);
-            Effects.Impact(this, hit, hit - _player.GlobalPosition, DamageKind.Physical, false);
+            Effects.Impact(this, hit, hit - _player.GlobalPosition, DamageKind.Physical, false, spot.IsTree ? "world/chop" : "world/pick"); // the axe bites, the pick rings on rock
             await ToSignal(GetTree().CreateTimer(0.25), SceneTreeTimer.SignalName.Timeout);
         }
         held?.QueueFree();
@@ -793,6 +793,7 @@ public partial class Workings(Main main) : Node3D
             var away = (v.Body.GlobalPosition - main.PlayerNode.GlobalPosition) with { Y = 0 };
             var axis = away.LengthSquared() > 0.01f ? away.Normalized().Cross(Vector3.Up) : Vector3.Right;
             var tw = v.Body.CreateTween();
+            Sound.Sfx("tree_fall", v.Body.GlobalPosition + Vector3.Up * 2, 0, range: 60); // the trunk groans over and comes down
             tw.TweenProperty(v.Body, "quaternion", new Quaternion(-axis, Mathf.DegToRad(85)), 1.3).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
             tw.TweenCallback(Callable.From(() => { Sound.At("magic/fire_boom", v.Body.GlobalPosition, -2, 0.5f); Effects.Smoke(main, v.Body.GlobalPosition + away.Normalized() * 3, 1.2f); }));
             tw.TweenInterval(0.8);
@@ -803,6 +804,7 @@ public partial class Workings(Main main) : Node3D
         else
         {
             Effects.Burst(main, v.Body.GlobalPosition + Vector3.Up * 0.5f, DamageKind.Physical, 1.4f);
+            Sound.Sfx("ore_break", v.Body.GlobalPosition, -2);
             v.Body.QueueFree();
         }
     }

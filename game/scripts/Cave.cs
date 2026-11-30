@@ -117,8 +117,7 @@ public partial class Main
             Hands()?.Perform("2H_Melee_Attack_Chop", 0.7, 1.3f);
             await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);
             if (!IsInstanceValid(this)) return;
-            Sound.At("melee/hit_metal", Cave.FaceAt, -2, 0.6f);
-            Effects.Impact(this, Cave.FaceAt + Vector3.Up, Cave.FaceAt - _player.GlobalPosition, DamageKind.Physical, false);
+            Effects.Impact(this, Cave.FaceAt + Vector3.Up, Cave.FaceAt - _player.GlobalPosition, DamageKind.Physical, false, "world/pick");
         }
         held?.QueueFree();
         _working = false;

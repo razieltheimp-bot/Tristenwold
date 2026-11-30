@@ -189,6 +189,8 @@ public partial class Sound : Node
         if (_lastPlayed.TryGetValue(name, out var last) && now - last < 0.04) return;
         if (Pick(name) is not { } path || Load(path) is not { } stream) return;
         _lastPlayed[name] = now;
+        Heard.Enqueue((name, path));
+        while (Heard.Count > 48) Heard.Dequeue();
         var p = pitch * (1 + (float)Random.Shared.NextDouble() * vary * 2 - vary);
         if (at is { } where && GetViewport()?.GetCamera3D() is not null)
         {
@@ -230,6 +232,24 @@ public partial class Sound : Node
         Current?.Play(name, where, volumeDb, pitch, range: range);
 
     public static void Ui(string name, float volumeDb = 0) => Current?.Play("ui/" + name, null, volumeDb, vary: 0.02f);
+
+    /// <summary>
+    /// A sound of the world (<c>sfx/world/</c>): a chest or a door, a lock, water, an axe or a pick, a fishing line,
+    /// a ship's timbers, a cannon. "cannon" fires one, "cannon_hit_ship" is a shot striking a hull, "ship_break" a
+    /// ship going to pieces. At a place, or flat with none.
+    /// </summary>
+    public static void Sfx(string name, Vector3? at = null, float volumeDb = 0, float pitch = 1, float range = 40) =>
+        Current?.Play("world/" + name, at, volumeDb, pitch, range: range);
+
+    /// <summary>A creature's cry (<see cref="Voices"/>): its own set, pitched and made as loud as its kind is.</summary>
+    public static void Cry(Voice voice, string cry, Vector3 at, float volumeDb = 0, float pitch = 1, float range = 35) =>
+        Current?.Play(Voices.Cry(voice, cry), at, voice.Loud + volumeDb, voice.Pitch * pitch, range: range);
+
+    /// <summary>The last few sounds played, by the name asked for and the file picked (the self-test listens here, as headless play is silent).</summary>
+    public static readonly Queue<(string Name, string File)> Heard = new();
+
+    /// <summary>Whether a sound by this name has played since <see cref="Heard"/> was last cleared.</summary>
+    public static bool WasHeard(string name) => Heard.Any(h => h.Name == name);
 
     /// <summary>The sound of an element: what a spell of it sounds like when cast, flies and lands.</summary>
     public static string Element(DamageKind kind) => kind switch

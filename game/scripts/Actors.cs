@@ -286,6 +286,7 @@ public partial class Enemy : Fighter
         Stats.Lose(blow);
         if (Stats.Dead) { Die(); return; }
         Figure.Hurt();
+        HurtCry();
         RefreshPlate();
     }
 
@@ -569,25 +570,43 @@ public partial class Enemy : Fighter
         State = EnemyState.Fighting;
     }
 
-    double _criedAt = -10;
+    double _criedAt = -10, _hurtCryAt = -10;
 
     /// <summary>
-    /// The noise a creature makes coming for you, or falling: a dragon roars, a wolf howls, a spriggan or a hawk
-    /// shrieks, the rest growl, big or small. People and the dead (figures) don't.
+    /// The noise a creature makes coming for you, or falling: each kind its own (see <see cref="Voices"/>): a wolf
+    /// howls, a draugr groans, a bandit bellows, a golem rings. The young cry higher, a grown dragon deeper.
+    /// A friend coming to the fight keeps quiet; a friend falling doesn't.
     /// </summary>
     void Cry(bool dying = false)
     {
-        if (Figure is Figure || Friendly && !dying) return;
+        if (Friendly && !dying) return;
         var now = Time.GetTicksMsec() / 1000.0;
         if (!dying && now - _criedAt < 6) return;
         _criedAt = now;
-        var name = IsDragon ? "creature/roar_dragon"
-            : dying ? "creature/die"
-            : Kind.Id.Contains("wolf") ? "creature/howl"
-            : Kind.Id is "spriggan" or "hawk" ? "creature/shriek"
-            : Kind.Height > 1.4 ? "creature/growl_big" : "creature/growl_small";
-        var pitch = Young ? 1.5f : IsDragon ? (float)Math.Clamp(1.2 - Bulk * 0.12, 0.7, 1.1) * (dying ? 0.85f : 1) : 1;
-        Sound.At(name, GlobalPosition + Vector3.Up, IsDragon ? 2 : -2, pitch, IsDragon ? 90 : 35);
+        Voice(dying ? "die" : "aggro", dying ? 0 : -2);
+        if (dying && Undead) Sound.At("creature/bones", GlobalPosition + Vector3.Up * 0.5f, -4, 1, 30); // and what's left of it clatters down
+    }
+
+    /// <summary>One of its cries, at its size: young higher, a dragon by how big it has grown.</summary>
+    void Voice(string cry, float volumeDb = 0)
+    {
+        var pitch = Young ? 1.5f : IsDragon ? (float)Math.Clamp(1.2 - Bulk * 0.12, 0.7, 1.1) : 1;
+        Sound.Cry(Voices.Of(Kind), cry, GlobalPosition + Vector3.Up, volumeDb, pitch, IsDragon || Kind.Height > 4 ? 90 : 35);
+    }
+
+    /// <summary>A grunt of pain now and then, not at every scratch.</summary>
+    void HurtCry()
+    {
+        var now = Time.GetTicksMsec() / 1000.0;
+        if (now - _hurtCryAt < 1.2 || !_rng.Chance(0.6)) return;
+        _hurtCryAt = now;
+        Voice("hurt", -3);
+    }
+
+    /// <summary>A cry with a blow, sometimes (a bark with the bite, a grunt behind the swing).</summary>
+    void AttackCry()
+    {
+        if (_rng.Chance(0.4)) Voice("attack", -4);
     }
 
     /// <summary>A companion draws this foe off its hero and onto itself.</summary>
@@ -633,7 +652,7 @@ public partial class Enemy : Fighter
         }
         RefreshPlate();
         if (result.Killed) Die(attacker);
-        else Figure.Hurt();
+        else { Figure.Hurt(); HurtCry(); }
     }
 
     /// <summary>Who it should go after now, if anyone.</summary>
@@ -800,6 +819,8 @@ public partial class Enemy : Fighter
                 if (_wanderTimer <= 0)
                 {
                     _wanderTimer = 3 + _rng.NextDouble() * 4;
+                    // Now and then a beast at its ease makes its noise (a grunt, a bleat, a creak); people mostly keep their own counsel.
+                    if (Figure is not Tristinwold.Game.Figure && !Friendly && _rng.Chance(0.12) && Voices.Has(Voices.Of(Kind), "idle")) Voice("idle", -8);
                     _wanderTo = Home + new Vector3((float)(_rng.NextDouble() * 2 - 1) * Roam, 0, (float)(_rng.NextDouble() * 2 - 1) * Roam);
                     var (wx, wz) = Northwood.OutOfTrunks(_wanderTo.X, _wanderTo.Z); // never into one of Hollowheart's great trees
                     _wanderTo = _wanderTo with { X = (float)wx, Z = (float)wz };
@@ -828,6 +849,7 @@ public partial class Enemy : Fighter
                     if (_empowered > 0) power *= 1.5;
                     if (Kind.Reach > 6) { Figure.Cast(); Effects.Bolt(GetParent(), GlobalPosition + Vector3.Up * 1.2f * bulk, _rival.GlobalPosition + Vector3.Up, Kind.DamageKind, 0.15f); }
                     else Figure.Attack();
+                    AttackCry();
                     var bite = Stats.Outgoing(AttackKind.Weapon, Kind.Damage, _rng, out var bit) * power;
                     _rival.TakeHitFrom(this, bite, bit);
                     Landed?.Invoke(this, _rival);
@@ -855,6 +877,7 @@ public partial class Enemy : Fighter
                 {
                     _attackCooldown = Kind.AttackSeconds / (Stats.Statuses.Contains(AutoStatus.Haste) ? 1.3 : 1) / (Frenzy > 0 ? 1.5 : 1);
                     Figure.Attack();
+                    AttackCry();
                     var damage = Stats.Outgoing(AttackKind.Weapon, Kind.Damage, _rng, out var crit);
                     // In a duel, the hero yields rather than falls.
                     if (Sparring && _target.Stats.Health - damage <= _target.Stats.MaxHealth * 0.15) { EndSpar(false); break; }
@@ -1180,7 +1203,7 @@ public partial class Enemy : Fighter
         var result = Stats.TakeHit(damage, DamageKind.Fire, AttackKind.Weapon);
         RefreshPlate();
         if (result.Killed) Die(null, byHero);
-        else Figure.Hurt();
+        else { Figure.Hurt(); HurtCry(); }
         return result;
     }
 
@@ -1195,7 +1218,7 @@ public partial class Enemy : Fighter
         Provoke(by);
         RefreshPlate();
         if (result.Killed) Die(null, byCompany: true);
-        else Figure.Hurt();
+        else { Figure.Hurt(); HurtCry(); }
         return result;
     }
 

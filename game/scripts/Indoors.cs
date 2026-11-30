@@ -27,7 +27,7 @@ public partial class Main
         _player.Rotation = Vector3.Zero;
         _player.Velocity = Vector3.Zero;
         _player.ResetPhysicsInterpolation();
-        Sound.Ui("equip", -8);
+        Sound.Sfx("door_open", null, -6);
     }
 
     void GoOutside()
@@ -41,6 +41,7 @@ public partial class Main
         if (Buildings.OutwardAt(_outside) is { } outward) _player.Face(_player.GlobalPosition + outward * 4); // out, facing away from the door
         _player.Velocity = Vector3.Zero;
         _player.ResetPhysicsInterpolation();
+        Sound.Sfx("door_close", null, -8); // the door shut behind you
     }
 
     /// <summary>Walked to the back of an open way (Hollowheart's council arch): in, just as if E had been pressed at its door.</summary>
