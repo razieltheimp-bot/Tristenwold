@@ -11,7 +11,12 @@ namespace Tristinwold.Game;
 /// </summary>
 public partial class SelfTest
 {
-    async Task Seconds(double seconds) => await ToSignal(GetTree().CreateTimer(seconds, true, false, true), SceneTreeTimer.SignalName.Timeout);
+    /// <summary>Waits so many seconds by the clock on the wall, whole frames at a time (a timer's own count can run ahead on a loaded machine).</summary>
+    async Task Seconds(double seconds)
+    {
+        var until = Time.GetTicksMsec() + (ulong)(seconds * 1000);
+        while (Time.GetTicksMsec() < until) await Ticks(1);
+    }
 
     async Task QuickTest()
     {
