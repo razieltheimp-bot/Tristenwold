@@ -74,8 +74,8 @@ public sealed partial class ServerCore
 
     // ---- Unprompted schemes, called every few seconds by the server ----------------------------------
 
-    /// <summary>The server's clock: the shared city's day, and Vann's schemes. Call it every second or so.</summary>
-    public IReadOnlyList<Outgoing> Tick() => [.. TickCity(), .. TickVann()];
+    /// <summary>The server's clock: the shared city's day, fallen sleepers getting up, and Vann's schemes. Call it every second or so.</summary>
+    public IReadOnlyList<Outgoing> Tick() => [.. TickCity(), .. TendSleepers(), .. TickVann()];
 
     IReadOnlyList<Outgoing> TickVann()
     {

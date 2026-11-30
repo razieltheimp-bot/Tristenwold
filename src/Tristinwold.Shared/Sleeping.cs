@@ -5,7 +5,8 @@ namespace Tristinwold.Shared;
 /// everyone else to see. Anyone ready to fight other players (B) can go for them: the blows are counted here, against
 /// the hero's own health, and a sleeper left alone a couple of minutes is whole again. Cut one down and the winner has a
 /// share of their purse, as a copy, the way a fall between heroes pays (and once an hour, the same count). Nobody fights
-/// in a tavern, asleep or awake. When the player comes back they're told who went for them, and wake where they lay.
+/// in a tavern, asleep or awake. One cut down doesn't lie there for good: ten minutes on, they stand up whole. When the
+/// player comes back they're told who went for them, and wake where they lay.
 /// </summary>
 public sealed partial class ServerCore
 {
@@ -17,6 +18,8 @@ public sealed partial class ServerCore
     /// <summary>A sleeper left alone this long is whole again.</summary>
     public static readonly TimeSpan SleeperMends = TimeSpan.FromMinutes(2);
     public const double MostSleeperHealth = 1_000_000;
+    /// <summary>A sleeper cut down stands up again, whole, this long after they fell.</summary>
+    public static readonly TimeSpan SleeperRises = TimeSpan.FromMinutes(10);
 
     public Sleepers SleepersMessage() => new([.. State.Sleepers.Values.OrderBy(s => s.Player, StringComparer.OrdinalIgnoreCase).Select(s => s.ToView())]);
 
@@ -91,5 +94,25 @@ public sealed partial class ServerCore
         }
         outgoing.Add(new(null, new Notice(NoticeKind.World, $"{player} has cut down {s.Name} where they slept."), Except: player));
         return outgoing;
+    }
+
+    /// <summary>
+    /// Sleepers cut down long enough ago get up again, at full health, and everyone sees them stand. Who went for them,
+    /// who cut them down and what was won are kept, so the player still hears of it on waking.
+    /// </summary>
+    IReadOnlyList<Outgoing> TendSleepers()
+    {
+        var now = _clock();
+        var risen = false;
+        foreach (var s in State.Sleepers.Values)
+        {
+            if (!s.Fallen || now - s.LastBlow < SleeperRises) continue; // the last blow is the one that felled them
+            s.Fallen = false;
+            s.Health = s.MaxHealth;
+            risen = true;
+        }
+        if (!risen) return [];
+        Dirty = true;
+        return [new(null, SleepersMessage())];
     }
 }

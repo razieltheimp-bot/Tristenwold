@@ -741,7 +741,8 @@ public partial class Main : Node3D
             case Notice { Kind: NoticeKind.Dm } n: _hud.ChatHeard(new ChatLine(ChatChannel.Server, "DM", n.Text, DateTime.UtcNow)); break;
             case Chat c: Heard(c); break;
             case ChatHistory h: _hud.ChatSaidBefore(h.Lines); break;
-            case Notice n: _hud.Toast(n.From is null ? n.Text : n.Kind == NoticeKind.Vann ? $"{n.From}: \"{n.Text}\"" : $"{n.From}: {n.Text}"); break;
+            case Notice { Kind: NoticeKind.Error } n: _hud.Warn(n.From is null ? n.Text : $"{n.From}: {n.Text}"); break; // a thing gone wrong shows a moment
+            case Notice n: _hud.News(n.From is null ? n.Text : n.Kind == NoticeKind.Vann ? $"{n.From}: \"{n.Text}\"" : $"{n.From}: {n.Text}"); break; // the shared world's news waits in the journal
             case HoardRecovered h: TakeBack(h.From, new Hoard { Crowns = h.Crowns, Items = new(h.Items) }); break;
             case DeviantAppears a:
                 foreach (var spawn in a.Spawns)

@@ -69,8 +69,10 @@ public partial class Hud : CanvasLayer
         // Ready to fight other players (B): said plainly, for as long as it's so.
         root.AddChild(_fightMark = new Label { Position = new Vector2(24, 176), Visible = false, Text = "READY TO FIGHT PLAYERS  (hold B to stand down)", LabelSettings = new LabelSettings { FontSize = 12, FontColor = new Color("#ff6a5a"), OutlineSize = 4, OutlineColor = Colors.Black } });
         root.AddChild(_status = new Label { Position = new Vector2(24, 158), Modulate = new Color(1, 1, 1, 0.8f), LabelSettings = new LabelSettings { FontSize = 10, OutlineSize = 3, OutlineColor = Colors.Black } }); // the controls, small, outlined so they read over anything
-        // What just happened, for a few seconds, small, down the left where the quest list used to be.
-        root.AddChild(_toastLabel = new Label { Position = new Vector2(24, 200), Size = new Vector2(420, 0), AutowrapMode = TextServer.AutowrapMode.Word, LabelSettings = Small(12, Colors.White) });
+        // What just happened, for a few seconds, small, down the left where the quest list used to be; and over it, a
+        // quiet word that there's news waiting in the journal (see HudNews).
+        root.AddChild(_newsMark = MakeNewsMark());
+        root.AddChild(_toastLabel = new Label { Position = new Vector2(24, 218), Size = new Vector2(420, 0), AutowrapMode = TextServer.AutowrapMode.Word, LabelSettings = Small(12, Colors.White) });
         // The quests and the news: a small dark panel right under the mini-map (see PlaceColumn and Track).
         root.AddChild(_column = MakeQuestPanel());
         root.AddChild(_party = new Label { Modulate = new Color("#a8e0a0"), HorizontalAlignment = HorizontalAlignment.Right });
@@ -122,6 +124,7 @@ public partial class Hud : CanvasLayer
         talkRow.AddChild(Gear); // the hero in miniature, beside the pack's gear
         talkBox.AddChild(talkRow);
         root.AddChild(_bar = MakeBar());
+        root.AddChild(_xpBar = MakeXpBar());
         root.AddChild(Touch);
         Touch.ScrollsHere = OnQuests; // a swipe on the quest panel scrolls it, rather than turning the view
         Touch.Scroll = moved => _questScroll.ScrollVertical = Math.Max(0, _questScroll.ScrollVertical - (int)moved.Y);
@@ -751,14 +754,21 @@ public partial class Hud : CanvasLayer
     public void ToggleWindow()
     {
         _window.Visible = !_window.Visible;
+        if (_window.Visible) Unread = 0; // the journal's open: the news waiting there has been seen
         UpdateMouse();
         Sound.Ui(_window.Visible ? "open" : "close", -4);
     }
 
+    /// <summary>
+    /// A word to the player: always in the chronicle. A short reply to what they just did shows a moment at the left too;
+    /// anything longer waits in the journal, with only a count on the screen to say so (see HudNews).
+    /// </summary>
     public void Toast(string text, double seconds = 7)
     {
         _toasts.Add((text, Time.GetTicksMsec() / 1000.0 + seconds));
         Log(text);
+        if (IsShort(text)) OnScreen(text, ToastStays);
+        else Unread++;
     }
 
     /// <summary>The last thing the chronicle heard (for the self-test).</summary>
@@ -777,49 +787,6 @@ public partial class Hud : CanvasLayer
     }
 
     public void Center(string text) => _center.Text = text;
-
-    /// <summary>A limit break's name across the screen, over a flash of its colour.</summary>
-    public void LimitBanner(string name, string who, Color c)
-    {
-        var flash = new ColorRect { Color = new Color(c, 0.5f), MouseFilter = Control.MouseFilterEnum.Ignore };
-        flash.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        _root.AddChild(flash);
-        var f = flash.CreateTween();
-        f.SetIgnoreTimeScale();
-        f.TweenProperty(flash, "color", new Color(c, 0), 0.6);
-        f.TweenCallback(Callable.From(flash.QueueFree));
-
-        var banner = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
-        banner.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        banner.OffsetBottom = -120;
-        banner.AddChild(new Label
-        {
-            Text = "LIMIT BREAK", HorizontalAlignment = HorizontalAlignment.Center,
-            LabelSettings = new LabelSettings { FontSize = 26, FontColor = Colors.White, OutlineSize = 8, OutlineColor = Colors.Black },
-        });
-        banner.AddChild(new Label
-        {
-            Text = name.ToUpperInvariant(), HorizontalAlignment = HorizontalAlignment.Center,
-            LabelSettings = new LabelSettings { FontSize = 72, FontColor = c.Lightened(0.35f), OutlineSize = 18, OutlineColor = c.Darkened(0.75f), ShadowSize = 12, ShadowColor = new Color(0, 0, 0, 0.6f) },
-        });
-        banner.AddChild(new Label
-        {
-            Text = who, HorizontalAlignment = HorizontalAlignment.Center,
-            LabelSettings = new LabelSettings { FontSize = 22, FontColor = new Color(1, 1, 1, 0.85f), OutlineSize = 6, OutlineColor = Colors.Black },
-        });
-        _root.AddChild(banner);
-        banner.PivotOffset = GetViewport().GetVisibleRect().Size / 2;
-        banner.Scale = new Vector2(1.6f, 1.6f);
-        banner.Modulate = new Color(1, 1, 1, 0);
-        var b = banner.CreateTween();
-        b.SetIgnoreTimeScale();
-        b.SetParallel();
-        b.TweenProperty(banner, "scale", Vector2.One, 0.25).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
-        b.TweenProperty(banner, "modulate", Colors.White, 0.15);
-        b.Chain().TweenInterval(1.1);
-        b.Chain().TweenProperty(banner, "modulate", new Color(1, 1, 1, 0), 0.5);
-        b.Chain().TweenCallback(Callable.From(banner.QueueFree));
-    }
 
     /// <summary>The companions following, one line each.</summary>
     public void Party(IEnumerable<string> lines) => _party.Text = string.Join("\n", lines);
@@ -857,7 +824,8 @@ public partial class Hud : CanvasLayer
         _status.Text = status;
         var now = Time.GetTicksMsec() / 1000.0;
         _toasts.RemoveAll(t => t.Until < now);
-        _toastLabel.Text = string.Join("\n\n", _toasts.TakeLast(3).Select(t => t.Text));
+        TendToasts(now);
+        ShowXp(p.Hero.Level, p.Hero.Xp);
     }
 
     public void ShowBoard(IReadOnlyList<PublicContract> contracts)
