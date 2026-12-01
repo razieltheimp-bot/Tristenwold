@@ -173,8 +173,11 @@ public partial class MapView : Control
             if (s.Hostile) { DrawLine(p - new Vector2(r, r), p + new Vector2(r, r), colour, 2); DrawLine(p + new Vector2(-r, r), p + new Vector2(r, -r), colour, 2); }
             else if (s.IsCity) DrawRect(new Rect2(p - Vector2.One * r, Vector2.One * r * 2), colour);
             else DrawCircle(p, r, colour);
+            // A way down that's been found: a little doorway under the mark, and what it leads to after the name.
+            var below = heard ? null : Dungeons.Of(World, s);
+            if (below is not null) DrawRect(new Rect2(p + new Vector2(-2.5f, r + 1.5f), new Vector2(5, 4)), new Color("#c8a0ff"), false, 1.5f);
             if (Mini && !s.IsCity) continue;
-            var label = heard ? $"{s.Name} ?" : s.Name;
+            var label = heard ? $"{s.Name} ?" : below is { } d ? $"{s.Name} ({Dungeons.Mark(d)})" : s.Name;
             DrawString(font, p + new Vector2(r + 3, 4), label, HorizontalAlignment.Left, -1, s.IsCity ? 15 : 12, colour);
         }
 

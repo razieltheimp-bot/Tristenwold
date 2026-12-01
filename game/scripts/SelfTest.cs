@@ -33,6 +33,7 @@ public partial class SelfTest(Main main) : Node
             GD.PrintErr("[selftest] ready; waiting ten physics frames");
             await Frames(10);
             GD.PrintErr("[selftest] ten physics frames passed; starting");
+            if (OS.GetCmdlineUserArgs().Contains("--dungeons-only")) { await DungeonsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--rival-only")) { await TheRival(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--repute-only")) { await TheRepute(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--feud-only")) { await TheFeud(); Finish(0); return; }
@@ -362,10 +363,12 @@ public partial class SelfTest(Main main) : Node
         var lair = w.Find(slay.TargetId)!;
         await Teleport(new Vector3((float)lair.X, 0, (float)(lair.Z + lair.Radius + 4)));
         await Until(() => main.PlacesNode.IsBuilt(lair.Id), 5);
+        if (Dungeons.LairBelow(lair)) { main.EnterDungeon(lair); await Frames(15); } // a barrow's dead keep to its tomb: down after them
         var foes = main.Enemies().Where(e => e.SiteId == lair.Id).ToList();
         Check(foes.Count == lair.Lair!.Total, $"{lair.Name} holds {foes.Count} ({string.Join(", ", foes.Select(f => $"{f.Stats.Name} {f.Stats.MaxHealth:0}hp"))})");
         foreach (var foe in foes) await FightUntilDead(foe, 60, chase: true);
         Check(journal.Get(slay.Id) is { Stage: QuestStage.Return }, $"{lair.Name} is clear: {journal.Get(slay.Id)!.Objective}");
+        if (main.IndoorsNode is not null) main.GoOutsideForTest();
         var purse = p.Crowns;
         main.Talk(await Visit(home, giver));
         Check(journal.Get(slay.Id) is { Stage: QuestStage.Done } && p.Crowns == purse + slay.Reward, $"paid {slay.Reward} crowns");
@@ -381,8 +384,13 @@ public partial class SelfTest(Main main) : Node
 
         var fetch = FindQuest(QuestKind.Fetch, 0, -1500).Quest;
         main.Accept(fetch);
-        var item = await AtLair(fetch, () => main.PlacesNode.Pickups.FirstOrDefault(i => i.QuestId == fetch.Id));
+        // A barrow's find is down in its burial chamber; anywhere else, it's lying about the place.
+        var fetchAt = w.Find(fetch.TargetId)!;
+        if (Dungeons.FindBelow(fetchAt)) { await Teleport(new Vector3((float)fetch.TargetX + 1, 0, (float)fetch.TargetZ + 3)); main.EnterDungeon(fetchAt); await Frames(15); }
+        var item = Dungeons.FindBelow(fetchAt) ? main.DungeonPickupsForTest.FirstOrDefault(i => i.QuestId == fetch.Id) : await AtLair(fetch, () => main.PlacesNode.Pickups.FirstOrDefault(i => i.QuestId == fetch.Id));
+        if (Dungeons.FindBelow(fetchAt)) Check(item is not null, $"pickup waiting inside {fetch.TargetName}, in the burial chamber");
         main.PickUp(item!);
+        if (main.IndoorsNode is not null) main.GoOutsideForTest();
         Check(journal.Get(fetch.Id) is { Stage: QuestStage.Return }, $"found {fetch.Item}");
 
         var rescue = FindQuest(QuestKind.Rescue, 0, -1500).Quest;

@@ -15,21 +15,28 @@ public static class GearIcons
     static readonly Dictionary<string, Texture2D> Shot = [];
     static readonly Dictionary<string, ImageTexture> Drawn = [];
     static readonly Dictionary<string, List<Action<Texture2D>>> Waiting = [];
-    static readonly Queue<Item> Queue = new();
+    static readonly Queue<(string Key, Func<Node3D?> Model, Func<Texture2D> Drawn)> Queue = new();
     static SubViewport? _studio;
     static Camera3D? _camera;
     static bool _working;
 
     /// <summary>The best picture of it there is now; <paramref name="ready"/> is handed a better one once it's been photographed.</summary>
-    public static Texture2D For(Item item, Action<Texture2D>? ready = null)
+    public static Texture2D For(Item item, Action<Texture2D>? ready = null) =>
+        Picture(item.Id, () => Draw(item), item.Look is null ? null : () => Wardrobe.Model(item), ready);
+
+    /// <summary>
+    /// Any little picture made in the studio (gear, and the rest of the pack: see <see cref="ItemIcons"/>): the drawing
+    /// now, and the photograph of <paramref name="model"/> handed to <paramref name="ready"/> once it's taken.
+    /// </summary>
+    public static Texture2D Picture(string key, Func<Texture2D> drawn, Func<Node3D?>? model, Action<Texture2D>? ready = null)
     {
-        if (Shot.TryGetValue(item.Id, out var shot)) return shot;
-        var drawn = Draw(item);
-        if (!CanPhotograph || item.Look is null) return drawn;
-        if (!Waiting.TryGetValue(item.Id, out var waiting)) { Waiting[item.Id] = waiting = []; Queue.Enqueue(item); }
+        if (Shot.TryGetValue(key, out var shot)) return shot;
+        var now = drawn();
+        if (!CanPhotograph || model is null) return now;
+        if (!Waiting.TryGetValue(key, out var waiting)) { Waiting[key] = waiting = []; Queue.Enqueue((key, model, drawn)); }
         if (ready is not null) waiting.Add(ready);
         if (!_working) _ = Work();
-        return drawn;
+        return now;
     }
 
     /// <summary>With no screen (a headless run) nothing can be photographed, and the drawings stay.</summary>
@@ -49,12 +56,12 @@ public static class GearIcons
             }
             while (Queue.Count > 0)
             {
-                var item = Queue.Dequeue();
+                var (key, model, drawn) = Queue.Dequeue();
                 Texture2D picture;
-                try { picture = await Photograph(tree, item) ?? Draw(item); }
-                catch (Exception e) { GD.PushWarning($"gear icon for {item.Id}: {e.Message}"); picture = Draw(item); }
-                Shot[item.Id] = picture;
-                if (Waiting.Remove(item.Id, out var waiting)) foreach (var ready in waiting) ready(picture);
+                try { picture = await Photograph(tree, model()) ?? drawn(); }
+                catch (Exception e) { GD.PushWarning($"icon for {key}: {e.Message}"); picture = drawn(); }
+                Shot[key] = picture;
+                if (Waiting.Remove(key, out var waiting)) foreach (var ready in waiting) ready(picture);
             }
         }
         finally { _working = false; }
@@ -83,9 +90,9 @@ public static class GearIcons
     }
 
     /// <summary>Takes the item's picture: a long thing (a blade, a staff) laid corner to corner, anything else turned a little to show its face.</summary>
-    static async Task<Texture2D?> Photograph(SceneTree tree, Item item)
+    static async Task<Texture2D?> Photograph(SceneTree tree, Node3D? model)
     {
-        if (_studio is null || _camera is null || Wardrobe.Model(item) is not { } model) return null;
+        if (_studio is null || _camera is null || model is null) return null;
         var stand = new Node3D();
         stand.AddChild(model);
         _studio.AddChild(stand);

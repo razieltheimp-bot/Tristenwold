@@ -53,6 +53,7 @@ public partial class Indoors
         "mineshaft" => (6, 9, [new("door", 2, 8, 2, 1), new("face", 1, 0, 4, 2)], 2, 2, 2, 0),
         "trench" => (6, 18, [new("door", 2, 16, 2, 2), new("city", 0, 6, 6, 7), new("mouth", 2, 0, 2, 2)], 3, 2, 1, 5.5f),
         "depths" => (8, 19, [new("door", 3, 17, 2, 2), new("rift", 0, 0, 8, 6)], 5, 2, 2, 7.5f),
+        _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Cols, p.Rows, [.. p.Kept], p.Side, p.SideW, p.SideH, p.Roof),
         _ => null,
     };
 
