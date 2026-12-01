@@ -19,6 +19,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         DirAccess.MakeDirRecursiveAbsolute(dir);
         var (p, w) = (main.PlayerNode, main.World);
         await Frames(60);
+        if (OS.GetCmdlineUserArgs().Contains("--meadow")) { await Meadows(); return; }
         if (dragon is not null) { await Dragon(dragon); return; }
         if (skirmish) { await Skirmish(); return; }
         if (raid) { await Raid(); return; }
@@ -1783,6 +1784,46 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         {
             await Frames(1);
             GetViewport().GetTexture().GetImage().SavePng($"{dir}/limit-{p.Class.Id}-{i}.png");
+        }
+        GetTree().Quit();
+    }
+
+    /// <summary>The grass (--meadow): a meadow in the pinewoods and one by the autumn woods, from eye height, down low, and from above.</summary>
+    async Task Meadows()
+    {
+        var (p, w, terrain) = (main.PlayerNode, main.World, main.TerrainNode);
+        (terrain.GrassChunks, terrain.GrassDensity) = (2, 2.5f); // as High quality has it
+        var cam = new Camera3D { Far = 800, Fov = 70 };
+        main.AddChild(cam);
+        foreach (var biome in new[] { Biome.PineForest, Biome.AutumnForest })
+        {
+            Vector3? spot = null;
+            for (var r = 300; r < 3000 && spot is null; r += 90)
+                for (var a = 0.0; a < Math.Tau && spot is null; a += 0.35)
+                {
+                    var (x, z) = (Math.Cos(a) * r, Math.Sin(a) * r);
+                    var y = w.Height(x, z);
+                    if (w.BiomeAt(x, z, y) != biome || y < WorldGen.WaterLevel + 2 || w.SettlementsNear(x, z, 140).Any() || w.Highways.OnRoad(x, z)) continue;
+                    if (Math.Abs(w.Height(x + 6, z) - y) > 1.5 || Math.Abs(w.Height(x, z + 6) - y) > 1.5) continue;
+                    spot = new Vector3((float)x, (float)y, (float)z);
+                }
+            if (spot is not { } at) { GD.Print($"no open {biome} meadow"); continue; }
+            terrain.EnsureAround(at, 2);
+            p.GlobalPosition = at + new Vector3(0, 1, 0);
+            for (var i = 0; i < 40; i++) { terrain.Update(at, 4); await Frames(2); }
+            await Frames(30);
+            var name = biome == Biome.PineForest ? "meadow-pine" : "meadow-autumn";
+            async Task From(string what, Vector3 eye, Vector3 look)
+            {
+                cam.GlobalPosition = eye with { Y = (float)w.Height(eye.X, eye.Z) + eye.Y };
+                cam.LookAt(look with { Y = (float)w.Height(look.X, look.Z) + look.Y }, Vector3.Up);
+                cam.MakeCurrent();
+                await Shot($"{name}-{what}");
+            }
+            await From("eye", at + new Vector3(-6, 1.7f, -6), at + new Vector3(10, 0.6f, 10));
+            await From("low", at + new Vector3(-1.5f, 0.45f, -1.5f), at + new Vector3(3, 0.25f, 3));
+            await From("wide", at + new Vector3(-30, 9, -30), at + new Vector3(10, 0, 10));
+            GD.Print($"{name}: {terrain.GrassCount} grass chunks, {terrain.FlowerCount} flowers");
         }
         GetTree().Quit();
     }

@@ -65,7 +65,7 @@ public partial class Terrain(WorldGen world) : Node3D
     readonly Dictionary<(int, int), Node3D> _grass = [];
     Mesh? _tuft;
     Material? _grassSway;
-    bool _cardGrass; // photographed grass on cards, rather than plain blades
+    Mesh? _flower;
 
     readonly Dictionary<(int, int), Node3D> _chunks = [];
     readonly MeshInstance3D _water = new(), _ocean = new();
@@ -89,17 +89,10 @@ public partial class Terrain(WorldGen world) : Node3D
         if (Photographic) _ground = Graphics.Ground();
         // The simple renderer (old devices) draws the wind shader's grass black, so it gets plain grass.
         var sways = Fancy && RenderingServer.GetCurrentRenderingMethod() != "gl_compatibility";
-        if (Foliage.HasGrass)
-        {
-            _cardGrass = true;
-            _tuft = Foliage.GrassTuft();
-            _grassSway = Foliage.GrassMaterial(sways);
-        }
-        else
-        {
-            if (sways) _grassSway = Graphics.Swaying(2.2f, heightScale: 1.6f);
-            _tuft = Tuft();
-        }
+        // Grass grown blade by blade (see Meadow), with wildflowers in the meadows.
+        _tuft = Meadow.Tuft();
+        _flower = Meadow.Flower();
+        _grassSway = Meadow.Material(sways, ChunkSize);
         if (Fancy && !City.PhotoSky) Clouds(); // a photographed sky has its own clouds
     }
 
@@ -133,28 +126,6 @@ public partial class Terrain(WorldGen world) : Node3D
             if (p.Z - player.Z > 700) p.Z -= 1400; else if (player.Z - p.Z > 700) p.Z += 1400;
             c.Position = p;
         }
-    }
-
-    /// <summary>A tuft of grass: seven thin blades, each leaning its own way, darker at the root.</summary>
-    static Mesh Tuft()
-    {
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        var rng = new Tristinwold.Deviant.Rng(7);
-        for (var i = 0; i < 7; i++)
-        {
-            var a = (float)(rng.NextDouble() * Mathf.Tau);
-            var foot = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (float)(rng.NextDouble() * 0.18);
-            var side = new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a)) * 0.035f;
-            var height = 0.35f + (float)rng.NextDouble() * 0.4f;
-            var lean = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * height * 0.35f;
-            var tip = foot + lean + new Vector3(0, height, 0);
-            // Root, root, tip: one tapered blade, shaded dark at the bottom.
-            st.SetColor(new Color(0.55f, 0.55f, 0.55f)); st.SetNormal(Vector3.Up); st.AddVertex(foot - side);
-            st.SetColor(new Color(0.55f, 0.55f, 0.55f)); st.SetNormal(Vector3.Up); st.AddVertex(foot + side);
-            st.SetColor(Colors.White); st.SetNormal(Vector3.Up); st.AddVertex(tip);
-        }
-        return st.Commit();
     }
 
     public static (int, int) ChunkOf(Vector3 p) => ((int)Mathf.Floor(p.X / ChunkSize), (int)Mathf.Floor(p.Z / ChunkSize));
@@ -213,46 +184,79 @@ public partial class Terrain(WorldGen world) : Node3D
         }
     }
 
+    /// <summary>The grass and flowers wild colours by the ground they grow on (the blades darken towards the root themselves).</summary>
+    static Color GrassTint(Biome b) => b switch
+    {
+        Biome.AutumnForest => new Color("#a6a24e"), Biome.Marsh => new Color("#5f8c3c"), Biome.Tundra => new Color("#a4a274"),
+        Biome.Crags => new Color("#808c58"), _ => new Color("#6a9c44"),
+    };
+
+    /// <summary>The wildflowers' colours: each patch of them is mostly one.</summary>
+    static readonly Color[] Blooms = [new("#f4f1e6"), new("#f2d23c"), new("#9c6cd2"), new("#6a8ce2"), new("#ea92b4"), new("#f08a3a")];
+
     Node3D Grass(int cx, int cz)
     {
         var node = new Node3D { Position = new Vector3(cx * ChunkSize, 0, cz * ChunkSize) };
         AddChild(node);
+        if (_grassSway is ShaderMaterial m) m.SetShaderParameter("fade_at", (GrassChunks + 0.6f) * ChunkSize); // it thins away before the last of it
         var rng = Noise.Dice(world.Seed, 9, cx, cz);
         var (x0, z0) = (cx * ChunkSize, cz * ChunkSize);
         var biome = world.BiomeAt(x0 + ChunkSize / 2, z0 + ChunkSize / 2);
-        var count = biome switch { Biome.Marsh => 1100, Biome.AutumnForest => 900, Biome.PineForest => 700, Biome.Tundra => 380, Biome.Crags => 160, _ => 0 };
-        if (_cardGrass) count = count * 2 / 5; // each card tuft is a whole clump
-        count = (int)(count * GrassDensity);
+        var count = biome switch { Biome.Marsh => 900, Biome.AutumnForest => 800, Biome.PineForest => 900, Biome.Tundra => 420, Biome.Crags => 200, _ => 0 };
+        count = (int)(count * 0.45f * GrassDensity); // each tuft is a clump of blades
         var clear = world.SettlementsNear(x0 + ChunkSize / 2, z0 + ChunkSize / 2, ChunkSize).ToList();
         var lairs = LairsNear(x0, z0);
         var tufts = new List<(Transform3D, Color)>();
+        var flowers = new List<(Transform3D T, Color Stem, Color Bloom)>();
         for (var i = 0; i < count; i++)
         {
             var (lx, lz) = (rng.NextDouble() * ChunkSize, rng.NextDouble() * ChunkSize);
             var (wx, wz) = (x0 + lx, z0 + lz);
-            // Grass grows in drifts and patches, not evenly: skip most of it where the patch noise is low.
-            if (Noise.Value(world.Seed + 77, wx / 9, wz / 9) < -0.15 && rng.NextDouble() < 0.8) continue;
+            // Grass grows in drifts and patches, not evenly: thin where the patch noise is low, tall and thick where it's high.
+            var patch = Noise.Value(world.Seed + 77, wx / 9, wz / 9);
+            if (patch < -0.2 && rng.NextDouble() < 0.75) continue;
             if (wx * wx + wz * wz < 112 * 112 || clear.Any(s => s.DistanceTo(wx, wz) < s.Radius * 0.8) || lairs.Any(r => r.DistanceTo(wx, wz) < 22)) continue;
+            if (world.Highways.OnRoad(wx, wz) || wx < 400 && wz < 60 && Northwood.OnPath(wx, wz)) continue; // trodden bare
             var y = world.Height(wx, wz);
             if (y < WorldGen.WaterLevel + 0.4) continue;
-            var tint = _cardGrass ? world.BiomeAt(wx, wz, y) switch
-            {
-                // The photo already has grass colours; these only warm or green it a little.
-                Biome.AutumnForest => new Color("#f0dca0"), Biome.Marsh => new Color("#c8dca8"), Biome.Tundra => new Color("#e0dcb8"),
-                Biome.Crags => new Color("#d0d8b8"), _ => new Color("#c8e0b0"),
-            } : world.BiomeAt(wx, wz, y) switch
-            {
-                Biome.AutumnForest => new Color("#9a8a3e"), Biome.Marsh => new Color("#5e7434"), Biome.Tundra => new Color("#8e8c62"),
-                Biome.Crags => new Color("#6e7848"), _ => new Color("#55783a"),
-            };
-            var shade = (float)rng.NextDouble() * 0.12f - 0.06f;
-            var scale = 0.7f + (float)rng.NextDouble() * 0.8f;
-            var basis = Basis.Identity.Scaled(Vector3.One * scale).Rotated(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau);
-            tufts.Add((new Transform3D(basis, new Vector3((float)lx, (float)y - 0.05f, (float)lz)), new Color(tint.R + shade, tint.G + shade, tint.B + shade)));
+            var steep = Math.Max(Math.Abs(world.Height(wx + 0.8, wz) - y), Math.Abs(world.Height(wx, wz + 0.8) - y)) / 0.8;
+            if (steep > 0.9) continue; // bare rock on the steeps
+            var here = world.BiomeAt(wx, wz, y);
+            var tint = GrassTint(here);
+            // Whole stretches greener or more golden, and each tuft a little its own.
+            var gold = Math.Clamp(Noise.Value(world.Seed + 91, wx / 40, wz / 40) * 0.5 + rng.NextDouble() * 0.25, 0, 0.6);
+            tint = tint.Lerp(new Color(tint.R * 1.18f, tint.G * 1.06f, tint.B * 0.7f), (float)gold);
+            var shade = (float)rng.NextDouble() * 0.1f - 0.05f;
+            var tall = (float)Math.Clamp((patch - 0.05) * 2.2, 0, 1);
+            var scale = 0.62f + (float)rng.NextDouble() * 0.45f + tall * 0.55f;
+            var basis = Basis.Identity.Scaled(new Vector3(scale, scale * (0.9f + (float)rng.NextDouble() * 0.25f), scale)).Rotated(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau);
+            tufts.Add((new Transform3D(basis, new Vector3((float)lx, (float)y - 0.04f, (float)lz)), new Color(tint.R + shade, tint.G + shade, tint.B + shade)));
+            // Wildflowers in the meadow patches, a colour to a patch.
+            if (_flower is null || here is Biome.Crags || patch < 0.1 || rng.NextDouble() > (here == Biome.Tundra ? 0.03 : 0.09)) continue;
+            var pick = (int)Math.Floor((Noise.Value(world.Seed + 55, wx / 15, wz / 15) + 1) * 3) % Blooms.Length;
+            var bloom = here == Biome.Tundra ? Blooms[0] : Blooms[Math.Clamp(pick, 0, Blooms.Length - 1)];
+            var off = new Vector3((float)(rng.NextDouble() - 0.5) * 0.6f, 0, (float)(rng.NextDouble() - 0.5) * 0.6f);
+            var size = 0.8f + (float)rng.NextDouble() * 0.5f;
+            var fb = Basis.Identity.Scaled(Vector3.One * size).Rotated(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau);
+            flowers.Add((new Transform3D(fb, new Vector3((float)lx + off.X, (float)world.Height(wx + off.X, wz + off.Z) - 0.03f, (float)lz + off.Z)), tint, bloom));
         }
         Multi(node, _tuft!, tufts, _grassSway ?? _leaves);
+        if (flowers.Count > 0 && _flower is not null)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = _flower, InstanceCount = flowers.Count };
+            for (var i = 0; i < flowers.Count; i++)
+            {
+                mm.SetInstanceTransform(i, flowers[i].T);
+                mm.SetInstanceColor(i, flowers[i].Stem);
+                mm.SetInstanceCustomData(i, new Color(0, flowers[i].Bloom.R, flowers[i].Bloom.G, flowers[i].Bloom.B)); // no snow; the petals' colour
+            }
+            node.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _grassSway ?? _leaves, Name = "Flowers" });
+        }
         return node;
     }
+
+    /// <summary>How many wildflowers stand in the grass about (for the self-test).</summary>
+    public int FlowerCount => _grass.Values.Sum(g => g.GetNodeOrNull<MultiMeshInstance3D>("Flowers")?.Multimesh.InstanceCount ?? 0);
 
     Node3D Build(int cx, int cz)
     {

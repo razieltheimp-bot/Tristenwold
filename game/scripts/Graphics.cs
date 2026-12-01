@@ -326,6 +326,12 @@ public static class Graphics
                     vec3 uv = vec3(world.xz * s, float(i));
                     vec3 c = texture(albedo, uv).rgb;
                     if (far > 0.0) c = mix(c, texture(albedo, vec3(world.xz * s * 0.23 + 0.37, float(i))).rgb, far * 0.6);
+                    if (i == 1 || i == 3) {
+                        // The meadow grasses: a living green rather than straw, more in some stretches than others.
+                        float l = dot(c, vec3(0.3, 0.59, 0.11));
+                        vec3 green = l * vec3(0.62, 1.0, 0.4) * 1.35;
+                        c = mix(c, green, (i == 1 ? 0.55 : 0.3) * (0.7 + 0.6 * noise(world.xz * 0.012 + 7.0)));
+                    }
                     col += k * c;
                     if (near > 0.0) {
                         vec2 n = texture(normals, uv).xy * 2.0 - 1.0;
