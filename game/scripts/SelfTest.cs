@@ -41,6 +41,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--tavern-only")) { await TheTavern(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--herofight-only")) { await HeroFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--chat-only")) { await ChatTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--quick-only")) { await QuickTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--store-only")) { await OtherStoreTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--stats-only")) { await StatsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--companyfight-only")) { await CompanyFightTest(); Finish(0); return; }
@@ -3195,13 +3196,15 @@ public partial class SelfTest(Main main) : Node
 
         main.HandleForTest(new Chat(new ChatLine(ChatChannel.World, "Mira", "Anyone for the Northwood?", DateTime.UtcNow)));
         await Ticks(2);
-        Check(hud.ChatShowing && hud.ChatShortText.Contains("Mira: Anyone for the Northwood?"), $"a line on the world chat shows at the bottom left ({hud.ChatShortText}; showing {hud.ChatShowing}, window {hud.WindowOpen}, map {hud.MapOpen}, {hud.ChatStateForTest})");
+        Check(!hud.ChatShowing && hud.ChatMarkShowing && hud.ChatUnread == 1 && hud.ChatShortText.Contains("Mira: Anyone for the Northwood?"),
+            $"a line on the world chat waits at the bottom left, put away, with only a word that it's there ({hud.ChatShortText}; showing {hud.ChatShowing}, mark {hud.ChatMarkShowing}, window {hud.WindowOpen}, map {hud.MapOpen}, {hud.ChatStateForTest})");
         Check(hud.ChatPageText.Contains("Mira: Anyone for the Northwood?"), "and on the journal's Chat page");
         Check(!hud.Heard("Anyone for the Northwood"), "not as a toast lost among the news");
 
         hud.OpenChat();
         await Ticks(3);
         Check(Keys.Typing && p.Frozen, $"Enter opens the chat line, and the hero stands still while you type (typing {Keys.Typing}, frozen {p.Frozen})");
+        Check(hud.ChatShowing && !hud.ChatMarkShowing && hud.ChatUnread == 0, $"opened, the chat shows, and the word that something's new is gone ({hud.ChatStateForTest})");
         Input.ActionPress("journal");
         await Ticks(2);
         Input.ActionRelease("journal");
@@ -3215,8 +3218,11 @@ public partial class SelfTest(Main main) : Node
         Check(link.Sent.LastOrDefault() is Say { Text: "I'm in. Meet at the gate.", Bot: false } && !hud.ChatOpen, $"a plain line goes to the whole world ({link.Sent.LastOrDefault()})");
         hud.TypeChatForTest("/w Old Tom see you there");
         Check(link.Sent.LastOrDefault() is Whisper { To: "Old Tom", Text: "see you there" }, $"/w whispers to one player, even one with a space in their name ({link.Sent.LastOrDefault()})");
+        await Until(() => !hud.ChatShowing, 10);
         main.HandleForTest(new Chat(new ChatLine(ChatChannel.Whisper, "Mira", "bring rope", DateTime.UtcNow, To: p.Company)));
-        Check(hud.ChatShortText.Contains("Mira whispers: bring rope"), "a whisper to you says who it's from");
+        Check(hud.ChatShortText.Contains("Mira whispers: bring rope") && hud.ChatPoppedUp && hud.ChatUnread == 0, $"a whisper to you shows a moment by itself, and says who it's from ({hud.ChatStateForTest})");
+        await Ticks(1);
+        Check(hud.ChatShowing || !hud.ChatPoppedUp, $"and the chat's up while it does ({hud.ChatStateForTest})"); // (a slow frame may outlast the moment)
         hud.TypeChatForTest("/r will do");
         Check(link.Sent.LastOrDefault() is Whisper { To: "Mira", Text: "will do" }, $"and /r answers it ({link.Sent.LastOrDefault()})");
         var sent = link.Sent.Count;

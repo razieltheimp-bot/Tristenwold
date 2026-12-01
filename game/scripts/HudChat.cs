@@ -4,22 +4,26 @@ using Tristinwold.Shared;
 namespace Tristinwold.Game;
 
 /// <summary>
-/// The chat on the HUD: the last few lines down at the bottom left, fading when nobody's talking, and a line to type in
-/// (Enter, or Chat on a phone) without opening anything; the whole of it on the journal's Chat page; and the Guild page,
-/// with the guild's own lines. What's typed goes to <see cref="Said"/>, which knows /w, /r and /g.
+/// The chat on the HUD: the last few lines down at the bottom left, shown when the player opens it (Enter, or Chat on a
+/// phone) with a line to type in, and otherwise put away, with only a small word that there's something new to read; a
+/// whisper to the player, or the game's answer to what they typed, shows a moment by itself. The whole of it is on the
+/// journal's Chat page; and the Guild page has the guild's own lines. What's typed goes to <see cref="Said"/>, which
+/// knows /w, /r and /g.
 /// </summary>
 public partial class Hud
 {
-    /// <summary>How many lines the HUD keeps, how many it shows at the bottom left, and how long they stay before fading.</summary>
+    /// <summary>How many lines the HUD keeps, how many it shows at the bottom left, and how long a whisper keeps it up before it fades.</summary>
     const int ChatKept = 150, ChatShown = 8;
-    const double ChatStays = 20, ChatFades = 3;
+    const double ChatStays = 6, ChatFades = 1;
 
     readonly List<ChatLine> _chat = [];
     PanelContainer _chatPanel = new();
     RichTextLabel _chatShort = new(), _chatLong = new(), _guildChat = new();
     LineEdit _chatLine = new(), _chatPageLine = new(), _guildLine = new();
     VBoxContainer _guildPage = new();
-    double _chatHeardAt = -1e9;
+    double _chatHeardAt = -1e9; // when it last showed by itself (a whisper, or an answer)
+    int _chatUnread;
+    Label _chatMark = new();
     string _guildShown = "";
     readonly List<(string Label, Action Act)> _guildButtons = [];
 
@@ -50,6 +54,13 @@ public partial class Hud
             if (e is InputEventKey { Pressed: true, Keycode: Key.Escape }) { Keys.Hush(); _chatLine.Clear(); CloseChat(); _chatLine.AcceptEvent(); }
         };
         _root.AddChild(_chatPanel);
+        // Put away, it says only that there's something new: small, at the corner, where the chat would be.
+        _root.AddChild(_chatMark = new Label
+        {
+            AnchorTop = 1, AnchorBottom = 1, OffsetLeft = 24, OffsetRight = 24 + 300, OffsetTop = -60, OffsetBottom = -40, Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore, VerticalAlignment = VerticalAlignment.Bottom, Modulate = new Color(1, 1, 1, 0.8f),
+            LabelSettings = new LabelSettings { FontSize = 12, FontColor = new Color("#bfe6ff"), OutlineSize = 4, OutlineColor = new Color(0, 0, 0, 0.85f) },
+        });
 
         // The journal's Chat page: all of it, and a line to type in.
         var chat = new VBoxContainer { Name = "Chat" };
@@ -89,7 +100,7 @@ public partial class Hud
         _chatLine.CaretColumn = start.Length;
         _chatLine.GrabFocus();
         if (DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard)) DisplayServer.VirtualKeyboardShow(start);
-        _chatHeardAt = Time.GetTicksMsec() / 1000.0;
+        _chatUnread = 0;
     }
 
     public void CloseChat()
@@ -99,14 +110,22 @@ public partial class Hud
         if (DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard)) DisplayServer.VirtualKeyboardHide();
     }
 
-    /// <summary>A line said: on the chat at the bottom left, the Chat page, and the Guild page if it's the guild's.</summary>
+    /// <summary>
+    /// A line said: on the chat at the bottom left, the Chat page, and the Guild page if it's the guild's. A whisper to
+    /// the player shows a moment by itself; anything else someone says is only counted, till the chat's opened.
+    /// </summary>
     public void ChatHeard(ChatLine line)
     {
         _chat.Add(line);
         if (_chat.Count > ChatKept) _chat.RemoveAt(0);
-        _chatHeardAt = Time.GetTicksMsec() / 1000.0;
+        var mine = line.From.Equals(Company, StringComparison.OrdinalIgnoreCase);
+        if (line.Channel == ChatChannel.Whisper && !mine) PopChat();
+        else if (!mine && line.From.Length > 0 && !ChatOpen) _chatUnread++;
         DrawChat();
     }
+
+    /// <summary>The chat at the bottom left shows by itself a moment, then puts itself away again.</summary>
+    void PopChat() => _chatHeardAt = Time.GetTicksMsec() / 1000.0;
 
     /// <summary>What's been said lately, from the server as this game joins: in place of whatever it had (none of it twice).</summary>
     public void ChatSaidBefore(IEnumerable<ChatLine> lines)
@@ -114,12 +133,18 @@ public partial class Hud
         var mine = _chat.Where(l => l.Channel == ChatChannel.Whisper || l.From == "") .ToList(); // whispers and this game's own notes aren't kept by the server
         _chat.Clear();
         _chat.AddRange(lines.Concat(mine).OrderBy(l => l.At).TakeLast(ChatKept));
-        if (_chat.Count > 0) _chatHeardAt = Time.GetTicksMsec() / 1000.0;
         DrawChat();
     }
 
-    /// <summary>A note from this game itself, on the chat (how the commands work, why a line didn't go).</summary>
-    public void ChatNote(string text) => ChatHeard(new ChatLine(ChatChannel.Server, "", text, DateTime.UtcNow));
+    /// <summary>
+    /// A note from this game itself, on the chat (how the commands work, why a line didn't go): an answer to what the
+    /// player typed, so it shows a moment; a quiet one only goes on the chat, to look back on.
+    /// </summary>
+    public void ChatNote(string text, bool quiet = false)
+    {
+        ChatHeard(new ChatLine(ChatChannel.Server, "", text, DateTime.UtcNow));
+        if (!quiet) PopChat();
+    }
 
     void DrawChat()
     {
@@ -146,17 +171,26 @@ public partial class Hud
         };
     }
 
-    /// <summary>The chat at the bottom left fades once nobody's said anything for a while, and comes back when they do (or it's opened).</summary>
+    /// <summary>Where the chat sits at the bottom left: above the touch joystick's reach on a phone; down at the corner otherwise.</summary>
+    (float Top, float Bottom) ChatPlace => TouchEnabled && !PhonePad ? (-470f, -250f) : (-262f, -40f);
+
+    /// <summary>
+    /// The chat at the bottom left shows while it's open, or a moment after a whisper; otherwise it's put away, and a
+    /// small word at the corner says how many lines have come since it was last read.
+    /// </summary>
     void TendChat()
     {
         var now = Time.GetTicksMsec() / 1000.0;
-        var quiet = now - _chatHeardAt;
-        var alpha = ChatOpen ? 1f : (float)Math.Clamp(1 - (quiet - ChatStays) / ChatFades, 0, 1);
+        var since = now - _chatHeardAt;
+        var alpha = ChatOpen ? 1f : (float)Math.Clamp(1 - (since - ChatStays) / ChatFades, 0, 1);
+        if (_window.Visible && _tabs.GetCurrentTabControl() is { } page && page.Name == "Chat") _chatUnread = 0; // read on the journal's Chat page
         _chatPanel.Modulate = new Color(1, 1, 1, alpha);
         _chatPanel.Visible = alpha > 0.01f && !_window.Visible && !MapOpen;
-        // Above the touch joystick's reach on a phone; down at the corner otherwise.
-        var (top, bottom) = TouchEnabled && !PhonePad ? (-470f, -250f) : (-262f, -40f);
+        _chatMark.Visible = _chatUnread > 0 && !_chatPanel.Visible && !_window.Visible && !MapOpen;
+        _chatMark.Text = $"New messages ({(TouchEnabled ? "Chat" : "Enter")}): {_chatUnread}";
+        var (top, bottom) = ChatPlace;
         if (_chatPanel.OffsetTop != top) (_chatPanel.OffsetTop, _chatPanel.OffsetBottom) = (top, bottom);
+        if (_chatMark.OffsetBottom != bottom) (_chatMark.OffsetTop, _chatMark.OffsetBottom) = (bottom - 20, bottom);
     }
 
     /// <summary>The Guild page: what it says, and its buttons (let someone in, leave, open the doors).</summary>
@@ -185,7 +219,12 @@ public partial class Hud
     public string GuildPageText => string.Join("\n", _guildPage.GetChildren().OfType<Label>().Where(l => !l.IsQueuedForDeletion()).Select(l => l.Text)) + "\n" + _guildChat.GetParsedText();
     public IEnumerable<string> GuildButtons => _guildButtons.Select(b => b.Label);
     public bool ChatShowing => _chatPanel.Visible;
-    public string ChatStateForTest => $"alpha {_chatPanel.Modulate.A:0.00}, heard {Time.GetTicksMsec() / 1000.0 - _chatHeardAt:0.0}s ago, in tree {_chatPanel.IsInsideTree()}";
+    /// <summary>The small word that there's something new on the chat, and how many lines.</summary>
+    public bool ChatMarkShowing => _chatMark.Visible;
+    public int ChatUnread => _chatUnread;
+    /// <summary>The chat has just shown itself (a whisper, an answer), and is up for a moment yet.</summary>
+    public bool ChatPoppedUp => Time.GetTicksMsec() / 1000.0 - _chatHeardAt < ChatStays;
+    public string ChatStateForTest => $"alpha {_chatPanel.Modulate.A:0.00}, showed {Time.GetTicksMsec() / 1000.0 - _chatHeardAt:0.0}s ago, unread {_chatUnread}, in tree {_chatPanel.IsInsideTree()}";
 
     public bool PressGuildButton(string startsWith)
     {
