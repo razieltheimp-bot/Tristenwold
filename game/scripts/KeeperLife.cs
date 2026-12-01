@@ -124,12 +124,12 @@ public partial class Main
     {
         if (!_pursuits.ColonyShopsOpen.Contains(place) || ColonyAt(place) is not { } h) return;
         var (at, yaw, _) = ColonyStall(h);
-        DoCity(CityAction.StoreSet(new PlayerStore { Owner = ColonyShopKey(place), Name = $"{h.Name} Market Stall", X = at.X, Z = at.Z, Yaw = yaw, Workers = 1, Stall = true, House = PlayerStore.Copy(ColonyHouse(place)) }));
+        PushShopMerged(new PlayerStore { Owner = ColonyShopKey(place), Name = $"{h.Name} Market Stall", X = at.X, Z = at.Z, Yaw = yaw, Workers = 1, Stall = true }, ColonyHouse(place));
     }
 
     void PullColonyShop(string place)
     {
-        if (_pursuits.ColonyShopsOpen.Contains(place) && _city.StoreOf(ColonyShopKey(place)) is { } s) ColonyHouse(place).Mirror(PlayerStore.Copy(s.House));
+        if (_pursuits.ColonyShopsOpen.Contains(place)) PullShopMerged(ColonyShopKey(place), ColonyHouse(place));
     }
 
     /// <summary>Where a colony's market stall stands in its yard, the far side from where its people work, which way it faces (into the yard), and where its keeper stands.</summary>
@@ -165,12 +165,12 @@ public partial class Main
     {
         if (!_sea.ShipShopOpen || AboardShip) return;
         var (x, z, yaw) = _vessel is { } v ? (v.GlobalPosition.X, v.GlobalPosition.Z, v.Rotation.Y) : ((float)_sea.ShipX, (float)_sea.ShipZ, 0f);
-        DoCity(CityAction.StoreSet(new PlayerStore { Owner = ShipShopKey, Name = $"{_sea.ShipName}, {_player.Company}'s ship", X = x, Z = z, Yaw = yaw, Workers = 1, Ship = true, House = PlayerStore.Copy(ShipHouse) }));
+        PushShopMerged(new PlayerStore { Owner = ShipShopKey, Name = $"{_sea.ShipName}, {_player.Company}'s ship", X = x, Z = z, Yaw = yaw, Workers = 1, Ship = true }, ShipHouse);
     }
 
     void PullShipShop()
     {
-        if (_sea.ShipShopOpen && _city.StoreOf(ShipShopKey) is { } s) ShipHouse.Mirror(PlayerStore.Copy(s.House));
+        if (_sea.ShipShopOpen) PullShopMerged(ShipShopKey, ShipHouse);
     }
 
     /// <summary>
@@ -407,8 +407,16 @@ public partial class Main
                 Save();
                 KeeperBuying(person, place);
             }))).ToList();
+        options.Add((h.OnlyListed ? "Buy anything a town shop would (while I've no list)" : "Only buy what I list", () =>
+        {
+            var shop = ShopOf(place);
+            shop.OnlyListed = !shop.OnlyListed;
+            PushShop(place);
+            Save();
+            KeeperBuying(person, place);
+        }));
         options.Add(("That's all", () => Talk(person)));
-        _hud.Talk("What to buy in", $"Paid out of the till ({h.Till} crowns in it), a crown over the shops in town. What's bought goes on the shelves.", [.. options]);
+        _hud.Talk("What to buy in", $"Paid out of the till ({h.Till} crowns in it), a crown over the shops in town. What's bought goes on the shelves.{(h.BuysAnything ? " With no list, anything a town shop would take, up to half the till." : "")}", [.. options]);
     }
 
     // ---- for the self-test ----

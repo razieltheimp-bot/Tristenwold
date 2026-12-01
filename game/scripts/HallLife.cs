@@ -306,7 +306,7 @@ public partial class Main
                     yield return ($"Make {h.Name} my hometown.", () => { _story.Home = new Hometown(h.Town, h.Name, h.X, h.Z); Settled(h.Name, bar: false); });
             }
             if (h.Members < Halls.MostMembers(_player.Hero.Level))
-                yield return ($"Take on another {plan.Member} ({plan.RecruitCost} crowns)", () => Recruit(person, h));
+                yield return ($"Take on another {plan.Member} ({AbilityScores.Hire(_player.Hero, plan.RecruitCost)} crowns)", () => Recruit(person, h));
             if (h.Kind == HallKind.Colony && _city.GrownOf(h.Town) >= Settling.Barracks && h.Guards < ColonyDefence.MostGuards(h))
                 yield return ($"Hire a town guard ({ColonyDefence.GuardCost} crowns, {ColonyDefence.Wage} a round from the till)", () => HireGuard(person, h));
             if (h.Till > 0) yield return ($"Empty the till ({h.Till} crowns)", () =>
@@ -375,8 +375,9 @@ public partial class Main
     void Recruit(Person person, Hall h)
     {
         var plan = h.Plan;
-        if (_player.Crowns < plan.RecruitCost) { Sound.Ui("error"); Say(person, $"Nobody works for nothing. {plan.RecruitCost} crowns."); return; }
-        _player.Crowns -= plan.RecruitCost;
+        var cost = AbilityScores.Hire(_player.Hero, plan.RecruitCost); // less, for a hero people want to work for
+        if (_player.Crowns < cost) { Sound.Ui("error"); Say(person, $"Nobody works for nothing. {cost} crowns."); return; }
+        _player.Crowns -= cost;
         DoCity(CityAction.HallRecruit(h.Key, _player.Hero.Level));
         Sound.Ui("coin");
         Save();

@@ -709,7 +709,7 @@ public partial class Main
             _player.Stats.Heal(_player.Stats.MaxHealth);
             Sound.Ui("levelup");
             foreach (var a in Advances.Between(_player.Class.Id, hero.Level - 1, hero.Level)) _hud.Toast($"New ability: {a.Move.Name}. {a.Move.Text} Open your skills (K) to see it.", 10);
-            _hud.Toast($"Level {hero.Level}! You have {hero.Points} skill point{(hero.Points == 1 ? "" : "s")} to spend (K).", 8);
+            _hud.Toast($"Level {hero.Level}! You have {hero.Points} skill point{(hero.Points == 1 ? "" : "s")} and {hero.StatPoints} ability points to spend (K).", 8);
         }
         var beastmaster = _player.Class.Id == "Ranger" ? 1 + _player.Class.Passive.Power * _player.Hero.Power("beastmaster") : 1;
         foreach (var body in CompanionBodies.Where(c => c.Bond is not null && c.Leader == _player && c.GlobalPosition.DistanceTo(_player.GlobalPosition) < 80))
@@ -833,8 +833,9 @@ public partial class Main
         var (role, kind, word) = Follower;
         if (_player.Hero.Level < RecruitLevel) { Say(person, $"You? You're nobody yet. Come back when you've made a name (level {RecruitLevel})."); return false; }
         if (!FreeApprentices && _bonds.Count(PartyRules.Living) >= PartyRules.MaxApprentices) { Say(person, $"You've {PartyRules.MaxApprentices} already. Who'd teach me?"); return false; }
-        if (_player.Crowns < RecruitFee) { Say(person, $"My family can't spare me for nothing. {RecruitFee} crowns, for their trouble."); return false; }
-        _player.Crowns -= RecruitFee;
+        if (_player.Crowns < RecruitPrice) { Say(person, $"My family can't spare me for nothing. {RecruitPrice} crowns, for their trouble."); return false; }
+        var fee = RecruitPrice;
+        _player.Crowns -= fee;
         var called = _bonds.Any(b => b.Name.Split(' ')[0].Equals(npc.First, StringComparison.OrdinalIgnoreCase)) ? npc.Name : npc.First; // two Tobins: the new one keeps their whole name
         var bond = new Bond { Id = npc.Id, KindId = kind, Role = role, Trains = _player.Class.Id, Name = called, Race = npc.Race, JoinAge = npc.Age, JoinDay = _city.Day };
         _bonds.Add(bond);
@@ -843,7 +844,7 @@ public partial class Main
         person.QueueFree();
         if (bond.Following) BringCompanion(bond, at);
         _hud.EndTalk();
-        _hud.Toast($"{npc.Name} becomes your {word}. {RecruitFee} crowns go to {npc.Their} family.", 8);
+        _hud.Toast($"{npc.Name} becomes your {word}. {fee} crowns go to {npc.Their} family.", 8);
         Save();
         return true;
     }
@@ -894,7 +895,7 @@ public partial class Main
         if (People.IsYouth(npc))
         {
             var word = Follower.Word;
-            yield return ($"Would you become my {word}? ({RecruitFee} crowns to your family)", () => Recruit(person));
+            yield return ($"Would you become my {word}? ({RecruitPrice} crowns to your family)", () => Recruit(person));
         }
         if (npc.Id == "eyrie/aldric") foreach (var o in Aldric(person)) yield return o;
         if (npc.Id == BrazId) foreach (var o in Braz(person)) yield return o;
@@ -1222,6 +1223,7 @@ public partial class Main
             (hero.Learned.Count > 0 ? $"\nWays you have learned (an immortal keeps them all): {string.Join(", ", hero.Classes.Select(id => Classes.Get(id).Name + (id == c.Id ? " (now)" : "")))}." : "");
         text += $"\nHometown: {_story.Home?.Name ?? "Tristinwold"}. {(_sea.OnACrew ? $"As one of a ship's people you wake on the quay at {WakeDock.Town}." : "The ring brings you back here.")}";
         var options = new List<(string, Action)>();
+        options.Add(($"Ability scores ({hero.StatPoints} point{(hero.StatPoints == 1 ? "" : "s")} to spend)", ShowStats));
         options.Add(("My trades and standing", () => _hud.Talk("Trades and standing", more, ("Back", ShowSkills))));
         foreach (var id in hero.Learned.Keys.Where(k => k != c.Id).ToList())
             options.Add(($"Take up the way of the {Classes.Get(id).Name} again", () => { _player.Join(id); _hud.Toast($"You are a {Classes.Get(id).Name} again, with every rank you had in it.", 8); Save(); ShowSkills(); }));

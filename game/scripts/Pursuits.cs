@@ -641,16 +641,19 @@ public partial class Main
     /// <summary>The shop, if the hero wants one: what goes on sale from the chest, what's wanted for it, and the till. Nothing's sold or bought unless they say so.</summary>
     void ShopCounter()
     {
+        SyncStore(); // the counter as it stands: what visitors bought and sold since, and any change here sent up
         var h = _pursuits.House;
         var options = new List<(string, Action)>();
+        options.Add((h.OnlyListed ? "Buy anything a town shop would (while I've no list)" : "Only buy what I list", () => { h.OnlyListed = !h.OnlyListed; Save(); ShopCounter(); }));
         if (h.Till > 0) options.Add(($"Empty the till ({h.Till} crowns)", () => { _player.Crowns += h.Till; h.Till = 0; Sound.Ui("coin"); SyncStore(); Save(); ShopCounter(); }));
         foreach (var id in h.Chest.Keys.Concat(h.ForSale).Distinct().Order())
             options.Add(($"{(h.ForSale.Contains(id) ? "Stop selling" : "Sell")} {Items.Get(id)?.Name ?? id} ({(Items.Get(id) is { } sold ? _city.StorePrice(sold) : Homestead.SellsFor(id))} crowns each today, a crown under the shops, {h.Chest.GetValueOrDefault(id)} in the chest)", () => { if (!h.ForSale.Remove(id)) h.ForSale.Add(id); Save(); ShopCounter(); }));
         foreach (var id in _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).Select(c => c.Item.Id).Concat(h.Buying).Distinct().Order())
             options.Add(($"{(h.Buying.Contains(id) ? "Stop buying" : "Buy in")} {Items.Get(id)?.Name ?? id} (pays {(Items.Get(id) is { } bought ? _city.StoreOffer(bought) : Homestead.BuysFor(id))} crowns today, a crown over the shops)", () => { if (!h.Buying.Remove(id)) h.Buying.Add(id); Save(); ShopCounter(); }));
         options.Add(("Back", HouseMenu));
-        var open = h.ForSale.Count + h.Buying.Count == 0 ? "Nothing's on sale and nobody's buying: it's just a counter." : _bonds.Any(Homestead.Free) ? "Your company at home serves whoever comes, other heroes too, whether you're here or not." : "Nobody's home to serve: leave a companion here.";
-        _hud.Talk("The shop counter", $"{open} {h.Till} crowns in the till.", [.. options]);
+        var buys = h.BuysAnything ? " With no list, the counter buys anything a town shop would, a crown better, up to half what's in the till." : h.Buying.Count > 0 ? " It buys only what's on your list." : "";
+        var open = h.ForSale.Count + h.Buying.Count == 0 && !h.BuysAnything ? "Nothing's on sale and nobody's buying: it's just a counter." : _bonds.Any(Homestead.Free) ? "Your company at home serves whoever comes, other heroes too, whether you're here or not." : "Nobody's home to serve: leave a companion here.";
+        _hud.Talk("The shop counter", $"{open}{buys} {h.Till} crowns in the till.", [.. options]);
     }
 
     /// <summary>This house is home now: the ring brings the hero here, and whoever isn't with them waits and works here.</summary>

@@ -29,7 +29,48 @@ public sealed class House
     /// <summary>What's changed at home while the hero was out: the work, the till, the chest and the shop's lists, as the shared world has them.</summary>
     public void Mirror(House from)
     {
-        (Work, Harvests, ForSale, Buying, Till, Chest) = (from.Work, from.Harvests, from.ForSale, from.Buying, from.Till, from.Chest);
+        (Work, Harvests, ForSale, Buying, Till, Chest, OnlyListed) = (from.Work, from.Harvests, from.ForSale, from.Buying, from.Till, from.Chest, from.OnlyListed);
+    }
+
+    /// <summary>The owner has said to buy only what's on their list (and nothing at all, with no list). Otherwise a counter with no list buys anything a town shop would.</summary>
+    public bool OnlyListed { get; set; }
+
+    /// <summary>With no list to go by (and not told otherwise), the counter buys anything a town shop would, a crown better.</summary>
+    [JsonIgnore] public bool BuysAnything => !OnlyListed && Buying.Count == 0;
+
+    /// <summary>Whether the counter will buy this from a seller: what's on the list, or with no list, anything a town shop would take.</summary>
+    public bool Buys(string id) => Buying.Contains(id) || BuysAnything && Items.Get(id) is { Bound: false };
+
+    /// <summary>
+    /// Whether the till can pay this much for one of something: anything on the list while the till holds out; anything
+    /// else (the counter buying whatever's brought) never more than half what's in it, so it isn't emptied on one sale.
+    /// </summary>
+    public bool CanPay(string id, int crowns) => crowns <= (Buying.Contains(id) ? Till : Till / 2);
+
+    /// <summary>
+    /// The owner's change to their shop, laid over the world's copy rather than over it wholesale: what others did
+    /// there since the owner last saw it (a visitor's purchase, a customer's coin, a station's work) stands, and what
+    /// the owner did (put in, took out, emptied the till, changed a list) is done on top. <paramref name="seen"/> is the
+    /// shop as the owner last had it from the world. The house itself (its building, furniture, trophies) is the owner's.
+    /// </summary>
+    public static House Merge(House world, House seen, House mine)
+    {
+        var merged = PlayerStore.Copy(mine);
+        merged.Chest = [];
+        foreach (var id in world.Chest.Keys.Concat(mine.Chest.Keys).Concat(seen.Chest.Keys).Distinct())
+        {
+            var n = world.Chest.GetValueOrDefault(id) + mine.Chest.GetValueOrDefault(id) - seen.Chest.GetValueOrDefault(id);
+            if (n > 0) merged.Chest[id] = n;
+        }
+        merged.Till = Math.Max(0, world.Till + mine.Till - seen.Till);
+        merged.ForSale = Lists(world.ForSale, seen.ForSale, mine.ForSale);
+        merged.Buying = Lists(world.Buying, seen.Buying, mine.Buying);
+        merged.Work = new(world.Work);
+        merged.Harvests = world.Harvests;
+        return merged;
+
+        static HashSet<string> Lists(HashSet<string> world, HashSet<string> seen, HashSet<string> mine) =>
+            [.. world.Where(id => mine.Contains(id) || !seen.Contains(id)).Concat(mine.Where(id => !seen.Contains(id)))];
     }
 }
 
@@ -51,17 +92,31 @@ public static class Homestead
     public static int SellsFor(string id) => Math.Max(1, (Items.Get(id)?.Value ?? 1) - 1);
     public static int BuysFor(string id) => Math.Min(SellsFor(id), Math.Max(1, (Items.Get(id)?.Value ?? 1) / 2) + 1);
 
-    /// <summary>A customer at the counter: one thing sold off the list from the chest into the till, and one thing bought for the chest out of it. False if the hero's told their company to do neither, or neither can be done.</summary>
+    /// <summary>
+    /// How often a passing customer comes to a counter (one in ten minutes: the counter is for the heroes, mostly), how
+    /// many of anything they always leave on the shelves for a hero to find, and the crowns in the till they never
+    /// sell it so much as to spend (nor more than half of it), so a hero with something to sell finds coin there.
+    /// </summary>
+    public const double CustomerSeconds = 600;
+    public const int ShelfReserve = 3, TillFloat = 100;
+
+    /// <summary>Whether a passing customer will take one of these off the shelves: never the last few.</summary>
+    public static bool CustomerTakes(House h, string id) => h.ForSale.Contains(id) && h.Chest.GetValueOrDefault(id) > ShelfReserve;
+
+    /// <summary>Whether a passing customer can be paid this much out of the till: never below the float, nor more than half the till at once.</summary>
+    public static bool CustomerPaid(House h, int crowns) => h.Till - crowns >= Math.Max(TillFloat, h.Till / 2);
+
+    /// <summary>A customer at the counter: one thing sold off the list from the chest into the till, and one thing on the list bought for the chest out of it. False if the hero's told their company to do neither, or neither can be done.</summary>
     static bool Serve(House h)
     {
         var did = false;
-        if (h.ForSale.Where(h.Chest.ContainsKey).Order(StringComparer.Ordinal).FirstOrDefault() is { } sell)
+        if (h.ForSale.Where(id => CustomerTakes(h, id)).Order(StringComparer.Ordinal).FirstOrDefault() is { } sell)
         {
             if (--h.Chest[sell] <= 0) h.Chest.Remove(sell);
             h.Till += SellsFor(sell);
             did = true;
         }
-        if (h.Buying.Where(id => h.Till >= BuysFor(id)).Order(StringComparer.Ordinal).FirstOrDefault() is { } buy)
+        if (h.Buying.Where(id => CustomerPaid(h, BuysFor(id))).Order(StringComparer.Ordinal).FirstOrDefault() is { } buy)
         {
             h.Till -= BuysFor(buy);
             h.Chest[buy] = h.Chest.GetValueOrDefault(buy) + 1;
@@ -81,9 +136,10 @@ public static class Homestead
         foreach (var (station, job) in Stations.Where(s => h.Furniture.Contains(s.Station)).Take(workers))
         {
             h.Work[station] = h.Work.GetValueOrDefault(station) + seconds;
-            while (h.Work[station] >= JobSeconds)
+            var every = station == "shop_counter" ? CustomerSeconds : JobSeconds;
+            while (h.Work[station] >= every)
             {
-                h.Work[station] -= JobSeconds;
+                h.Work[station] -= every;
                 if (station == "shop_counter")
                 {
                     if (!Serve(h)) { h.Work[station] = 0; break; } // a counter and nothing on it: nobody comes
@@ -232,7 +288,7 @@ public sealed class PlayerStore
     public bool Stall { get; set; }
 
     /// <summary>Whether anyone's minding the counter, and there's a counter to mind.</summary>
-    [JsonIgnore] public bool Open => Workers > 0 && House.Furniture.Contains("shop_counter") && House.ForSale.Count + House.Buying.Count > 0;
+    [JsonIgnore] public bool Open => Workers > 0 && House.Furniture.Contains("shop_counter") && (House.ForSale.Count + House.Buying.Count > 0 || House.BuysAnything);
 
     /// <summary>A copy of a house, so the city's and the hero's don't share a chest.</summary>
     public static House Copy(House h) => JsonSerializer.Deserialize<House>(JsonSerializer.Serialize(h))!;
@@ -282,7 +338,7 @@ public sealed partial class CityEconomy
     /// <summary>A visitor sells one thing to a shop: into its chest, out of its till.</summary>
     bool StoreSell(string owner, string id, int crowns)
     {
-        if (StoreOf(owner) is not { Open: true, House: var h } || !h.Buying.Contains(id) || h.Till < crowns) return false;
+        if (StoreOf(owner) is not { Open: true, House: var h } || !h.Buys(id) || !h.CanPay(id, crowns)) return false;
         h.Till -= crowns;
         h.Chest[id] = h.Chest.GetValueOrDefault(id) + 1;
         return true;

@@ -39,6 +39,9 @@ public sealed class Combatant
     public double SpellPower { get; set; } = 1;
     public double SpeedMult { get; set; } = 1;
     public double CritChance { get; set; } = 5;
+    /// <summary>How much quicker than most it gets its wind and its mana back (a hero's constitution and wisdom).</summary>
+    public double StaminaBack { get; set; } = 1;
+    public double ManaBack { get; set; } = 1;
 
     public Dictionary<DamageKind, double> Resist { get; } = [];
     public HashSet<DamageKind> Absorbs { get; } = [];
@@ -160,8 +163,8 @@ public sealed class Combatant
     public void Tick(double seconds, bool inCombat)
     {
         if (Dead) return;
-        Stamina = Math.Min(MaxStamina, Stamina + MaxStamina * 0.10 * seconds);
-        Mana = Math.Min(MaxMana, Mana + MaxMana * (inCombat ? 0.03 : 0.05) * seconds); // a caster can keep casting a while: 3% a second fighting, 5% at rest
+        Stamina = Math.Min(MaxStamina, Stamina + MaxStamina * 0.10 * StaminaBack * seconds);
+        Mana = Math.Min(MaxMana, Mana + MaxMana * (inCombat ? 0.03 : 0.05) * ManaBack * seconds); // a caster can keep casting a while: 3% a second fighting, 5% at rest
         var regen = Statuses.Contains(AutoStatus.Regen) ? 0.03 : inCombat ? 0 : 0.007;
         Health = Math.Min(MaxHealth, Health + MaxHealth * regen * seconds);
     }

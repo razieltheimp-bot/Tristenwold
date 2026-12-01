@@ -7,7 +7,15 @@ namespace Tristinwold.Game;
 /// <summary>What people think of the hero (see <see cref="ReputationBook"/>): what's done gets told where it's done, and the meter shows how it stands here.</summary>
 public partial class Main
 {
-    ReputationBook Repute => _standing.Reputation;
+    ReputationBook Repute
+    {
+        get
+        {
+            var book = _standing.Reputation;
+            book.Charm = AbilityScores.Repute(_player.Hero); // a good word goes further for a hero people warm to
+            return book;
+        }
+    }
     double _lastRepute;
 
     public ReputationBook ReputationLog => _standing.Reputation;

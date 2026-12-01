@@ -100,16 +100,17 @@ public partial class Main
     {
         if (_wagon is not { } own) return;
         var at = own.GlobalPosition;
-        DoCity(CityAction.StoreSet(new PlayerStore { Owner = WagonShopKey, Name = $"{_player.Company}'s {(_trade.Steam ? "Steam Wagon" : "Wagon")}", X = at.X, Z = at.Z, Workers = 1, Wagon = true, Yaw = own.Rotation.Y, House = PlayerStore.Copy(WagonHouse) }));
+        PushShopMerged(new PlayerStore { Owner = WagonShopKey, Name = $"{_player.Company}'s {(_trade.Steam ? "Steam Wagon" : "Wagon")}", X = at.X, Z = at.Z, Workers = 1, Wagon = true, Yaw = own.Rotation.Y }, WagonHouse);
     }
 
     void PullWagonShop()
     {
-        if (_trade.ShopOpen && _city.StoreOf(WagonShopKey) is { } s) WagonHouse.Mirror(PlayerStore.Copy(s.House));
+        if (_trade.ShopOpen) PullShopMerged(WagonShopKey, WagonHouse);
     }
 
     void StockMenu()
     {
+        PullWagonShop(); // the shelves as they stand, customers and all
         var h = WagonHouse;
         var options = new List<(string, Action)>();
         foreach (var (item, n) in _player.Pack.Contents.Where(c => !c.Item.Bound && !_player.Pack.Worn.ContainsValue(c.Item.Id)).Take(14).ToList())
@@ -136,6 +137,7 @@ public partial class Main
 
     void BuyInMenu()
     {
+        PullWagonShop(); // the shelves as they stand, customers and all
         var h = WagonHouse;
         var options = _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).Select(c => c.Item.Id).Concat(h.Buying).Distinct().Order().Take(14)
             .Select(id => ($"{(h.Buying.Contains(id) ? "Stop buying" : "Buy in")} {Items.Get(id)?.Name ?? id}", (Action)(() =>

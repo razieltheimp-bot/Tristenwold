@@ -150,6 +150,7 @@ public partial class Main
                 }
                 var cost = LessonCost;
                 yield return (_guilds.LessonLevel >= _player.Hero.Level ? "Teach me. (You've had this level's lesson.)" : $"Teach me. ({cost} crowns for a skill point)", () => Lesson(person));
+                foreach (var o in RespecTalk(person)) yield return o; // and unpick the ability points spent, for a fee
                 var step = _guilds.Step(d.Id);
                 if (ClassQuests.For(_world, d, step) is { } trial)
                 {

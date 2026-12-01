@@ -230,6 +230,7 @@ public partial class Main
             if (_rank is null) { Unwedge(delta); TendSolo(delta); } // Ashgrip too: wedged three minutes, or penned ten, and he's set down in the nearest town
             CheckFlight(delta);
             TendLearning();
+            main.SpendScoresByLean(); // ability points, where his class leans
             if (hours > 0 && _session >= hours * 3600) { GD.PrintErr("[claude] That's the session. Saving and logging off."); Leave(); return; }
             if (!stub)
             {

@@ -69,13 +69,17 @@ public sealed class ReputationBook
     /// <summary>Something done, good or bad by its sign: where it's seen (if anywhere), and the country hears a share of it.</summary>
     public void Deed(int size, string? place)
     {
-        var moved = Weight(size) * Math.Sign(size);
+        var moved = Weight(size) * Math.Sign(size) * (size > 0 ? Charm : 1);
         if (place is not null) Towns[Key(place)] = Clamp(Own(place) + moved);
         Country = Clamp(Country + moved * CountryShare);
     }
 
+    /// <summary>How much further a good word goes for this hero than for most (their charisma). Set by the game; the bad travels as it always does.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public double Charm { get; set; } = 1;
+
     void Regard(string id, string name, double by)
     {
+        if (by > 0) by *= Charm;
         People[id] = Clamp(People.GetValueOrDefault(id) + by);
         Names[id] = name;
     }
