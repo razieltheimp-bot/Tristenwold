@@ -235,6 +235,12 @@ public static class Wire
     public const string ChatFeature = "chat1";
 
     /// <summary>
+    /// A server that keeps heroes' chests (see <see cref="Gameplay.HeroChests"/>) says so in its <see cref="Welcome"/>'s flags: it
+    /// works out what a break-in is worth and hands it over. Against an older one, a game does that itself.
+    /// </summary>
+    public const string ChestFeature = "chests1";
+
+    /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks
     /// 7, you sent 10. Update the mod.", worded from long ago) is read here and told the right way round.
     /// </summary>

@@ -768,6 +768,7 @@ public sealed partial class CityEconomy
             case "korrin_rescued": return Rescued(a.Item);
             case "carpentry" when a.Town is { Length: > 0 and <= 80 } built && Enum.IsDefined((CarpentryWork)a.N): return Carpentered(built, (CarpentryWork)a.N, a.Item);
             case "store_shut" when a.Contract is not null: return Stores.Remove(a.Contract);
+            case "chest_put" or "chest_take" or "chest_set": return ChestAct(a);
             case "store_buy" when a.Contract is not null && a.Item is not null: return StoreBuy(a.Contract, a.Item, crowns);
             case "store_sell" when a.Contract is not null && a.Item is not null: return StoreSell(a.Contract, a.Item, crowns);
             case "council_met" when a.Town is not null: return Meet(a.Town, a.Contract, items);

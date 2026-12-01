@@ -206,6 +206,7 @@ public partial class Main
     /// <summary>This hero put another player down: what's theirs for it.</summary>
     void TakeSpoils(HeroSpoils s)
     {
+        if (HeroChests.FromSpoils(s.From) is { } chest) { ChestSpoils(s, chest.Owner, chest.Place); return; } // a chest broken into, not a hero beaten
         foreach (var i in s.Items) _player.Pack.Add(i.Id, i.N);
         _player.Crowns += s.Crowns + s.GearCrowns + s.Bounty;
         _heroFeuds.Remove(s.From);

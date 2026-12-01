@@ -44,6 +44,8 @@ public sealed class PursuitBook
     /// <summary>The market stalls in the yards of the hero's colonies, by place (see Keeping.ColonyPlace): their shelves and tills, kept here while nobody's minding them; and which are open.</summary>
     public Dictionary<string, House> ColonyShops { get; set; } = [];
     public HashSet<string> ColonyShopsOpen { get; set; } = [];
+    /// <summary>The hero's own chests out in the world, by place (see HeroChests): the shared world has them, and this is the hero's copy, for a world that hasn't.</summary>
+    public Dictionary<string, Dictionary<string, int>> Chests { get; set; } = [];
     public List<Snare> Snares { get; set; } = [];
     public TreasureHunt? Hunt { get; set; }
     public Dictionary<string, double> WaryUntil { get; set; } = [];

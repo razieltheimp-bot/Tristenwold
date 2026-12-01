@@ -103,7 +103,7 @@ public sealed partial class ServerCore
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -117,6 +117,7 @@ public sealed partial class ServerCore
         outgoing.Add(new(asleep ? null : name, SleepersMessage()));
         if (away is not null) outgoing.Add(new(name, away));
         if (ChatFor(name) is { } said) outgoing.Add(said); // what's been said lately
+        outgoing.AddRange(MailFor(name)); // whose chests they broke into while this hero was away
         return outgoing;
     }
 

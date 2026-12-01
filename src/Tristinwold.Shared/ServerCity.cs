@@ -26,6 +26,9 @@ public sealed partial class ServerCore
                 || !State.Groups.TryGetValue(player, out var g) || g.Level > 0 && !World.Outclasses(dev, g.Level)) return [];
             t = t with { Action = begin with { Assault = new Assault { Town = a.Town, By = a.By, Name = dev.FullName, Kind = dev.BaseForm ?? dev.Kind, Level = dev.Level, Rank = (int)dev.Rank } } };
         }
+        // A hero's chests and shops are their own: nobody else fills, empties or shuts them. Breaking into one is another matter.
+        if (!CityEconomy.ChestActionAllowed(player, t.Action)) return [Refused(player, "That isn't yours.")];
+        if (t.Action.Kind == "chest_break") return BreakChest(player, t.Action);
         // A guild's rolls are its founder's to keep: anyone joins, asks or leaves only for themselves.
         var guild = t.Action.Kind.StartsWith("guild_", StringComparison.Ordinal);
         if (guild && !City.GuildActionAllowed(player, t.Action)) return [Refused(player, "Only the hall's founder can do that.")];

@@ -25,7 +25,8 @@ public partial class Main
     {
         var (h, me) = (_pursuits.House, _player.Company);
         if (_client?.Status == ClientStatus.Connected && !_sharedCity) return; // the server's copy hasn't arrived, and it may be newer
-        if (!h.IsHome || !h.Finished)
+        // A home, or a house with a chest in it (see HeroChests): the world keeps it, whether or not it's home.
+        if (!h.Finished || !h.IsHome && !h.Furniture.Contains("chest"))
         {
             if (_city.Stores.ContainsKey(me)) DoCity(CityAction.StoreShut(me));
             _storeSeen = null;
@@ -34,7 +35,7 @@ public partial class Main
         var store = _city.StoreOf(me);
         if (store is not null && _storeSeen is null) h.Mirror(store.House);
         var now = JsonSerializer.Serialize(h);
-        var workers = _bonds.Count(Homestead.Free);
+        var workers = h.IsHome ? _bonds.Count(Homestead.Free) : 0; // nobody waits at a house that isn't home
         if (store is null || now != _storeSeen && _storeSeen is not null || store.Workers != workers)
         {
             var lot = StoreLot(store is null ? _city.Stores.Count : 0);
