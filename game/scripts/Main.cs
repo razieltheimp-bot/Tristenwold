@@ -665,6 +665,7 @@ public partial class Main : Node3D
     public event Action<Message>? Received;
     public event Action<BattleReport>? FightEnded;
     public Hud HudNode => _hud;
+    public string CenterTextForTest => _hud.CenterText;
     Feuds _feuds = null!;
     public Feuds FeudsNode => _feuds;
     /// <summary>The shared world's deviants as the server last told it, if there's a server.</summary>
@@ -904,7 +905,7 @@ public partial class Main : Node3D
         if (!_player.Downed)
         {
             var use = near is null || _hud.Talking ? null : $"E: {near.Value.Verb}";
-            var attack = _hud.Talking ? null : AttackHint();
+            var attack = _hud.Talking ? null : AttackHint() ?? (use is null && _player.ClimbableAhead ? (TouchMode ? "Jump: climb" : "Space: climb") : null);
             _hud.Center(use is not null && attack is not null ? $"{use}\n{attack}" : use ?? attack ?? "");
         }
         if (Keys.Pressed("interact"))
@@ -1004,7 +1005,7 @@ public partial class Main : Node3D
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? LandAction(pos) ?? RoverAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>

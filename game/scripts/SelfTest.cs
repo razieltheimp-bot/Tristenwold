@@ -1535,8 +1535,14 @@ public partial class SelfTest(Main main) : Node
             by = p.ClimbsBy;
         }
         Check(by is not null, $"climbing gear lets anyone climb ({by})");
+        await Frames(60);
+        Check(!p.Climbing, "walking into a wall, even a climber only stops: climbing is something they do");
+        Check(main.CenterTextForTest.Contains("climb"), $"and they're told they can ({main.CenterTextForTest})");
+        Input.ActionPress("jump");
+        await Frames(2);
+        Input.ActionRelease("jump");
         await Until(() => p.Climbing, 3);
-        Check(p.Climbing, "walking into the wall, they take hold of it");
+        Check(p.Climbing, "jump at the wall, and they take hold of it");
         await Until(() => p.GlobalPosition.Y > ground + 3, 4);
         Check(p.GlobalPosition.Y > ground + 3, $"and climb it ({p.GlobalPosition.Y - ground:0.0} m up)");
         await Until(() => !p.Climbing, 6);
@@ -1559,6 +1565,10 @@ public partial class SelfTest(Main main) : Node
         eaved.LookAt(eaved.GlobalPosition + forward, Vector3.Up);
         await Frames(5);
         Input.ActionPress("move_forward");
+        await Frames(20);
+        Input.ActionPress("jump");
+        await Frames(2);
+        Input.ActionRelease("jump");
         await Until(() => p.Climbing, 3);
         Check(p.Climbing, "they take hold of a wall with a ledge over it");
         await Until(() => !p.Climbing, 4);
@@ -4824,15 +4834,18 @@ public partial class SelfTest(Main main) : Node
         Check(keeper is not null && main.VesselNode is { } ship && ship.OnDeck(keeper.GlobalPosition), "and stands on her deck to mind it");
         p.Pack.Add("iron_ingot", 6);
         main.PutOutForTest(Keeping.Ship, "iron_ingot", 6);
-        city.TendStores(Homestead.JobSeconds * 4 + 1);
+        city.TendStores(Homestead.CustomerSeconds * 2 + 1);
         var store = city.StoreOf(main.ShipShopKeyForTest);
-        Check(store is { House: var h } && h.Chest.GetValueOrDefault("iron_ingot") == 2 && h.Till == 4 * Homestead.SellsFor("iron_ingot"),
-            $"the ingots sell one customer at a time ({store?.House.Chest.GetValueOrDefault("iron_ingot")} left, {store?.House.Till} crowns in the till)");
+        Check(store is { House: var h } && h.Chest.GetValueOrDefault("iron_ingot") == 4 && h.Till == 2 * Homestead.SellsFor("iron_ingot"),
+            $"the ingots sell one passing customer at a time ({store?.House.Chest.GetValueOrDefault("iron_ingot")} left, {store?.House.Till} crowns in the till)");
+        city.TendStores(Homestead.CustomerSeconds * 10);
+        Check(store is { House: var kept } && kept.Chest.GetValueOrDefault("iron_ingot") == Homestead.ShelfReserve && kept.Till == 3 * Homestead.SellsFor("iron_ingot"),
+            $"and they never take the last few: those are kept for heroes ({store?.House.Chest.GetValueOrDefault("iron_ingot")} left)");
         if (keeper is not null)
         {
             var purse = p.Crowns;
             main.Talk(keeper);
-            Check(main.HudNode.Choose("I'll take the takings") && p.Crowns == purse + 4 * Homestead.SellsFor("iron_ingot"), "and the takings are yours");
+            Check(main.HudNode.Choose("I'll take the takings") && p.Crowns == purse + 3 * Homestead.SellsFor("iron_ingot"), "and the takings are yours");
             main.HudNode.EndTalk();
             // Crowns left in the till for safe keeping, and taken back out.
             p.Crowns = 2712;
@@ -4855,13 +4868,13 @@ public partial class SelfTest(Main main) : Node
         }
         city.Stores.Remove(main.ShipShopKeyForTest); // the world's lost her shop (a server restarted, or she tied up offline)
         main.RestoreShopsForTest();
-        Check(city.StoreOf(main.ShipShopKeyForTest) is { Ship: true, House.Chest: var lost } && lost.GetValueOrDefault("iron_ingot") == 2, "lost by the world, her shop goes back up where she lies, the shelves as they were");
+        Check(city.StoreOf(main.ShipShopKeyForTest) is { Ship: true, House.Chest: var lost } && lost.GetValueOrDefault("iron_ingot") == Homestead.ShelfReserve, "lost by the world, her shop goes back up where she lies, the shelves as they were");
         main.BoardVesselForTest();
         Check(city.StoreOf(main.ShipShopKeyForTest) is null && main.KeeperForTest(lad) is null, "taking her out shuts the shop, and Tobin goes below");
         main.RestoreShopsForTest();
         Check(city.StoreOf(main.ShipShopKeyForTest) is null, "and isn't put back up while she's under way");
         main.LeaveVesselForTest();
-        Check(city.StoreOf(main.ShipShopKeyForTest) is { House.Chest: var c } && c.GetValueOrDefault("iron_ingot") == 2, "tied up again, the shop opens where she lies, the shelves as they were");
+        Check(city.StoreOf(main.ShipShopKeyForTest) is { House.Chest: var c } && c.GetValueOrDefault("iron_ingot") == Homestead.ShelfReserve, "tied up again, the shop opens where she lies, the shelves as they were");
         main.StopKeepingForTest(lad);
         Check(lad.Keeps is null && city.StoreOf(main.ShipShopKeyForTest) is null, "and brought back, Tobin shuts up shop");
         foreach (var c2 in p.Companions().ToList()) c2.QueueFree();
@@ -5789,10 +5802,10 @@ public partial class SelfTest(Main main) : Node
         var keeper = main.KeeperForTest(lad);
         Check(city.StoreOf(main.ColonyShopKeyForTest) is { Stall: true } && keeper is not null && main.ColonyStallDrawnForTest
             && main.ColonyStallForTest is { } stall && keeper.GlobalPosition.DistanceTo(stall) < 4, $"Wyn sets up the stall in the colony's yard and stands at it (store {city.StoreOf(main.ColonyShopKeyForTest) is { Stall: true, Open: true }}, keeper {keeper?.GlobalPosition}, stall drawn {main.ColonyStallDrawnForTest} at {main.ColonyStallForTest})");
-        p.Pack.Add("pine_log", 5);
-        main.PutOutForTest(Keeping.Colony, "pine_log", 5);
-        city.TendStores(Homestead.JobSeconds * 3 + 1);
-        Check(city.StoreOf(main.ColonyShopKeyForTest) is { House: var stallHouse } && stallHouse.Chest.GetValueOrDefault("pine_log") == 2 && stallHouse.Till == 3 * Homestead.SellsFor("pine_log"),
+        p.Pack.Add("pine_log", 8);
+        main.PutOutForTest(Keeping.Colony, "pine_log", 8);
+        city.TendStores(Homestead.CustomerSeconds * 3 + 1);
+        Check(city.StoreOf(main.ColonyShopKeyForTest) is { House: var stallHouse } && stallHouse.Chest.GetValueOrDefault("pine_log") == 5 && stallHouse.Till == 3 * Homestead.SellsFor("pine_log"),
             "and the colony's customers buy off it, one at a time, while you're away");
         main.StopKeepingForTest(lad);
         Check(city.StoreOf(main.ColonyShopKeyForTest) is null && !main.ColonyStallDrawnForTest, "brought back, Wyn packs the stall away");

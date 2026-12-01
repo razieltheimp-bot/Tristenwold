@@ -75,7 +75,13 @@ public abstract partial class Fighter : CharacterBody3D
     /// <summary>Deeper than this, you swim: you float with your head above water.</summary>
     public const float SwimDepth = 1.3f;
 
-    public bool Swimming => Depth > SwimDepth;
+    public bool Swimming => Depth > SwimDepth && !OnADeck;
+
+    /// <summary>
+    /// On a ship's planks out on the open sea (see <see cref="City.Decks"/>): her decks lie low, below the waterline a
+    /// way, and whoever stands on them is aboard her, not in the water.
+    /// </summary>
+    public bool OnADeck => City.Decks?.Invoke(GlobalPosition) is { } deck && GlobalPosition.Y > deck - 0.8f;
 
     /// <summary>Walks up a kerb, a step or a lip in the ground rather than stopping dead at it (the hero does).</summary>
     protected bool StepsUp { get; set; }
@@ -122,7 +128,7 @@ public abstract partial class Fighter : CharacterBody3D
             return;
         }
         var v = Velocity;
-        var swimming = Depth > SwimDepth - 0.1f && _breaching <= 0;
+        var swimming = Depth > SwimDepth - 0.1f && _breaching <= 0 && !OnADeck;
         var want = new Vector2(horizontal.X, horizontal.Z) * (swimming ? 0.55f : 1);
         var now = new Vector2(v.X, v.Z);
         var rate = want.LengthSquared() > now.LengthSquared() * 0.98f && want.LengthSquared() > 0.01f ? Speeding : Stopping;

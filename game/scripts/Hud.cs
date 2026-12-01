@@ -789,6 +789,7 @@ public partial class Hud : CanvasLayer
     }
 
     public void Center(string text) => _center.Text = text;
+    public string CenterText => _center.Text;
 
     /// <summary>The companions following, one line each.</summary>
     public void Party(IEnumerable<string> lines) => _party.Text = string.Join("\n", lines);

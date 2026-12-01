@@ -447,6 +447,7 @@ public partial class Player : Fighter
         {
             var speed = (sprint ? SprintSpeed : WalkSpeed) * (float)Stats.SpeedMult * (Burdened ? 0.7f : 1);
             if (sprint && input != Vector2.Zero && Class.Id != "Thief") Stats.Spend(AttackKind.Weapon, 15 * delta);
+            if (Keys.Pressed("jump")) _climbAsked = Now; // at a wall, jump is what takes hold of it (see Grip)
             if (Keys.Pressed("jump") && !IsOnFloor() && !Swimming && CanJet && !_jetting && _suitLeft > LandingReserve + 2)
             {
                 // Ignition: the furnace roars, the construct kicks off the air, and from here every second aloft burns three of the suit's.
@@ -1631,19 +1632,50 @@ public partial class Player : Fighter
     public string? ClimbsBy => Gameplay.Climbing.Why(Hero.Classes, Race.Id, Form ?? _hybrid, _possessing && _hybrid is null && Hero.Knows("EtherAeronaut"),
         Companions().Count(c => c.Bond?.Role == BondRole.Mite), Pack.Count(Gameplay.Climbing.Gear) > 0);
 
-    /// <summary>Walking into a wall or a cliff, for a hero who can: they take hold of it.</summary>
+    /// <summary>
+    /// Climbing is something a hero does, not something that happens to them: Jump at a wall or a cliff they can climb
+    /// takes hold of it (pushing towards it or just facing it). Walking into one only stops them, as it would anyone.
+    /// The bot that plays itself (<see cref="AutoClimb"/>) still takes hold as it walks into one.
+    /// </summary>
+    public bool AutoClimb { get; set; }
+    double _climbAsked = -1e9;
+
+    /// <summary>A climbable wall right in front of the hero, facing it, and a hero who can climb (for the "climb" prompt).</summary>
+    public bool ClimbableAhead => !_climbing && !Swimming && Mount is null && ClimbsBy is not null && WallHit(-Figure.GlobalTransform.Basis.Z, 1.0f) is { } n && Mathf.Abs(n.Y) <= 0.6f && WallAhead(-n, 1.3f);
+
     void Grip(Vector3 dir)
     {
-        if (dir == Vector3.Zero || Swimming || Mount is not null || Now < _regripAt || !IsOnWall()) return;
-        var n = GetWallNormal();
-        if (Mathf.Abs(n.Y) > 0.6f || dir.Dot(-n with { Y = 0 }) < 0.6f) return;
+        var asked = Now - _climbAsked < 0.4;
+        if (!AutoClimb && !asked || Swimming || Mount is not null || Now < _regripAt) return;
+        Vector3 n;
+        if (asked)
+        {
+            var way = dir != Vector3.Zero ? dir : -Figure.GlobalTransform.Basis.Z; // the way they're pushing, or facing
+            if (WallHit(way, 1.0f) is not { } hit || Mathf.Abs(hit.Y) > 0.6f) return;
+            n = hit;
+        }
+        else
+        {
+            if (dir == Vector3.Zero || !IsOnWall()) return;
+            n = GetWallNormal();
+            if (Mathf.Abs(n.Y) > 0.6f || dir.Dot(-n with { Y = 0 }) < 0.6f) return;
+        }
         if (!WallAhead(-n, 1.3f)) return; // only a kerb or a crate, below the chest: they step or jump up it
         if (ClimbsBy is not { } by) return;
+        _climbAsked = -1e9;
         _climbing = true;
         _wallNormal = (n with { Y = 0 }).Normalized();
         _offWall = 0;
         _stalled = 0;
         if (!_toldClimb) { _toldClimb = true; Said?.Invoke($"You climb, by {by}: forward to go up, sideways along, jump to push off."); }
+    }
+
+    /// <summary>The face of whatever's straight ahead at this height, within reach: its normal, or null.</summary>
+    Vector3? WallHit(Vector3 way, float height)
+    {
+        var from = GlobalPosition + Vector3.Up * height;
+        var hit = GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(from, from + (way with { Y = 0 }).Normalized() * 1.2f, CollisionMask, [GetRid()]));
+        return hit.Count > 0 ? (Vector3)hit["normal"] : null;
     }
 
     /// <summary>On the wall: up, down and along it, holding on; over the top when it runs out; off it with a jump. It tires them.</summary>

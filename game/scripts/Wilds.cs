@@ -156,36 +156,60 @@ public partial class Wilds(Main main, WorldGen world, Terrain terrain) : Node
     }
 }
 
-/// <summary>A hawk circling high over the land: life overhead. It never comes down to fight.</summary>
+/// <summary>
+/// A hawk circling high over the land: life overhead. It never comes down to fight. Life-sized, and always well above
+/// the ground under it and the hero (who may have climbed a hill since it was put there), in wide slow circles, gliding
+/// with now and then a few wingbeats; one that drifts close to the camera fades out rather than filling the view.
+/// </summary>
 public partial class Hawk : Node3D
 {
+    /// <summary>How high over the ground beneath it, and over the hero, it keeps; how near the camera it may come.</summary>
+    public const float Above = 45, AboveHero = 40, CameraGap = 25;
     Vector3 _centre;
-    float _radius, _angle, _speed;
+    float _radius, _angle, _speed, _height;
+    double _beatAt;
+    Body _body = null!;
 
     public static Hawk Create(Vector3 ground, long seed)
     {
         var rng = new Tristinwold.Deviant.Rng((ulong)seed);
         var h = new Hawk
         {
-            _centre = ground + new Vector3(0, 22 + (float)rng.NextDouble() * 14, 0),
-            _radius = 14 + (float)rng.NextDouble() * 16,
+            _centre = ground,
+            _height = Above + (float)rng.NextDouble() * 20,
+            _radius = 28 + (float)rng.NextDouble() * 22,
             _angle = (float)(rng.NextDouble() * Mathf.Tau),
-            _speed = 7 + (float)rng.NextDouble() * 3,
+            _speed = 5 + (float)rng.NextDouble() * 2,
+            _beatAt = rng.NextDouble() * 6,
         };
-        var body = Body.For("hawk");
-        body.Scale = Vector3.One * 2.2f; // a little larger than life, so it reads from the ground
-        h.AddChild(body);
-        body.Move(3, false, false);
+        h._body = Body.For("hawk");
+        h._body.Scale = Vector3.One * 1.1f; // life-sized: a speck to watch, not a shape across the sky
+        h.AddChild(h._body);
+        h._body.Move(1, false, false);
         return h;
     }
 
+    double _clock;
+
     public override void _Process(double delta)
     {
+        _clock += delta;
         _angle += _speed / _radius * (float)delta;
-        var at = _centre + new Vector3(Mathf.Cos(_angle), Mathf.Sin(_angle * 0.37f) * 0.15f, Mathf.Sin(_angle)) * _radius;
+        var flat = _centre + new Vector3(Mathf.Cos(_angle), 0, Mathf.Sin(_angle)) * _radius;
+        // High over whatever's under it now, and over the hero wherever they've got to.
+        var floor = City.FloorAt(flat);
+        var hero = GetViewport()?.GetCamera3D()?.GlobalPosition.Y ?? floor;
+        var y = Mathf.Max(floor + _height, hero + AboveHero) + Mathf.Sin(_angle * 0.37f) * 1.5f;
+        var at = flat with { Y = Mathf.Lerp(Position.Y == 0 ? y : Position.Y, y, (float)Math.Min(1, delta * 0.8)) };
         var ahead = _centre + new Vector3(Mathf.Cos(_angle + 0.1f), 0, Mathf.Sin(_angle + 0.1f)) * _radius;
         Position = at;
         LookAt(ahead with { Y = at.Y }, Vector3.Up);
-        Rotation = Rotation with { Z = -0.35f }; // banking into the turn
+        Rotation = Rotation with { Z = -0.25f }; // banking gently into the turn
+        // Gliding, with a few wingbeats every so often.
+        var beating = _clock > _beatAt && _clock < _beatAt + 1.4;
+        if (_clock > _beatAt + 1.4) _beatAt = _clock + 4 + GD.Randf() * 5;
+        _body.Move(beating ? 4 : 0.6f, false, false);
+        // Never across the camera.
+        if (GetViewport()?.GetCamera3D() is { } cam) _body.Visible = cam.GlobalPosition.DistanceTo(GlobalPosition) > CameraGap;
     }
 }

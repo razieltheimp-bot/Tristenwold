@@ -162,6 +162,7 @@ public partial class Main
             ShipShopUnderWay(false);
         }
         ship.Halt();
+        (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z); // she lies here now: off the wheel or not, she's not to be drawn back at her old mooring
         _sea.Damage(Knocks.Grapple);
         StartFight(r, ship);
         _hud.Toast($"Grapples! {Capital(r.Rover.Ship)} is alongside, and {r.Rover.Crew} are coming over the rail with {r.Rover.Captain} at their head. All hands!", 8);
@@ -226,6 +227,7 @@ public partial class Main
             ShipShopUnderWay(false);
         }
         ship.Halt();
+        (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z); // left where she lies while the hero's on the other deck
         CrewAtEase();
         if (r.Now is not RoverShip.Doing.Grappled) r.Now = RoverShip.Doing.Held;
         var fresh = !r.CrewOut;
@@ -242,12 +244,7 @@ public partial class Main
     {
         if (_fight is not { } r) return;
         foreach (var e in _rovingCrew.Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Carried && e.Swimming).ToList())
-        {
-            GD.Print($"[seatrace] overboard {e.Stats.Name} at {e.GlobalPosition}");
             e.QueueFree(); // over the side, and gone in the swell
-        }
-        foreach (var e in _rovingCrew.Where(e => !IsInstanceValid(e) || e.State == EnemyState.Dead || e.IsQueuedForDeletion()))
-            GD.Print($"[seatrace] gone: valid {IsInstanceValid(e)}{(IsInstanceValid(e) ? $" state {e.State} queued {e.IsQueuedForDeletion()} at {e.GlobalPosition} hp {e.Stats.Health}" : "")}");
         _rovingCrew.RemoveAll(e => !IsInstanceValid(e) || e.State == EnemyState.Dead || e.IsQueuedForDeletion());
         if (!IsInstanceValid(r)) { EndFight(); return; }
         var ship = _vessel is { } v && IsInstanceValid(v) ? v : null;
@@ -276,7 +273,6 @@ public partial class Main
     /// <summary>The captain and the crew are down: the captain's chest is the hero's, and the ship is left to drift.</summary>
     void Victory(RoverShip r)
     {
-        GD.Print("[seatrace] Victory");
         var (crowns, goods) = r.Rover.Chest(_lootRng);
         _player.Crowns += crowns;
         Take(goods);
@@ -294,7 +290,6 @@ public partial class Main
     /// <summary>The hero's down on their own deck: the boarders strip her hold and cast off.</summary>
     void Plundered(RoverShip r)
     {
-        GD.Print("[seatrace] Plundered");
         ClearRovingCrew();
         _sea.Hold.Clear();
         if (IsInstanceValid(r)) r.Now = RoverShip.Doing.Leaving;
@@ -387,7 +382,6 @@ public partial class Main
     /// </summary>
     void Wreck(OwnVessel ship)
     {
-        GD.Print("[seatrace] Wreck");
         var taker = _fight;
         ClearRovingCrew();
         if (taker is not null && IsInstanceValid(taker)) taker.Now = RoverShip.Doing.Leaving;

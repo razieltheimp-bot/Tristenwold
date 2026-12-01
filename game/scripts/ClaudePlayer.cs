@@ -97,6 +97,7 @@ public partial class Main
             StartLearning(); // habits, memory and dreams (Vann's court and Ashgrip)
             if (_gemini) GD.PrintErr($"[claude] Gemini's in charge ({(stub ? "from now" : "after Claude's minutes")}): it checks in every {CheckInMinutes:0.#} minutes to look things over and redo the plan, and it decides every fight (at most one call every {GeminiGap} seconds; the simple brain fills in between). {_geminiUsed.GetValueOrDefault(GeminiLite)} of its {GeminiCap} free calls used today.");
             P.Said += s => Heard(s);
+            P.AutoClimb = true; // it takes hold of walls as it walks into them; a player presses jump
             foreach (var line in CharacterSheet().Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)) GD.PrintErr($"[claude] knows: {line}");
             GD.PrintErr(stub
                 ? $"[claude] Playing {P.Stats.Name} with the simple brain (no Claude, nothing to pay){(hours > 0 ? $" for {hours:0.#} hours" : " until the game is closed")}."

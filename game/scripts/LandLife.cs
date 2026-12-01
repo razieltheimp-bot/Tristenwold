@@ -94,7 +94,7 @@ public partial class Main
         }
         if (found is not { } at) return null;
         _terrain.EnsureAround(at, 1);
-        var barbarian = Brigands.Barbarian(_world.BiomeAt(at.X, at.Z));
+        var barbarian = Brigands.Barbarian(_world.BiomeAt(pos.X, pos.Z)); // the country the hero's travelling through, not the far side of a border 44 m off
         var level = Brigands.Level(_player.Hero.Level, at.X, at.Z);
         var n = Brigands.Size(level, at.X, at.Z, _bandRng);
         var (chief, man) = Brigands.Kinds(barbarian);
