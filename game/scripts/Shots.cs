@@ -1803,7 +1803,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
                 {
                     var (x, z) = (Math.Cos(a) * r, Math.Sin(a) * r);
                     var y = w.Height(x, z);
-                    if (w.BiomeAt(x, z, y) != biome || y < WorldGen.WaterLevel + 2 || w.SettlementsNear(x, z, 140).Any() || w.Highways.OnRoad(x, z)) continue;
+                    if (w.BiomeAt(x, z, y) != biome || y < WorldGen.WaterLevel + 2 || w.SettlementsNear(x, z, 140).Any() || w.Highways.OnRoad(x, z) || Northwood.Inside(x, z)) continue;
                     if (Math.Abs(w.Height(x + 6, z) - y) > 1.5 || Math.Abs(w.Height(x, z + 6) - y) > 1.5) continue;
                     spot = new Vector3((float)x, (float)y, (float)z);
                 }
@@ -1812,11 +1812,13 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             p.GlobalPosition = at + new Vector3(0, 1, 0);
             for (var i = 0; i < 40; i++) { terrain.Update(at, 4); await Frames(2); }
             await Frames(30);
+            main.HudNode.EndTalk(); // whoever's come to talk can wait
+            main.HudNode.Visible = false; // the grass, not the panels
             var name = biome == Biome.PineForest ? "meadow-pine" : "meadow-autumn";
             async Task From(string what, Vector3 eye, Vector3 look)
             {
-                cam.GlobalPosition = eye with { Y = (float)w.Height(eye.X, eye.Z) + eye.Y };
-                cam.LookAt(look with { Y = (float)w.Height(look.X, look.Z) + look.Y }, Vector3.Up);
+                cam.GlobalPosition = eye with { Y = City.FloorAt(eye) + eye.Y };
+                cam.LookAt(look with { Y = City.FloorAt(look) + look.Y }, Vector3.Up);
                 cam.MakeCurrent();
                 await Shot($"{name}-{what}");
             }

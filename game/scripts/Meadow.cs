@@ -12,7 +12,7 @@ namespace Tristinwold.Game;
 public static class Meadow
 {
     /// <summary>A tuft: this many blades, each three segments up to a point, in a clump about this wide.</summary>
-    public static Mesh Tuft(int seed = 11, int blades = 14, float spread = 0.28f)
+    public static Mesh Tuft(int seed = 11, int blades = 22, float spread = 0.48f)
     {
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
@@ -22,12 +22,12 @@ public static class Meadow
             var a = (float)(rng.NextDouble() * Mathf.Tau);
             var r = spread * Mathf.Sqrt((float)rng.NextDouble());
             var foot = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
-            var height = 0.32f + (float)rng.NextDouble() * 0.5f;
+            var height = 0.26f + (float)rng.NextDouble() * 0.36f;
             var lean = Mathf.Cos(a) * 0.5f + (float)rng.NextDouble() * 0.6f; // leaning outward, mostly
             var leanDir = new Vector3(Mathf.Cos(a + (float)(rng.NextDouble() - 0.5)), 0, Mathf.Sin(a + (float)(rng.NextDouble() - 0.5))).Normalized();
             var face = (float)(rng.NextDouble() * Mathf.Tau);
             var side = new Vector3(Mathf.Cos(face), 0, Mathf.Sin(face));
-            var width = 0.022f + (float)rng.NextDouble() * 0.02f;
+            var width = 0.028f + (float)rng.NextDouble() * 0.022f;
             var shade = 0.86f + (float)rng.NextDouble() * 0.14f;
             Blade(st, foot, height, leanDir * lean * height * 0.6f, side, width, shade, petal: false);
         }
@@ -63,10 +63,10 @@ public static class Meadow
     /// <summary>One blade: a strip that narrows to a point and curves over as it goes up. UV.y is how far up it is; UV.x 2 marks a petal.</summary>
     static void Blade(SurfaceTool st, Vector3 foot, float height, Vector3 lean, Vector3 side, float width, float shade, bool petal)
     {
-        float[] ts = [0, 0.38f, 0.72f, 1];
+        float[] ts = [0, 0.55f, 1]; // two segments: a quad and a point, cheap enough to grow thick
         Vector3 At(float t) => foot + lean * t * t + new Vector3(0, height * t * (1 - 0.18f * t * t), 0);
         float Wide(float t) => width * Mathf.Pow(1 - t, 0.7f);
-        Color Tone(float t) => new(shade * Mathf.Lerp(0.42f, 1f, t), shade * Mathf.Lerp(0.42f, 1f, t), shade * Mathf.Lerp(0.42f, 1f, t));
+        Color Tone(float t) => new(shade * Mathf.Lerp(0.6f, 1f, t), shade * Mathf.Lerp(0.6f, 1f, t), shade * Mathf.Lerp(0.6f, 1f, t)); // a little darker at the root, not black
         var u = petal ? 2f : 0f;
         for (var i = 0; i < ts.Length - 1; i++)
         {
@@ -130,8 +130,8 @@ public static class Meadow
                 float wave = sin(dot(root.xz, vec2(0.11, 0.07)) - TIME * 1.3) * 0.5 + 0.5;
                 float flutter = sin(TIME * 3.1 + root.x * 1.7 + root.z * 1.3);
                 float bend = up * up;
-                VERTEX.x += (0.06 + wave * 0.16 + flutter * 0.025) * bend;
-                VERTEX.z += (0.03 + wave * 0.08 + flutter * 0.02) * bend;
+                VERTEX.x += (0.04 + wave * 0.1 + flutter * 0.02) * bend;
+                VERTEX.z += (0.02 + wave * 0.05 + flutter * 0.015) * bend;
                 sway_light = wave;
                 // Lit like a soft mound, not blade by blade: no dark backs.
                 NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.75));
@@ -163,7 +163,7 @@ public static class Meadow
                 ROUGHNESS = 0.78;
                 SPECULAR = 0.25;
                 BACKLIGHT = c * 0.55;
-                AO = mix(0.5, 1.0, up);
+                AO = mix(0.7, 1.0, up);
                 AO_LIGHT_AFFECT = 0.5;
             }
             """,

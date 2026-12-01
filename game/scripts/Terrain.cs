@@ -187,8 +187,8 @@ public partial class Terrain(WorldGen world) : Node3D
     /// <summary>The grass and flowers wild colours by the ground they grow on (the blades darken towards the root themselves).</summary>
     static Color GrassTint(Biome b) => b switch
     {
-        Biome.AutumnForest => new Color("#a6a24e"), Biome.Marsh => new Color("#5f8c3c"), Biome.Tundra => new Color("#a4a274"),
-        Biome.Crags => new Color("#808c58"), _ => new Color("#6a9c44"),
+        Biome.AutumnForest => new Color("#9fae52"), Biome.Marsh => new Color("#6c9a44"), Biome.Tundra => new Color("#a8ac7c"),
+        Biome.Crags => new Color("#8a9a5e"), _ => new Color("#7cae4e"),
     };
 
     /// <summary>The wildflowers' colours: each patch of them is mostly one.</summary>
@@ -203,7 +203,7 @@ public partial class Terrain(WorldGen world) : Node3D
         var (x0, z0) = (cx * ChunkSize, cz * ChunkSize);
         var biome = world.BiomeAt(x0 + ChunkSize / 2, z0 + ChunkSize / 2);
         var count = biome switch { Biome.Marsh => 900, Biome.AutumnForest => 800, Biome.PineForest => 900, Biome.Tundra => 420, Biome.Crags => 200, _ => 0 };
-        count = (int)(count * 0.45f * GrassDensity); // each tuft is a clump of blades
+        count = (int)(count * 1.0f * GrassDensity); // each tuft is a clump of blades: enough of them to make a meadow, not a few tussocks
         var clear = world.SettlementsNear(x0 + ChunkSize / 2, z0 + ChunkSize / 2, ChunkSize).ToList();
         var lairs = LairsNear(x0, z0);
         var tufts = new List<(Transform3D, Color)>();
@@ -214,7 +214,7 @@ public partial class Terrain(WorldGen world) : Node3D
             var (wx, wz) = (x0 + lx, z0 + lz);
             // Grass grows in drifts and patches, not evenly: thin where the patch noise is low, tall and thick where it's high.
             var patch = Noise.Value(world.Seed + 77, wx / 9, wz / 9);
-            if (patch < -0.2 && rng.NextDouble() < 0.75) continue;
+            if (patch < -0.35 && rng.NextDouble() < 0.6) continue;
             if (wx * wx + wz * wz < 112 * 112 || clear.Any(s => s.DistanceTo(wx, wz) < s.Radius * 0.8) || lairs.Any(r => r.DistanceTo(wx, wz) < 22)) continue;
             if (world.Highways.OnRoad(wx, wz) || wx < 400 && wz < 60 && Northwood.OnPath(wx, wz)) continue; // trodden bare
             var y = world.Height(wx, wz);
@@ -228,7 +228,7 @@ public partial class Terrain(WorldGen world) : Node3D
             tint = tint.Lerp(new Color(tint.R * 1.18f, tint.G * 1.06f, tint.B * 0.7f), (float)gold);
             var shade = (float)rng.NextDouble() * 0.1f - 0.05f;
             var tall = (float)Math.Clamp((patch - 0.05) * 2.2, 0, 1);
-            var scale = 0.62f + (float)rng.NextDouble() * 0.45f + tall * 0.55f;
+            var scale = 0.55f + (float)rng.NextDouble() * 0.35f + tall * 0.6f; // a short sward, tall in the drifts
             var basis = Basis.Identity.Scaled(new Vector3(scale, scale * (0.9f + (float)rng.NextDouble() * 0.25f), scale)).Rotated(Vector3.Up, (float)rng.NextDouble() * Mathf.Tau);
             tufts.Add((new Transform3D(basis, new Vector3((float)lx, (float)y - 0.04f, (float)lz)), new Color(tint.R + shade, tint.G + shade, tint.B + shade)));
             // Wildflowers in the meadow patches, a colour to a patch.
