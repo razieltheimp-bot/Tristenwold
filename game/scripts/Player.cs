@@ -83,7 +83,8 @@ public partial class Player : Fighter
     double _actingUntil, _downTimer, _rage, _poison;
     bool _smoke;
     int _combo, _notes;
-    double _stride, _airborne, _wingbeat;
+    double _stride, _airborne, _wingbeat, _stroke;
+    bool _wasSwimming;
     Enemy? _noted;
 
     public Camera3D Camera { get; private set; } = null!;
@@ -496,8 +497,19 @@ public partial class Player : Fighter
         if (Keys.Pressed("stealth")) Hide();
     }
 
-    /// <summary>Set by the game while a fight is on, for regeneration.</summary>
-    public bool InFight { get; set; }
+    /// <summary>Set by the game while a fight is on, for regeneration. A blade comes out of its sheath as one starts, and goes back when it's over.</summary>
+    public bool InFight
+    {
+        get => _inFight;
+        set
+        {
+            if (value == _inFight) return;
+            _inFight = value;
+            if (Pack.WornIn(Slot.Weapon) is { Grip: Tristinwold.Gameplay.Grip.OneHand or Tristinwold.Gameplay.Grip.TwoHand } && !Downed && IsInsideTree())
+                Sound.At(value ? "melee/draw" : "melee/sheathe", GlobalPosition + Vector3.Up, value ? -6 : -12, range: 20);
+        }
+    }
+    bool _inFight;
 
     /// <summary>Set while talking or reading the map: no walking off mid-sentence.</summary>
     public bool Frozen { get; set; }
@@ -1311,7 +1323,8 @@ public partial class Player : Fighter
         if (target.State == EnemyState.Dead) return 0;
         if (attack == AttackKind.Weapon) baseDamage += Pack.Power * GearCounts; // a forged weapon's own bite (three times over in a half-form)
         var damage = Stats.Outgoing(attack, baseDamage, _rng, out var crit);
-        if (attack == AttackKind.Weapon && !crit && !sureCrit && _rng.Chance(Forging.Glances(Pack.ToHit))) damage *= Forging.GlanceDamage; // it only glances
+        _glanced = false;
+        if (attack == AttackKind.Weapon && !crit && !sureCrit && _rng.Chance(Forging.Glances(Pack.ToHit))) { damage *= Forging.GlanceDamage; _glanced = true; } // it only glances
         if ((sureCrit || _smoke) && !crit) { damage *= 2; crit = true; }
         _smoke = false;
         if (Hidden) // out of the shadows: a sneak attack, and they've seen you now
@@ -1358,12 +1371,42 @@ public partial class Player : Fighter
         LastStruck = target;
         _struckAt[target] = Now;
         var result = target.TakeHit(damage, kind, attack, crit, this);
-        if (attack == AttackKind.Weapon && GetParent() is { } world) // where the blow lands
-            Effects.Impact(world, target.GlobalPosition + Vector3.Up * (float)Math.Max(0.8, target.Kind.Height * 0.55), target.GlobalPosition - GlobalPosition, kind, crit);
+        if (attack == AttackKind.Weapon && GetParent() is { } world) // where the blow lands, and what it sounds like landing
+            Effects.Impact(world, target.GlobalPosition + Vector3.Up * (float)Math.Max(0.8, target.Kind.Height * 0.55), target.GlobalPosition - GlobalPosition, kind, crit, BlowSound(target));
+        _glanced = false;
         Struck?.Invoke(target, result, kind);
         if (result.Healed > 0) Said?.Invoke($"{target.Stats.Name} drinks the {kind.ToString().ToLowerInvariant()}!");
         if (result.Reflected > 0) Said?.Invoke($"{target.Stats.Name} turns the blow back on you.");
         return result;
+    }
+
+    bool _glanced;
+
+    /// <summary>
+    /// What a blow of the hero's sounds like landing: a fist is a fist; a blade that only glances off an armed foe
+    /// rings on their blade (they turned it); otherwise it's what the blade meets: flesh, plate, bone, stone or bark.
+    /// </summary>
+    string? BlowSound(Enemy target)
+    {
+        if (Class.Id == "MartialArtist" && Pack.WornIn(Slot.Weapon) is null) return null;
+        if (_glanced && Voices.Armed(target.Kind)) return "melee/clash";
+        return Voices.BlowOn(target.Kind) is var s && s != "melee/hit" ? s : null;
+    }
+
+    /// <summary>The self-test fixes the odds a shield catches a blow (sound only: the shield's worth is in its armour).</summary>
+    public static double? BlockOdds { get; set; }
+
+    /// <summary>
+    /// The sound of a blow taken: caught on a shield now and then (always behind a raised one, a Shield Wall),
+    /// wood or metal by the shield; turned by forged armour, a ring of steel on steel against a blade; else flesh.
+    /// </summary>
+    string? TakenSound(Enemy from, bool deflected)
+    {
+        var shield = Pack.WornIn(Slot.Offhand);
+        if (Voices.IsShield(shield) && _rng.Chance(BlockOdds ?? (Stats.Statuses.Contains(AutoStatus.Protect) ? 0.8 : 0.35)))
+            return Voices.BlockOn(shield!);
+        if (deflected) return Voices.Armed(from.Kind) ? "melee/clash" : "melee/hit_metal";
+        return Pack.WornIn(Slot.Body)?.Metal == true && _rng.Chance(0.4) ? "melee/hit_metal" : null;
     }
 
     /// <summary>A blow from a foe: a martial artist may slip it; rage leaves you open; a paladin's devotion turns some.</summary>
@@ -1391,7 +1434,8 @@ public partial class Player : Fighter
         if (_rage > 0) damage *= 1.2;
         if (Class.Id == "Paladin") damage *= 1 - Class.Passive.Power * Hero.Power("devotion");
         damage *= 1 - Math.Min(Forging.MostBlock, Pack.Ability("block"));
-        if (attack == AttackKind.Weapon && _rng.Chance(Math.Min(Forging.MostDeflect, Pack.Ability("deflect")) / 100)) damage *= Forging.GlanceDamage; // armour that turns a blow
+        var deflected = attack == AttackKind.Weapon && _rng.Chance(Math.Min(Forging.MostDeflect, Pack.Ability("deflect")) / 100);
+        if (deflected) damage *= Forging.GlanceDamage; // armour that turns a blow
         if (Hull is { } hull) hull(damage, kind, attack, crit, from); // the plates take it, and the hero's only shaken
         else Stats.TakeHit(damage, kind, attack, crit, from.Stats);
         if (Stats.Dead && Pack.Ability("undying") > 0 && Now >= _undyingAt) // the blade holds you at the edge, once a day
@@ -1404,7 +1448,7 @@ public partial class Player : Fighter
         if (Pack.Ability("thorns") is > 0 and var thorns && attack == AttackKind.Weapon && from.State != EnemyState.Dead)
             Hit(from, damage * Math.Min(Forging.MostThorns, thorns), DamageKind.Physical, AttackKind.Spell, false);
         if (_rng.Chance(0.35) || crit) Sound.At("creature/hurt_hero", GlobalPosition + Vector3.Up, -4, Appearance?.Size > 1.15 ? 0.8f : Appearance?.Size < 0.85 ? 1.25f : 1);
-        if (attack == AttackKind.Weapon && GetParent() is { } world) Effects.Impact(world, GlobalPosition + Vector3.Up * 1.1f, GlobalPosition - from.GlobalPosition, DamageKind.Physical, crit);
+        if (attack == AttackKind.Weapon && GetParent() is { } world) Effects.Impact(world, GlobalPosition + Vector3.Up * 1.1f, GlobalPosition - from.GlobalPosition, DamageKind.Physical, crit, TakenSound(from, deflected));
         if (!Stats.Dead && Mount is null) Figure.Hurt();
         if (Stats.Dead) GoDown();
     }
@@ -1502,6 +1546,18 @@ public partial class Player : Fighter
     /// <summary>Footsteps on what's underfoot (stone in the city, boards on the docks, grass in the wilds, snow up high), and the thump of landing.</summary>
     void Steps(double delta)
     {
+        // Into the water with a splash, and a stroke of the arms every couple of metres swum.
+        if (Swimming != _wasSwimming)
+        {
+            _wasSwimming = Swimming;
+            if (Swimming) Sound.Sfx("splash", GlobalPosition, _airborne > 0.3 ? 0 : -6, range: 35);
+            _stroke = 0;
+        }
+        if (Swimming && (_stroke += GroundSpeed * delta) > 2.2f)
+        {
+            _stroke = 0;
+            Sound.Sfx("swim", GlobalPosition, -10, range: 20);
+        }
         if (!IsOnFloor() || Swimming)
         {
             if (!Swimming) _airborne += delta;
@@ -1518,6 +1574,7 @@ public partial class Player : Fighter
             : area is not ("The Crown" or "The Exchange" or "Tristinwold") && Tristinwold.World.WorldGen.Default.BiomeAt(GlobalPosition.X, GlobalPosition.Z) is Tristinwold.World.Biome.Snowfield or Tristinwold.World.Biome.Tundra ? "snow"
             : area is "The Crown" or "The Exchange" or "Tristinwold" ? "stone" : "grass";
         Sound.At("foot/" + ground, GlobalPosition, GroundSpeed > WalkSpeed * 1.15f ? -8 : -12, range: 18);
+        if (Pack.WornIn(Slot.Body)?.Metal == true) Sound.At("foot/armour", GlobalPosition + Vector3.Up, GroundSpeed > WalkSpeed * 1.15f ? -12 : -16, range: 16); // mail and plate clink as you go
     }
 
     void Ride(Vector3 dir, bool fast)

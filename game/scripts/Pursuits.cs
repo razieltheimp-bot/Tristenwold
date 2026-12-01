@@ -625,7 +625,7 @@ public partial class Main
             foreach (var f in Housing.Furniture.Where(f => !h.Furniture.Contains(f.Id)))
                 options.Add(($"Make {f.Name.ToLowerInvariant()}: {Needs(f)}{(f.Level > level ? $" [building {f.Level}]" : "")}. {f.Text}", () => Build(f)));
             if (h.Furniture.Contains("bed")) options.Add(("Sleep in your own bed", Sleep));
-            if (h.Furniture.Contains("chest")) options.Add(($"Open the chest ({h.Chest.Values.Sum()} things in it)", Chest));
+            if (h.Furniture.Contains("chest")) options.Add(($"Open the chest ({h.Chest.Values.Sum()} things in it)", () => { Sound.Sfx("chest_open", null, -4); Chest(); }));
             if (h.Furniture.Contains("hearth")) options.Add(("Cook at the hearth", () => ShowCraft(Job.Cooking, HouseMenu)));
             if (h.Furniture.Contains("trophy_wall")) options.Add(($"The trophy wall ({h.Trophies.Count} hung)", TrophyWall));
             if (h.Furniture.Contains("shop_counter")) options.Add(($"The shop counter ({h.Till} crowns in the till)", ShopCounter));
@@ -709,7 +709,7 @@ public partial class Main
             options.Add(($"Take out {Items.Count(id, n)}", () => { _player.Pack.Add(id, n); h.Chest.Remove(id); SyncStore(); Save(); Chest(); }));
         foreach (var (item, n) in _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).ToList())
             options.Add(($"Put in {Items.Count(item.Id, n)}", () => { _player.Pack.Take(item.Id, n); h.Chest[item.Id] = h.Chest.GetValueOrDefault(item.Id) + n; SyncStore(); Save(); Chest(); }));
-        options.Add(("Close the chest", HouseMenu));
+        options.Add(("Close the chest", () => { Sound.Sfx("chest_close", null, -4); HouseMenu(); }));
         _hud.Talk("Your chest", h.Chest.Count == 0 ? "Empty." : string.Join(", ", h.Chest.Select(kv => Items.Count(kv.Key, kv.Value))), [.. options]);
     }
 

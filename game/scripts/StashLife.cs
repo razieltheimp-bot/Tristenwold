@@ -51,7 +51,7 @@ public partial class Main
         if (_indoors?.Stash is not { } at || pos.DistanceTo(at with { Y = pos.Y }) > 1.8f) return null;
         var name = StashName(_indoors.Kind);
         if (_pursuits.Counters.TryGetValue(StashKey, out var day) && _city.Day - day < StashRefills)
-            return ($"look in the {name}", () => _hud.Toast($"The {name}'s empty. Somebody's been at it already. You, as it happens.", 4));
+            return ($"look in the {name}", () => { Sound.Sfx("chest_open", at, -4); _hud.Toast($"The {name}'s empty. Somebody's been at it already. You, as it happens.", 4); });
         return ($"search the {name} (it isn't yours)", Burgle);
     }
 
@@ -76,6 +76,7 @@ public partial class Main
         var (from, to, things) = StashOf(room.Kind);
         var name = StashName(room.Kind);
         _pursuits.Counters[StashKey] = _city.Day;
+        Sound.Sfx("chest_open", room.Stash ?? _player.GlobalPosition, -4); // the lid creaks up, caught or not
         if (CaughtStealing())
         {
             var fine = Math.Min(_player.Crowns, StashFine);

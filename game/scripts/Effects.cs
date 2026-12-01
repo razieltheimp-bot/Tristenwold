@@ -426,11 +426,13 @@ public static class Effects
     /// A weapon landing: a bright arc where the blade swept through, and sparks thrown off along the blow (gold and
     /// bigger for a critical); a spell-blade's element colours it.
     /// </summary>
-    public static void Impact(Node world, Vector3 at, Vector3 along, DamageKind kind, bool crit)
+    /// <param name="sound">What the blow sounds like landing (a blade on plate or bone, caught on a shield); flesh if none.</param>
+    public static void Impact(Node world, Vector3 at, Vector3 along, DamageKind kind, bool crit, string? sound = null)
     {
         var c = kind == DamageKind.Physical ? new Color(crit ? "#ffd27a" : "#fff4e0") : Of(kind);
         var n = Holder(world, at, 1);
-        Sound.At(crit ? "melee/crit" : "melee/hit", at, crit ? 0 : -3);
+        if (sound is not null) Sound.At(sound, at, -2);
+        if (crit || sound is null) Sound.At(crit ? "melee/crit" : "melee/hit", at, crit ? 0 : -3);
         along.Y = 0;
         if (along.LengthSquared() < 0.01f) along = Vector3.Forward;
         n.LookAt(at + along.Normalized(), Vector3.Up);

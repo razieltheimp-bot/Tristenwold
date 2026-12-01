@@ -53,7 +53,7 @@ public partial class Main
         if (!VaultOpen && pos.DistanceTo((VaultDoor + Vector3.Back * 0.8f) with { Y = pos.Y }) < 2)
             return Heist == 1 ? ("open the vault (the Knives' combination)", () => UnlockVault("You turn the dials the way Vesper told you. Something heavy inside the door gives, and it swings open on oiled hinges."))
                 : _player.Pack.Level(Job.Thieving) >= PickAt ? ("pick the vault's lock", PickVault)
-                : ("try the vault door", () => _hud.Toast($"An iron door with a dial lock and the Magi's seal on it. You'd need the combination, or a far better hand at locks than yours (thieving {PickAt}).", 5));
+                : ("try the vault door", () => { Sound.Sfx("lock_fail", VaultDoor, -4); _hud.Toast($"An iron door with a dial lock and the Magi's seal on it. You'd need the combination, or a far better hand at locks than yours (thieving {PickAt}).", 5); });
         if (VaultOpen && !DiamondTaken && pos.DistanceTo(Pedestal with { Y = pos.Y }) < 1.8f)
             return ("take the Starfall Diamond", TakeDiamond);
         return null;
@@ -63,7 +63,8 @@ public partial class Main
     {
         VaultOpen = true;
         _indoors?.OpenVault(true);
-        Sound.Ui("open");
+        Sound.Sfx("lock_open", VaultDoor, -2);
+        Sound.Sfx("door_open", VaultDoor, -2, 0.8f); // a heavy iron door, slow on its hinges
         _hud.Toast(how, 7);
         Save();
     }
@@ -73,8 +74,9 @@ public partial class Main
         var level = _player.Pack.Level(Job.Thieving);
         var chance = Math.Min(0.9, 0.25 + 0.05 * level + (_player.Class.Id == "Thief" ? 0.25 : 0));
         _player.Pack.Practise(Job.Thieving, 4);
+        Sound.Sfx("lock_pick", VaultDoor, -4);
         if (_lootRng.Chance(chance)) { UnlockVault("Tumbler by tumbler, the dials give, and the iron door swings open."); return; }
-        Sound.Ui("error");
+        Sound.Sfx("lock_fail", VaultDoor, -4);
         _hud.Toast("A tumbler slips back into place. Nothing yet. Try again.", 3);
     }
 
