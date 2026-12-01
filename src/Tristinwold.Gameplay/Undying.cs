@@ -65,8 +65,8 @@ public sealed partial class CityEconomy
     public bool KorrinHolds => KorrinFree && Day >= KorrinBack;
     public int KorrinLevel => Drifters.Level(KorrinWins, KorrinDeaths);
 
-    /// <summary>Nobody's buying or selling here: Korrin holds it, or something too strong for any hero is in its streets (see <see cref="Assault"/>).</summary>
-    public bool TradeShut(string? town) => town is not null && (KorrinHolds && (town == Undying.Capital || KorrinTowns.Contains(town)) || AssaultOn(town) is not null);
+    /// <summary>Nobody's buying or selling here: Korrin holds it, or something too strong for any hero is in its streets (see <see cref="Assault"/>; of the Sins, only Wrath's fires and Sloth's fog stop trade).</summary>
+    public bool TradeShut(string? town) => town is not null && (KorrinHolds && (town == Undying.Capital || KorrinTowns.Contains(town)) || AssaultOn(town) is { } held && (!held.IsSin || Sins.OfAssault(held)?.ShutsTrade != false));
 
     bool KorrinFreed(string? by)
     {

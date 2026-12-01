@@ -41,9 +41,9 @@ public partial class Main
         "ronacse" => Undying.PrideLook,
         "ronacse_pride" => Undying.PrideUnboundLook,
         "demon_grunt" => GruntLook,
-        "duragon" => DuragonLook,
+        "duragon" => DuragonLookAt(_duragonRisen), // as his deaths have made him (see DuragonRisen)
         "angel" => AngelLook,
-        _ => null,
+        _ => SinAvatar(look),
     };
 
     /// <summary>The demons' brutes: red-skinned and horned, furred and huge, with bone axes. Their lord: pale, ram-horned, red-eyed, cloaked in red. Heaven's host: golden, bare to the waist, in white.</summary>
@@ -64,6 +64,7 @@ public partial class Main
     {
         TendMeteors(delta);
         TendAssaultMeteors(delta);
+        TendSins(delta); // the six out of the Rift (see SinsLife)
         if ((_undyingTick -= delta) > 0) return;
         _undyingTick = 1;
         TendTank();
@@ -379,7 +380,7 @@ public partial class Main
 
     void OnUndyingSlain(Enemy victim, Enemy? killer, bool byCompany)
     {
-        if (victim == _assailant && _assailantOf is { IsPride: false }) { AssailantSlain(victim); return; }
+        if (victim == _assailant && _assailantOf is { IsPride: false, IsSin: false }) { AssailantSlain(victim); return; } // a Sin's are its own (see OnSinSlain)
         if (victim == _korrin)
         {
             var at = victim.GlobalPosition;

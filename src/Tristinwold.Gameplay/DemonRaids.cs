@@ -52,6 +52,7 @@ public sealed partial class CityEconomy
     public int DuragonBack { get; set; }
 
     public bool DuragonDown => DuragonBack > Day;
+    /// <summary>He comes back from every death a level up (and a step stronger and more demonic: see <see cref="Sins.DuragonMight"/>).</summary>
     public int DuragonLevel => DemonRaids.DuragonLeast + 2 * DuragonWins + DuragonDeaths;
 
     bool RaidBegan(DemonRaid? r)
@@ -116,9 +117,17 @@ public sealed partial class CityEconomy
     bool DuragonFell(string? by)
     {
         if (DuragonDown) return false;
+        var level = DuragonLevel;
         DuragonDeaths++;
         DuragonBack = Day + 2;
-        News.Add($"{by ?? "Someone"} has struck down Duragon at the Rift. The demon lord will rise again. They always do, down there.");
+        News.Add($"{by ?? "Someone"} has struck down {Sins.DuragonTitle(DuragonDeaths - 1)} at the Rift. The demon lord will rise again, and worse: they always do, down there.");
+        // His death is the key: the next of the Seven climbs out past him. And everyone who struck him has a share of his chest.
+        var sin = ReleaseSin();
+        if (by is { Length: > 0 and <= 60 } && !DuragonFoes.Contains(by)) DuragonFoes.Add(by);
+        foreach (var hero in DuragonFoes.Take(Sins.MostFoes))
+            DuragonSpoils.Add(new DuragonSpoil { Hero = hero, Fall = DuragonDeaths, Level = level, Sigil = sin?.Sigil ?? "" });
+        DuragonFoes.Clear();
+        if (DuragonSpoils.Count > 60) DuragonSpoils.RemoveRange(0, DuragonSpoils.Count - 60); // shares nobody ever came for
         return true;
     }
 }

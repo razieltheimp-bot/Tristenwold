@@ -520,6 +520,13 @@ public static class Items
         Trophy("forge_core", "Forge Core", 280, "The golem's furnace heart, still hot."),
         Trophy("dusk_pelt", "Duskprowler's Pelt", 300, "Black fur that drinks the light."),
         Trophy("thunder_plume", "Thunderhawk's Plume", 320, "It crackles. Your hair stands on end."),
+        // ---- the sigils off Duragon's chest: one for each Sin his death let out of the Rift ----------------------
+        Trophy("sigil_wrath", "Sigil of Wrath", 900, "Black iron, warm to the touch, with a split down the middle that glows red."),
+        Trophy("sigil_envy", "Sigil of Envy", 900, "A green glass disc. Look into it and someone else looks back."),
+        Trophy("sigil_greed", "Sigil of Greed", 900, "A gold seal shaped like a lock, with no keyhole in it."),
+        Trophy("sigil_sloth", "Sigil of Sloth", 900, "A grey seal, soft as moth's wing. Holding it makes you yawn."),
+        Trophy("sigil_gluttony", "Sigil of Gluttony", 900, "A brown seal with teeth marks in it. Its own."),
+        Trophy("sigil_lust", "Sigil of Lust", 900, "A violet seal wound about with a black thorned rose. It smells sweet."),
     ];
 
     /// <summary>One of Brasswake's own: it can't be sold, and it's left at the gangway.</summary>

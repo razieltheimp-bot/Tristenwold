@@ -70,6 +70,15 @@ public partial class Main
             Wound(_assailant!, unbound ? a.Hurt - 1 : a.Hurt);
             _hud.Toast($"Light like noon over {town}, and burning stones coming down out of a clear sky. Ronacse stands in its street in {(unbound ? "white fire, the sun at his back" : "gold")}, and the people are behind barred doors. \"Is this all there is? Then I'll humble the lot of them.\"" + Woundedness(a), 11);
         }
+        else if (Sins.OfAssault(a) is { } sin)
+        {
+            // One of the six out of the Rift (see SinsLife): its second form if everyone's wounds have already brought it out.
+            var unbound = a.Hurt >= a.Stage;
+            _assailant = RaiseSin(sin, at, unbound, provoke: false, assailant: true).Body;
+            Wound(_assailant, unbound ? a.Hurt - a.Stage : a.Hurt);
+            _hud.Toast(string.Format(sin.Takes, town) + (sin.Id == "envy" ? " One of the councillors turns to look at you, and her face slides off like water." : "")
+                + " Every blow anyone lands on it stays landed." + (a.Hurt >= 0.05 ? $" ({Math.Min(1, a.Hurt / a.MostHurt):P0} of the work already done by those who came before you.)" : ""), 11);
+        }
         else
         {
             if (!Guid.TryParse(a.By, out var id) || DeviantOut(id) || DeviantsNow is not { } world || world.Find(id) is not { Alive: true } n) return;
@@ -145,14 +154,14 @@ public partial class Main
         TellAssaultWounds(0);
         DoCity(CityAction.AssaultBroken(a.Town, _player.Company));
         var level = _player.Hero.Level;
-        var pay = (a.IsPride ? 1200 : 400 + 100 * a.Rank) + 40 * level;
+        var pay = (a.IsPride || a.IsSin ? 1200 : 400 + 100 * a.Rank) + 40 * level;
         _player.Crowns += pay;
         GainXp(200 + 30 * level);
         Sound.Ui("coin", -2);
         foreach (var s in _assailantBand.Where(s => IsInstanceValid(s) && s.State != EnemyState.Dead)) s.QueueFree();
         _assailantBand.Clear();
         (_assailant, _assailantOf) = (null, null);
-        if (!a.IsPride) _hud.Toast($"{a.Name} goes down in the street, and its band breaks and runs. The town's yours, and it knows it: doors open, and the market's crying its wares again by evening. +{pay} crowns.", 10);
+        if (!a.IsPride && !a.IsSin) _hud.Toast($"{a.Name} goes down in the street, and its band breaks and runs. The town's yours, and it knows it: doors open, and the market's crying its wares again by evening. +{pay} crowns.", 10);
         return true;
     }
 

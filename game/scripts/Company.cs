@@ -113,6 +113,9 @@ public partial class Main
         Enemy.Slain += OnDeepSlain;
         Enemy.Slain += OnSyndicateSlain;
         _player.WentDown += OnDeepWin;
+        Enemy.Slain += OnSinSlain;
+        Enemy.Landed += OnSinLanded;
+        _player.WentDown += OnSinWin;
         _player.Summoned += Summon;
         _player.Merged += Merge;
         _player.Overdriven += Overdrive;
@@ -139,6 +142,9 @@ public partial class Main
         Enemy.Slain -= OnDeepSlain;
         Enemy.Slain -= OnSyndicateSlain;
         _player.WentDown -= OnDeepWin;
+        Enemy.Slain -= OnSinSlain;
+        Enemy.Landed -= OnSinLanded;
+        _player.WentDown -= OnSinWin;
     }
 
     // ---- companions ----------------------------------------------------------------------------

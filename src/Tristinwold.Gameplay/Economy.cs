@@ -157,6 +157,13 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction RaidEnded(string id, string by, bool cleared) => new("raid_end", by, Contract: id, N: cleared ? 1 : 0);
     public static CityAction DuragonFell(string by) => new("duragon_fell", by);
     public static CityAction DuragonWon() => new("duragon_won");
+    /// <summary>A hero struck Duragon: a share of his chest is theirs if he dies this fight.</summary>
+    public static CityAction DuragonStruck(string hero) => new("duragon_struck", hero);
+    public static CityAction DuragonSpoilsTaken(string hero, int fall) => new("duragon_spoils", hero, N: fall);
+    /// <summary>One of the six Sins (see <see cref="Sins"/>): killed, or a hero beaten; and crowns taken into Greed's hoard.</summary>
+    public static CityAction SinFell(string sin, string by) => new("sin_fell", sin, Contract: by);
+    public static CityAction SinWon(string sin, string who) => new("sin_won", sin, Contract: who);
+    public static CityAction SinTithe(int crowns) => new("sin_tithe", Crowns: crowns);
     // The Iron Syndicate (see Syndicate): a depot burned, a captain bought, food run in, a caravan rescued.
     public static CityAction DepotBurned(string depot, string by) => new("korrin_depot", by, Contract: depot);
     public static CityAction CaptainBought(string captain) => new("korrin_bought", Contract: captain);
@@ -767,6 +774,11 @@ public sealed partial class CityEconomy
             case "raid_end": return RaidEnded(a.Contract, a.Item, a.N == 1);
             case "duragon_fell": return DuragonFell(a.Item);
             case "duragon_won": DuragonWins++; return true;
+            case "duragon_struck": return DuragonStruck(a.Item);
+            case "duragon_spoils": return SpoilsTaken(a.Item, a.N);
+            case "sin_fell": return SinFell(a.Item, a.Contract);
+            case "sin_won": return SinWon(a.Item, a.Contract);
+            case "sin_tithe": return Tithed(crowns);
             case "korrin_depot": return DepotBurned(a.Contract, a.Item);
             case "korrin_bought": return CaptainBought(a.Contract);
             case "korrin_smuggled": return Smuggled(a.Item);

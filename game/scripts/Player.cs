@@ -224,6 +224,7 @@ public partial class Player : Fighter
         Stats.Name = Company;
         Races.Apply(Stats, race, Blood, Appearance?.PureDragon == true); // their people's gifts and costs, and a dragonkind's blood
         Stats.SpeedMult *= 1 + Pack.Speed + Pack.Ability("speed") + Pack.Ability("weapon_speed");
+        if (Lulled) Stats.SpeedMult *= 0.6; // Sloth's fog in the legs
         Stats.CritChance += Pack.Crit + Pack.Ability("crit") + Pack.Ability("weapon_crit");
         Stats.MagicResist = Pack.Ability("ward") + AbilityScores.Ward(Hero); // set fresh each time, like the resistances
         // What the hero's made of (see AbilityScores): an arm for a blade, an eye for a bow, a head for spells.
@@ -602,7 +603,8 @@ public partial class Player : Fighter
         var cost = a.Cost * (Class.Id == "Sorcerer" && a.Pays == AttackKind.Spell ? 0.85 : 1);
         if (!limit && !Stats.Spend(a.Pays, cost)) return false;
         if (limit) { Stats.UseLimit(); LimitMoment(a); }
-        _ready[a.Id] = Now + a.Cooldown;
+        _ready[a.Id] = Now + CooldownFor(a); // twice as long, lulled by Sloth
+        if (!limit) LastUsed = a; // Envy is watching
         _actingUntil = Now + Math.Min(0.6, Math.Max(0.3, a.Cooldown));
         Figure.Rotation = new Vector3(0, 0, 0);
         var power = Hero.MovePower(a.Id) * Hero.LevelPower(limit);
