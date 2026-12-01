@@ -551,6 +551,8 @@ public partial class Skyboat(Main main) : Node3D
         var at = GlobalPosition - GlobalTransform.Basis.Z * _speed * d + Vector3.Up * _climb * d;
         var floor = Floor(at);
         at.Y = Mathf.Clamp(at.Y, floor, floor + MostHeight);
+        if (at.Y <= floor + 0.01f && (GlobalPosition.Y > floor + 0.05f || GlobalPosition.Y < floor - 0.4f))
+            main.SkyLanded(-_climb, GlobalPosition.Y < floor - 0.4f ? Mathf.Abs(_speed) * 1.6f : 0); // down hard, or into a hillside
         if (at.Y <= floor + 0.01f) _speed *= 1 - d * 2; // aground, she drags
         GlobalPosition = at;
     }

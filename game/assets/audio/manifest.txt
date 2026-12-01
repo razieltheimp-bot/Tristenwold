@@ -2,6 +2,7 @@ amb/cave.ogg
 amb/city.ogg
 amb/docks.ogg
 amb/fire.ogg
+amb/sea.ogg
 amb/wilds_day.ogg
 amb/wilds_night.ogg
 amb/wind.ogg

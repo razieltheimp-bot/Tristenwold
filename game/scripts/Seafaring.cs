@@ -543,6 +543,7 @@ public partial class Main
                 Save();
             });
         }
+        foreach (var o in SkyMends(master)) yield return o;
         if (s.Wright != WrightRank.None)
             yield return ("How am I doing?", () => Say(master, s.Wright switch
             {
@@ -1096,7 +1097,7 @@ public partial class AtSea(Main main, Voyage voyage) : Node3D
         voyage.Sprung++;
         var side = main.LootRng.Chance(0.5) ? 1 : -1;
         var to = new Vector3(Stage.X + side * 12.5f, Stage.Y - 1.6f, Stage.Z);
-        _raider = Ship(voyage.Raid && !voyage.Homeward ? "ph:ship_large.glb" : "ph:ship.glb", to + new Vector3(side * 160, 0, -120), Mathf.Pi / 2, solid: false);
+        _raider = Ship("ph:ship_large.glb", to + new Vector3(side * 160, 0, -120), Mathf.Pi / 2, solid: false);
         _closing = true;
         var tween = _raider.CreateTween();
         tween.TweenProperty(_raider, "position", to, 9).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
