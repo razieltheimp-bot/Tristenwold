@@ -3,8 +3,15 @@ namespace Tristinwold.World;
 /// <summary>How far the hero has got in Dagna Flint's work: hired, sent to the old face, the breach, the fight won, paid.</summary>
 public enum MineStage { None, Hired, AtTheFace, Breached, Held, Done }
 
-/// <summary>A chamber of the mine: where it is (metres from the adit), how wide, and how far down its floor lies.</summary>
-public sealed record MineRoom(string Id, string Name, double X, double Z, double Radius, double Floor, bool Deep = false);
+/// <summary>
+/// A chamber of the mine: where it is (metres from the adit), how wide, and how far down its floor lies. A gallery has a
+/// length: then it's a long straight hall running north and south, <see cref="Radius"/> either side of its middle line.
+/// </summary>
+public sealed record MineRoom(string Id, string Name, double X, double Z, double Radius, double Floor, bool Deep = false, double Length = 0)
+{
+    /// <summary>A long hall rather than a round chamber.</summary>
+    public bool Gallery => Length > 0;
+}
 
 /// <summary>A sloping drift between two chambers.</summary>
 public sealed record MineTunnel(string From, string To, bool Deep = false);
@@ -77,11 +84,11 @@ public static class Greyhollow
         new("iron_stope", "The Iron Stope", -34, -50, 13, -7),
         new("coal_gallery", "The Coal Gallery", 30, -56, 12, -9),
         new("silver_cut", "The Silver Cut", 4, -92, 11, -14),
-        new("old_face", "The Old Face", 4, -120, 9, -18),
-        new("breach", "The Breach", 4, -150, 13, -22, Deep: true),
-        new("barrows", "The Sunken Barrows", -38, -172, 15, -27, Deep: true),
-        new("cloister", "The Bone Cloister", 44, -182, 14, -30, Deep: true),
-        new("gold_seam", "The Gold Seam", 4, -216, 14, -36, Deep: true),
+        new("old_face", "The Old Face", 4, -123, 3.6, -18, Length: 24), // the old workings' last gallery, with the door at its end
+        new("breach", "The Breach", 4, -156, 13, -22, Deep: true),
+        new("barrows", "The Sunken Barrows", -38, -178, 15, -27, Deep: true),
+        new("cloister", "The Bone Cloister", 44, -188, 14, -30, Deep: true),
+        new("gold_seam", "The Gold Seam", 4, -222, 14, -36, Deep: true),
     ];
 
     public static readonly IReadOnlyList<MineTunnel> Tunnels =
@@ -146,15 +153,33 @@ public static class Greyhollow
         return (r.X + Math.Cos(s.Angle) * at, r.Z + Math.Sin(s.Angle) * at, r.Floor);
     }
 
-    /// <summary>Where the wall across the deep's drift stands: just past the Old Face's chamber.</summary>
+    /// <summary>
+    /// Where the old face stands: the far end of the Old Face's gallery, walled across in dressed stone by Dagna's
+    /// grandmother's crew, with a heavy door in it and the drift to the deep behind. This is the door's front, on the
+    /// gallery's side; the stone goes back <see cref="FaceThick"/> metres from it.
+    /// </summary>
     public static (double X, double Z, double Floor) Face
     {
         get
         {
-            var (from, to) = (Room("old_face"), Room("breach"));
-            var along = (from.Radius + 2) / Math.Sqrt(Sq(to.X - from.X) + Sq(to.Z - from.Z));
-            return (from.X + (to.X - from.X) * along, from.Z + (to.Z - from.Z) * along, Floor(from.X + (to.X - from.X) * along, from.Z + (to.Z - from.Z) * along));
+            var hall = Room("old_face");
+            var (x, z) = (hall.X, hall.Z - Reach(hall) + 0.4);
+            return (x, z, Floor(x, z));
         }
+    }
+
+    /// <summary>How thick the stone of the old face is, back from the door's front.</summary>
+    public const double FaceThick = 1.6;
+
+    /// <summary>How far a room runs from its middle towards a drift leaving it north or south: a gallery's half-length, a chamber's radius.</summary>
+    public static double Reach(MineRoom r) => r.Gallery ? r.Length / 2 : r.Radius;
+
+    /// <summary>How far outside a room a point is (negative inside): from a chamber's round wall, or a gallery's straight sides and squared ends.</summary>
+    public static double Off(MineRoom r, double x, double z)
+    {
+        if (!r.Gallery) return Math.Sqrt(Sq(x - r.X) + Sq(z - r.Z)) - r.Radius;
+        var (qx, qz) = (Math.Abs(x - r.X) - r.Radius, Math.Abs(z - r.Z) - r.Length / 2);
+        return qx > 0 || qz > 0 ? Math.Sqrt(Sq(Math.Max(qx, 0)) + Sq(Math.Max(qz, 0))) : Math.Max(qx, qz);
     }
 
     static double Sq(double x) => x * x;
@@ -165,7 +190,7 @@ public static class Greyhollow
         var best = (Gap: double.MaxValue, Floor: 0.0, Room: (MineRoom?)null);
         foreach (var r in Rooms)
         {
-            var gap = Math.Sqrt(Sq(x - r.X) + Sq(z - r.Z)) - r.Radius;
+            var gap = Off(r, x, z);
             if (gap < best.Gap) best = (gap, r.Floor, r);
         }
         if (best.Gap <= 0) return best; // inside a chamber, its floor is level: drifts arrive at its height
@@ -178,7 +203,7 @@ public static class Greyhollow
             var gap = Math.Sqrt(Sq(x - (a.X + dx * along / length)) + Sq(z - (a.Z + dz * along / length))) - HalfWidth;
             if (gap >= best.Gap) continue;
             // The slope runs from one chamber's edge to the other's, so a drift meets each at its floor.
-            var slope = Math.Clamp((along - a.Radius) / (length - a.Radius - b.Radius), 0, 1);
+            var slope = Math.Clamp((along - Reach(a)) / (length - Reach(a) - Reach(b)), 0, 1);
             best = (gap, a.Floor + (b.Floor - a.Floor) * slope, null);
         }
         return best;
@@ -195,11 +220,11 @@ public static class Greyhollow
 
     /// <summary>The name of the chamber a point is in or nearest to.</summary>
     public static string NameAt(double x, double z) =>
-        Nearest(x, z).Room?.Name ?? Rooms.MinBy(r => Math.Sqrt(Sq(x - r.X) + Sq(z - r.Z)) - r.Radius)!.Name;
+        Nearest(x, z).Room?.Name ?? Rooms.MinBy(r => Off(r, x, z))!.Name;
 
     /// <summary>The chamber a point is in, or just at the mouth of (a drift counts for the chamber it's nearest); null out in a drift's middle.</summary>
     public static MineRoom? RoomAt(double x, double z) =>
-        Rooms.Select(r => (Room: r, Off: Math.Sqrt(Sq(x - r.X) + Sq(z - r.Z)) - r.Radius)).Where(t => t.Off < 6).OrderBy(t => t.Off).Select(t => t.Room).FirstOrDefault();
+        Rooms.Select(r => (Room: r, Off: Off(r, x, z))).Where(t => t.Off < 6).OrderBy(t => t.Off).Select(t => t.Room).FirstOrDefault();
 }
 
 /// <summary>

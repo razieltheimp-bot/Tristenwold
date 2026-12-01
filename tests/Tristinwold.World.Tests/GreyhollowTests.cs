@@ -49,7 +49,7 @@ public class GreyhollowTests
         foreach (var t in Greyhollow.Tunnels)
         {
             var (a, b) = (Greyhollow.Room(t.From), Greyhollow.Room(t.To));
-            var run = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Z - a.Z, 2)) - a.Radius - b.Radius;
+            var run = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Z - a.Z, 2)) - Greyhollow.Reach(a) - Greyhollow.Reach(b);
             Assert.True(run > 3, $"{t.From} to {t.To}: the rooms overlap");
             Assert.True(Math.Abs(b.Floor - a.Floor) / run < 0.7, $"{t.From} to {t.To} is too steep to climb");
         }
@@ -96,6 +96,28 @@ public class GreyhollowTests
         Assert.True(Greyhollow.Open(x, z));
         Assert.InRange(z, Greyhollow.Room("breach").Z, Greyhollow.Room("old_face").Z);
         Assert.InRange(floor, Greyhollow.Room("breach").Floor, Greyhollow.Room("old_face").Floor);
+    }
+
+    [Fact]
+    public void The_old_face_is_a_level_gallery_you_walk_down_to_the_door_at_its_end()
+    {
+        var hall = Greyhollow.Room("old_face");
+        Assert.True(hall.Gallery && hall.Length > 15 && hall.Radius is > 2.5 and < 5, "a long, narrow hall, not a round chamber");
+        var (fx, fz, floor) = Greyhollow.Face;
+        // Every step from the Silver Cut's end of it to the door is open and level, wall to wall.
+        for (var z = hall.Z + hall.Length / 2 - 0.5; z > fz + 0.3; z -= 0.5)
+            foreach (var x in new[] { hall.X - hall.Radius + 0.6, hall.X, hall.X + hall.Radius - 0.6 })
+            {
+                Assert.True(Greyhollow.Open(x, z), $"the gallery's blocked at {x:0.0}, {z:0.0}");
+                Assert.Equal(hall.Floor, Greyhollow.Floor(x, z), 3);
+                Assert.Equal("The Old Face", Greyhollow.NameAt(x, z));
+            }
+        Assert.Equal(hall.X, fx);
+        Assert.Equal(hall.Floor, floor, 3);
+        Assert.InRange(fz, hall.Z - hall.Length / 2, hall.Z - hall.Length / 2 + 1); // the door's at its far end
+        Assert.False(Greyhollow.Open(hall.X + hall.Radius + 1.5, hall.Z), "and the rock's either side of it");
+        Assert.True(Greyhollow.Open(fx, fz - Greyhollow.FaceThick - 1), "and the drift goes on behind the door");
+        Assert.True(Greyhollow.Floor(fx, fz - Greyhollow.FaceThick - 4) < floor, "down, to the deep");
     }
 
     [Fact]

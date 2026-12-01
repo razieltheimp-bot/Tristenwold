@@ -1865,6 +1865,8 @@ public partial class Main
         {
             var here = P.GlobalPosition;
             if (new Vector2(to.X - here.X, to.Z - here.Z).Length() < close) return true;
+            // The old door down to Greyhollow's deep is shut each time the mine's walked into: E opens it on the way by.
+            if (main._cave is { DoorOpen: false } && _tap <= 0 && here.DistanceTo(Cave.FaceAt) < 3.5f && main.Nearest()?.Verb.StartsWith("open the old door") == true) Tap("interact");
             // Underground, chamber to chamber along the drifts (a foe, a player or the way up: never straight through the
             // rock); up top at the quarry, round the mound rather than into the mine.
             var want = (((main._cave is not null ? CaveWay(to) : main._indoors?.Maze is not null ? WarrenWay(here, to) : MoundWay(here, to)) - here) with { Y = 0 }).Normalized();

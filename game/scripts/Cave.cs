@@ -37,15 +37,12 @@ public partial class Main
         AddChild(new Label3D { Text = "Greyhollow Mine", Position = mouth + new Vector3(0, 3.9f, 0.3f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 56, OutlineSize = 12, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
     }
 
-    /// <summary>What there is to do with E at the mine: the door, the way up, the old face.</summary>
+    /// <summary>What there is to do with E at the mine: the door, the way up, the old face's door (see <see cref="FaceAction"/>).</summary>
     (string Verb, Action Act)? MineAction(Vector3 pos)
     {
         if (_cave is null) return pos.DistanceTo(MineDoor with { Y = pos.Y }) < 5 ? ("go down the mine", EnterMine) : null;
         if (pos.DistanceTo(Cave.WayUp) < 4) return ("climb up to daylight", () => _ = LeaveMine());
-        if (_mine.Broken || _working || pos.DistanceTo(Cave.FaceAt) > 5) return null;
-        return _mine.Stage == MineStage.AtTheFace
-            ? ("break through the old face", BreakFace)
-            : ("listen at the old face", () => _hud.Toast("Old stone, walled up with care. Something behind it is very quiet. This is Dagna's to say.", 6));
+        return FaceAction(pos);
     }
 
     /// <summary>Down through the doorway: there's no door, so walking in is enough (see <see cref="TendMine"/>).</summary>
@@ -153,8 +150,8 @@ public partial class Main
                 break;
             case MineStage.AtTheFace:
                 yield return (_mine.Failed > 0 ? "We lost it last time. Tell me again." : "What's at the old face?", () => Say(person,
-                    "Past the Silver Cut there's a wall my grandmother's crew put up, and nobody ever said why. The ore runs behind it. Tam Rusk's down there shoring the drift. " +
-                    "Take your pick to it. And if something comes through, stay between it and Tam: he can't run, not with his leg."));
+                    "Past the Silver Cut there's the old face: the last gallery we worked. At the end of it my grandmother's crew put up a wall with a door in it, and barred the door, and nobody ever said why. The ore runs on down behind it. Tam Rusk's down there shoring the gallery. " +
+                    "Take your pick to those bars. And if something comes through, stay between it and Tam: he can't run, not with his leg."));
                 break;
             case MineStage.Breached:
                 yield return ("There are dead things in your mine.", () => Say(person, "Then why are you up here? Get back down to Tam!"));
@@ -167,7 +164,7 @@ public partial class Main
                     Take([("rough_garnet", 2), ("rough_sapphire", 1)]);
                     var up = _player.Pack.Practise(Job.Mining, 60);
                     Sound.Ui("coin");
-                    Say(person, $"So that's why she walled it up. {pay} crowns, and these came out of the rubble. The deep's yours to work, if you've the stomach: there's gold at the bottom, and more of those things between you and it.");
+                    Say(person, $"So that's why she barred it. {pay} crowns, and these came out of the rubble. The deep's yours to work, if you've the stomach: through that door and on down, there's gold at the bottom, and more of those things between you and it.");
                     if (up is { } level) _hud.Toast($"Mining rises to {level}!", 4);
                     Save();
                 });
@@ -210,7 +207,7 @@ public partial class Cave(Main main, MineBook book) : Node3D
         var seen = known.Where(r => book.Seen.Contains(r.Id)).Select(r => r.Id).ToHashSet();
         var next = Greyhollow.Tunnels.Where(t => !t.Deep || deep).Where(t => seen.Contains(t.From) != seen.Contains(t.To)).Select(t => seen.Contains(t.From) ? t.To : t.From).ToHashSet();
         var rooms = known.Where(r => seen.Contains(r.Id) || next.Contains(r.Id))
-            .Select(r => new ChartRoom(r.Id, r.Name, new Vector2((float)r.X, (float)r.Z), (float)r.Radius, seen.Contains(r.Id))).ToList();
+            .Select(r => new ChartRoom(r.Id, r.Name, new Vector2((float)r.X, (float)r.Z), (float)(r.Gallery ? r.Length / 4 : r.Radius), seen.Contains(r.Id))).ToList();
         var ids = rooms.Select(r => r.Id).ToHashSet();
         var links = Greyhollow.Tunnels.Where(t => ids.Contains(t.From) && ids.Contains(t.To)).Select(t => (t.From, t.To)).ToList();
         var marks = new List<(Vector2, string)>();
@@ -231,7 +228,7 @@ public partial class Cave(Main main, MineBook book) : Node3D
     public static Vector3 Landing => At(0, 2) + Vector3.Up * 0.5f;
     public static Vector3 WayUp => At(0, 6);
     public static Vector3 FaceAt => At(Greyhollow.Face.X, Greyhollow.Face.Z);
-    public static Vector3 TamAt => At(Greyhollow.Room("old_face").X - 4, Greyhollow.Room("old_face").Z - 3);
+    public static Vector3 TamAt => At(Greyhollow.Room("old_face").X - 2.4, Greyhollow.Room("old_face").Z - 5);
     public static Vector3 InRoom(string id) => At(Greyhollow.Room(id).X, Greyhollow.Room(id).Z);
 
     static readonly List<(ArrayMesh Mesh, Shape3D Shape)> Shell = [];
@@ -239,13 +236,14 @@ public partial class Cave(Main main, MineBook book) : Node3D
 
     readonly List<Enemy> _dens = [], _wave = [];
     readonly Rng _rng = new((ulong)DateTime.UtcNow.Ticks);
-    Node3D? _wall, _tam;
+    Node3D? _tam;
     OmniLight3D? _lamp;
     double _warned = 1;
 
     public IReadOnlyList<Enemy> Wave => _wave;
     public IReadOnlyList<Enemy> Dens => _dens;
-    public bool WallStands => _wall is not null;
+    /// <summary>The old face still holds: its door barred, and nobody by it to the deep.</summary>
+    public bool WallStands => _bars is not null;
 
     public override void _Ready()
     {
@@ -262,8 +260,8 @@ public partial class Cave(Main main, MineBook book) : Node3D
         }
         Dress();
         main.PlayerNode.AddChild(_lamp = new OmniLight3D { Position = new Vector3(0, 2, 0), LightColor = new Color("#ffd8a0"), LightEnergy = 1.1f, OmniRange = 11 });
-        if (!book.Broken) RaiseWall();
-        DwarfDoor.Build(this, FaceAt + new Vector3(0, 0, -1.3f), 0); // the dwarves' door, behind the old face till it's broken through
+        BuildFace(); // the old face's wall and its door, barred till Dagna's work is done
+        DwarfDoor.Build(this, DeepDoorAt, 0); // the dwarves' door, at the very bottom of the deep
         Miner();
         Populate();
     }
@@ -357,24 +355,16 @@ public partial class Cave(Main main, MineBook book) : Node3D
 
     // ---- what's in it ------------------------------------------------------------------------------------------
 
-    void Torch(Vector3 at, float yaw, Color light)
-    {
-        Models.Place(this, "dungeon/torch_mounted.glb", at + Vector3.Up * 1.8f, 1.1f, yaw, solid: false);
-        AddChild(new OmniLight3D { Position = at + Vector3.Up * 2.2f, LightColor = light, LightEnergy = 2.4f, OmniRange = 15, OmniAttenuation = 1.4f });
-    }
-
-    /// <summary>Torches in the chambers, props and rubble, timber sets along the drifts, and in the deep, bones.</summary>
+    /// <summary>Lanterns hung from the chambers' roofs, props and rubble, timber sets along the drifts, and in the deep, bones.</summary>
     void Dress()
     {
         var timber = BuildingMaterials.For(Surface.Timber);
         foreach (var r in Greyhollow.Rooms)
         {
-            var light = r.Deep ? new Color("#90b8d8") : new Color("#ffb060");
+            if (r.Gallery) { DressGallery(r); continue; }
+            var light = r.Deep ? "#90b8d8" : "#ffb060";
             foreach (var a in new[] { 1.1f, 4.2f })
-            {
-                var (x, z) = (r.X + Mathf.Cos(a) * (r.Radius - 1.4), r.Z + Mathf.Sin(a) * (r.Radius - 1.4));
-                Torch(At(x, z), -a + Mathf.Pi / 2, light);
-            }
+                Hung(r.X + Mathf.Cos(a) * r.Radius * 0.6, r.Z + Mathf.Sin(a) * r.Radius * 0.6, light, 2.4f, 15, 1.4f);
             var (rx, rz) = (r.X + Mathf.Cos(2.5f) * (r.Radius - 2.8), r.Z + Mathf.Sin(2.5f) * (r.Radius - 2.8));
             if (r.Deep)
             {
@@ -401,36 +391,22 @@ public partial class Cave(Main main, MineBook book) : Node3D
             var length = Math.Sqrt(dx * dx + dz * dz);
             var (ux, uz) = (dx / length, dz / length);
             var yaw = Mathf.Atan2((float)ux, (float)uz);
-            for (var along = a.Radius + 4; along < length - b.Radius - 2; along += 8)
+            for (var along = Greyhollow.Reach(a) + 4; along < length - Greyhollow.Reach(b) - 2; along += 8)
             {
                 var (cx, cz) = (a.X + ux * along, a.Z + uz * along);
                 foreach (var side in new[] { -1, 1 })
                     AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.28f, 3.4f, 0.28f) }, MaterialOverride = timber, Position = At(cx - uz * side * 1.9, cz + ux * side * 1.9) + Vector3.Up * 1.65f });
                 AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.2f, 0.3f, 0.3f) }, MaterialOverride = timber, Position = At(cx, cz) + Vector3.Up * 3.2f, Rotation = new Vector3(0, yaw, 0) });
             }
-            AddChild(new OmniLight3D { Position = At(a.X + dx / 2, a.Z + dz / 2) + Vector3.Up * 2.2f, LightColor = t.Deep ? new Color("#90b8d8") : new Color("#ffb060"), LightEnergy = 0.8f, OmniRange = 12, OmniAttenuation = 1.6f });
+            // A lantern down the middle of the drift, where the bare light was: between two sets, not tangled in one.
+            var (first, last) = (Greyhollow.Reach(a) + 4, length - Greyhollow.Reach(b));
+            var mid = first + 4 + Math.Round(((Greyhollow.Reach(a) + last) / 2 - first - 4) / 8) * 8;
+            mid = Math.Clamp(mid, Greyhollow.Reach(a) + 1, last - 1);
+            Hung(a.X + ux * mid, a.Z + uz * mid, t.Deep ? "#90b8d8" : "#ffb060", 0.8f, 12, 1.6f);
         }
         // The way out: a ladder of daylight down the shaft.
         AddChild(new OmniLight3D { Position = WayUp + Vector3.Up * 3, LightColor = new Color("#dfe8ff"), LightEnergy = 2.2f, OmniRange = 12 });
         AddChild(new Label3D { Text = "The way up", Position = WayUp + Vector3.Up * 2.6f, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
-    }
-
-    /// <summary>Rock and mortar across the drift to the deep.</summary>
-    /// <summary>
-    /// The old face, walled across the drift: wide enough to run well into the rock on both sides, its foot sunk into
-    /// the floor and its top into the roof, square across the drift, so the walls' rough edges leave no gap to squeeze
-    /// past or climb over. Only what's in the drift shows: it reads as part of the rock. Nobody gets by till it's broken.
-    /// </summary>
-    void RaiseWall()
-    {
-        var at = FaceAt;
-        var (from, to) = (Greyhollow.Room("old_face"), Greyhollow.Room("breach"));
-        var size = new Vector3((float)(Greyhollow.HalfWidth * 2 + Cell * 4 + 2), 9, 2.6f); // the drift, its rough walls, and more besides
-        var wall = new StaticBody3D { Position = at + Vector3.Up * 3f, Rotation = new Vector3(0, Mathf.Atan2((float)(to.X - from.X), (float)(to.Z - from.Z)), 0) };
-        wall.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = Rock() });
-        wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
-        AddChild(wall);
-        _wall = wall;
     }
 
     void Miner()
@@ -472,15 +448,9 @@ public partial class Cave(Main main, MineBook book) : Node3D
     public void Breach()
     {
         if (!book.Breach()) return;
-        if (_wall is { } wall)
-        {
-            Effects.Burst(main, wall.GlobalPosition, DamageKind.Physical, 3);
-            Effects.Smoke(main, FaceAt + Vector3.Up, 3);
-            wall.QueueFree();
-            _wall = null;
-        }
+        BreakDoor();
         Sound.At("magic/fire_boom", FaceAt, 2, 0.5f);
-        main.HudNode.Toast("The wall falls in, and the dark behind it moves. Tam Rusk shouts: his leg's pinned by the fall! Hold them off him!", 9);
+        main.HudNode.Toast("The bars give, the old door bursts in off them, and the dark behind it moves. Stone comes down from the frame: Tam Rusk shouts, his leg's pinned by the fall! Hold them off him!", 9);
         NextWave();
     }
 
@@ -491,7 +461,7 @@ public partial class Cave(Main main, MineBook book) : Node3D
         foreach (var (kind, count) in MineBook.Wave(book.Waves))
             for (var i = 0; i < count; i++)
             {
-                var e = Raise(kind, At(x + _rng.NextDouble() * 3 - 1.5, z - 4 - _rng.NextDouble() * 5), 1);
+                var e = Raise(kind, At(x + _rng.NextDouble() * 2.4 - 1.2, z + 0.8 + _rng.NextDouble() * 2.5), 1); // out of the doorway, into the gallery
                 e.Provoke(main.PlayerNode);
                 _wave.Add(e);
             }
@@ -529,8 +499,8 @@ public partial class Cave(Main main, MineBook book) : Node3D
         _wave.Clear();
         book.Lost();
         _warned = 1;
-        RaiseWall();
-        main.HudNode.Toast("The dead pull Tam under, then something drags him clear. The miners wall the drift up behind you. He lives, barely. Break the face when you're ready.", 9);
+        Bar();
+        main.HudNode.Toast("The dead pull Tam under, then something drags him clear. The miners slam the old door and bar it behind you. He lives, barely. Break the face when you're ready.", 9);
         main.Save();
     }
 }

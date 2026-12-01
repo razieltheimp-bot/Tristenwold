@@ -103,19 +103,19 @@ public partial class Indoors
                     var (x0, x1) = (-wide / 2 + start * cw, -wide / 2 + c * cw);
                     Part(new Vector3((x0 + x1) / 2, plan.Roof + 0.25f, -deep / 2 + (r + 0.5f) * cd), new Vector3(x1 - x0, 0.5f, cd + 0.02f), rock);
                 }
-        // Lamps along the tunnels: a glowing pane on the rock every few cells, a real light now and then.
-        var lamp = new StandardMaterial3D { AlbedoColor = new Color(kind == "depths" ? "#ff6a3a" : "#ffc070"), EmissionEnabled = true, Emission = new Color(kind == "depths" ? "#ff4020" : "#ffa040"), EmissionEnergyMultiplier = 2.2f };
+        // Lanterns along the tunnels, hung from the roof every few cells on the side that has rock, a real light in one of
+        // every three of them.
+        var roof = plan.Roof > 0 && plan.Roof < high ? plan.Roof : high;
         var n = 0;
         for (var c = 0; c < w.Cols; c++)
             for (var r = 0; r < w.Rows; r++)
             {
                 if (w.RoomAt(c, r) is not null || (c * 7 + r * 3) % 4 != 0) continue;
                 var mid = CellMiddle(c, r);
-                // On whichever side has rock.
-                var (dx, dz) = !w.Open(c, r, 1, 0) && c < w.Cols - 1 ? (cw / 2 - t, 0f) : !w.Open(c, r, -1, 0) && c > 0 ? (-cw / 2 + t, 0f) : !w.Open(c, r, 0, -1) && r > 0 ? (0f, -cd / 2 + t) : (0f, cd / 2 - t);
-                var at = mid - Stage + new Vector3(dx, 2.2f, dz);
-                AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.3f, 0.4f, 0.3f) }, MaterialOverride = lamp, Position = Stage + at });
-                if (n++ % 3 == 0) Light(at with { Y = 2.6f }, 0.9f, Math.Max(cw, cd) * 1.6f, kind == "depths" ? "#ff7040" : "#ffb070");
+                // Towards whichever side has rock, but clear of it.
+                var (sx, sz) = !w.Open(c, r, 1, 0) && c < w.Cols - 1 ? (1, 0) : !w.Open(c, r, -1, 0) && c > 0 ? (-1, 0) : !w.Open(c, r, 0, -1) && r > 0 ? (0, -1) : (0, 1);
+                var off = new Vector3(sx * Math.Max(0, cw / 2 - t - 0.9f), 0, sz * Math.Max(0, cd / 2 - t - 0.9f));
+                Lantern.Hang(this, mid + off + Vector3.Up * roof, Stage.Y, kind == "depths" ? "#ff7040" : "#ffb070", n++ % 3 == 0 ? 0.9f : 0, Math.Max(cw, cd) * 1.6f, 1.1f, 0.7f);
             }
         // A mine's drifts are propped with timber: a frame at every opening between tunnels.
         if (kind == "mineshaft")
@@ -190,4 +190,11 @@ public partial class Indoors
 
     /// <summary>A side room's own light.</summary>
     public void Glow(Vector3 at, string colour, float energy = 1.4f, float reach = 12) => Light(at - Stage, energy, reach, colour);
+
+    /// <summary>
+    /// A lantern hung from a chamber's roof (the cavern's full height: chambers aren't roofed low like the tunnels) over a
+    /// point on its floor, with a light of its own if it's given one; in a great hall, on a long chain down to <paramref name="low"/>.
+    /// </summary>
+    public Node3D HangLantern(Vector3 at, string colour, float energy = 0, float reach = 12, float? low = null, float scale = 0.8f) =>
+        Lantern.Hang(this, at with { Y = Stage.Y + Plan(kind).High }, Stage.Y, colour, energy, reach, 1.1f, scale, low);
 }

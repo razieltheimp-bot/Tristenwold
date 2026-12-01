@@ -50,6 +50,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--heartwood-only")) { await HeartwoodTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--swimjump-only")) { await SwimJumpTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--minemouth-only")) { await MineMouthTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--mines-only")) { await MinesTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--partyway-only")) { await PartyWayTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--plates-only")) { await PlatesTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--gear-only")) { await GearPreviewTest(); Finish(0); return; }
