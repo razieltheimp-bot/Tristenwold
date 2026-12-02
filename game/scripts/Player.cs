@@ -489,11 +489,10 @@ public partial class Player : Fighter
             Figure.Move(_climbing ? (input == Vector2.Zero ? 0 : WalkSpeed * 0.6f) : GroundSpeed, IsOnFloor() || _climbing, Swimming);
         }
         // The view widens a little at a sprint, and settles back when you slow.
-        var widen = GroundSpeed > WalkSpeed * 1.15f ? 82f : 75f;
+        var widen = Aiming ? 58f : GroundSpeed > WalkSpeed * 1.15f ? 82f : 75f; // and closes in to aim
         Camera.Fov = Mathf.Lerp(Camera.Fov, widen, (float)Math.Min(1, delta * 3));
 
-        if (Keys.Pressed("attack")) Swing();
-        if (Keys.Pressed("spell")) Cast();
+        Triggers(delta); // up close on the press; at range a quick click shoots, a held one aims (see PlayerAim)
         if (Keys.Pressed("cycle_element")) Use(Class.Utility);
         if (Keys.Pressed("limit")) LimitBreak();
         if (Keys.Pressed("stealth")) Hide();
@@ -610,7 +609,7 @@ public partial class Player : Fighter
         Figure.Rotation = new Vector3(0, 0, 0);
         var power = Hero.MovePower(a.Id) * Hero.LevelPower(limit);
         var dmg = a.Power * power;
-        var near = InFront(a.Range > 0 ? a.Range : 2.4, a.Range > 6 ? 30 : 70).FirstOrDefault();
+        var near = Target(a.Range > 0 ? a.Range : 2.4, a.Range > 6 ? 30 : 70); // the foe aimed at, or the nearest ahead
         if (a.Pays == AttackKind.Weapon && a.Range < 6 && a.Power > 1 && Class.Id != "Ranger") // a blade, an axe, a fist through the air
             Sound.At(Class.Id == "MartialArtist" ? "melee/punch" : "melee/swing", GlobalPosition + Vector3.Up, -6);
         if (Class.Calling == Calling.Bard) Play(a);

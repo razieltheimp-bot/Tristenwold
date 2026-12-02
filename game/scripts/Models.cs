@@ -960,7 +960,11 @@ public partial class Figure : Body
     public Node3D? Carry(string item) =>
         FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().FirstOrDefault() is { } skeleton ? Craft(skeleton, skeleton.FindBone("handslot.r") >= 0 ? "handslot.r" : "RightHand", item) : null;
 
-    public override void _Ready() => Play(_look.Unarmed && !_human ? "Unarmed_Idle" : "Idle");
+    public override void _Ready()
+    {
+        Play(_look.Unarmed && !_human ? "Unarmed_Idle" : "Idle");
+        AddChild(new HeldGuard()); // what's in the hands stays out of the ground
+    }
 
     public override void _Process(double delta) => _busy -= delta;
 

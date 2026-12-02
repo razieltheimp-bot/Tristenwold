@@ -121,6 +121,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--dragons-only")) { await DragonsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--seahunt-only")) { await SeaHuntTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--climb-only")) { await ClimbTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--aim-only")) { await AimTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--stealth-only")) { await StealthTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--lairs-only")) { await LairTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--trade-only")) { await TradeTest(); Finish(0); return; }
@@ -1507,6 +1508,107 @@ public partial class SelfTest(Main main) : Node
     }
 
     /// <summary>Climbing: walking into a wall does nothing for a hero who can't; with gear from the shop they climb it, and over the top.</summary>
+    /// <summary>
+    /// At range, a quick click shoots the nearest foe ahead; held, the crosshair comes up and marks the foe under it,
+    /// and the shot goes to that one, past a nearer one. Up close the press swings as ever. Hands and held weapons too.
+    /// </summary>
+    async Task AimTest()
+    {
+        var p = main.PlayerNode;
+        var classWas = p.Class.Id;
+        p.Join("Ranger");
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        await Frames(5);
+        var forward = -(p.GlobalTransform.Basis.Z with { Y = 0 }).Normalized();
+        var side = forward.Cross(Vector3.Up).Normalized();
+        Vector3 Ground(Vector3 v) => v with { Y = City.FloorAt(v) + 0.3f };
+        var near = Spawn("wolf", Ground(p.GlobalPosition + forward * 5));
+        var far = Spawn("wolf", Ground(p.GlobalPosition + forward * 14 + side * 2.5f));
+        foreach (var w in new[] { near, far }) { w.Tune(1e6, 0); w.LoseTrack(60); }
+        await Frames(10);
+        Check(p.RangedMove("attack") && !p.RangedMove("interact"), "a ranger's shot is a move at range, to be aimed");
+        p.CoolForTest();
+        var (n0, f0) = (near.Stats.Health, far.Stats.Health);
+        Check(p.Swing() && near.Stats.Health < n0 && far.Stats.Health >= f0, "a quick shot goes to the nearest foe ahead");
+        p.CoolForTest();
+        (n0, f0) = (near.Stats.Health, far.Stats.Health);
+        Check(p.ShootAtForTest(far) && far.Stats.Health < f0 && near.Stats.Health >= n0, "an aimed shot goes to the foe aimed at, past a nearer one");
+        // Held down: the crosshair comes up after a moment; let go, and it fires.
+        p.CoolForTest();
+        (n0, f0) = (near.Stats.Health, far.Stats.Health);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); // as a real click arrives: before the step that reads it
+        Input.ActionPress("attack");
+        var pressed = Time.GetTicksMsec();
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        Check(!p.Aiming || Time.GetTicksMsec() - pressed >= Player.AimAfter * 1000, "a press just begun isn't aiming yet");
+        var until = Time.GetTicksMsec() + 1500;
+        while (!p.Aiming && Time.GetTicksMsec() < until) await Ticks(1);
+        Check(p.Aiming && main.FindChildren("Crosshair", "CanvasLayer", true, false).Count + p.FindChildren("Crosshair", "CanvasLayer", true, false).Count > 0, $"held, it aims: the crosshair is up (marking {p.Aimed?.Kind.Id ?? "nobody"}; held {Input.IsActionPressed("attack")})");
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        Input.ActionRelease("attack");
+        await Ticks(3);
+        Check(!p.Aiming && (near.Stats.Health < n0 || far.Stats.Health < f0), "let go, the shot is loosed and the crosshair goes");
+        p.Join("Paladin");
+        Check(!p.RangedMove("attack"), "a paladin's swing is up close: it goes on the press, no aiming");
+        foreach (var w in new[] { near, far }) w.QueueFree();
+        p.Join(classWas);
+
+        // Real hands close round a grip; a long blade held down into the ground is tipped up clear of it.
+        var was = Humans.Enabled;
+        Humans.Enabled = true;
+        var armed = Figure.Create("Barbarian", Avatar.For("Barbarian"));
+        AddChild(armed);
+        armed.GlobalPosition = Ground(p.GlobalPosition + side * 3) with { Y = City.FloorAt(p.GlobalPosition + side * 3) };
+        var pack = new Pack();
+        foreach (var id in new[] { "steel_greataxe" }) { pack.Add(id); pack.Equip(id); }
+        Wardrobe.Wear(armed, pack);
+        await Frames(30);
+        if (armed.IsHuman)
+            Check(armed.GripOf("RightHand") > 0.8f && armed.GripOf("LeftHand") < 0.5f, $"a real hand closes round the axe's haft ({armed.GripOf("RightHand"):0.00}), the empty one rests half-curled ({armed.GripOf("LeftHand"):0.00})");
+        // Standing about with a greataxe, or a staff: carried with the far end up, nothing in the ground.
+        static float Lowest(Node3D n) => n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+            .SelectMany(m => Enumerable.Range(0, 8).Select(c => m.GlobalTransform * m.GetAabb().GetEndpoint(c))).DefaultIfEmpty(Vector3.One * 99).Min(v => v.Y);
+        static float Highest(Node3D n) => n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+            .SelectMany(m => Enumerable.Range(0, 8).Select(c => m.GlobalTransform * m.GetAabb().GetEndpoint(c))).DefaultIfEmpty(Vector3.Zero).Max(v => v.Y);
+        var mage = Figure.Create("Wizard", Avatar.For("Wizard"));
+        AddChild(mage);
+        mage.GlobalPosition = (p.GlobalPosition - side * 3) with { Y = City.FloorAt(p.GlobalPosition - side * 3) };
+        var staffPack = new Pack();
+        staffPack.Add("storm_staff");
+        staffPack.Equip("storm_staff");
+        Wardrobe.Wear(mage, staffPack);
+        await Frames(40);
+        foreach (var (who, what) in new[] { (armed, "greataxe"), (mage, "staff") })
+            if (who.HeldIn("RightHand") is Node3D held)
+                Check(Lowest(held) > City.FloorAt(who.GlobalPosition) + 0.02f, $"standing with a {what}, it's carried clear of the ground (its lowest point {Lowest(held) - City.FloorAt(who.GlobalPosition):0.00} m up; ends {Lowest(held) - held.GlobalPosition.Y:0.00} and {Highest(held) - held.GlobalPosition.Y:0.00} m from the hand; lifted {who.GetChildren().OfType<HeldGuard>().First().Lifted:0} degrees)");
+        mage.QueueFree();
+        var hold = armed.HeldIn("RightHand")?.GetChildren().OfType<Node3D>().FirstOrDefault();
+        var guard = armed.GetChildren().OfType<HeldGuard>().FirstOrDefault();
+        if (hold is not null && guard is not null)
+        {
+            // Stood in a hollow, its hand a little over the ground beside it, the axe pointed down into the earth.
+            var floor = City.FloorAt(armed.GlobalPosition);
+            armed.GlobalPosition = armed.GlobalPosition with { Y = floor - 0.4f };
+            // Turned so its far end points straight down from the hand.
+            var corners = hold.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                .SelectMany(m => Enumerable.Range(0, 8).Select(c => m.GlobalTransform * m.GetAabb().GetEndpoint(c))).ToList();
+            var farEnd = corners.MaxBy(c => c.DistanceTo(hold.GlobalPosition)) - hold.GlobalPosition;
+            var parentBasis = ((Node3D)hold.GetParent()).GlobalBasis.Orthonormalized();
+            var downTurn = new Quaternion(farEnd.Normalized(), Vector3.Down);
+            hold.Basis = new Basis(new Quaternion(parentBasis.Inverse() * downTurn.GetAxis(), downTurn.GetAngle()).Normalized()) * hold.Basis;
+            float Tip() => hold.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                .SelectMany(m => Enumerable.Range(0, 8).Select(c => m.GlobalTransform * m.GetAabb().GetEndpoint(c))).Min(v => v.Y);
+            var before = Tip();
+            for (var i = 0; i < 4; i++) { guard.Guard(); await Frames(1); }
+            var after = Tip();
+            Check(guard.Lifted > 5 && before < floor && after > floor - 0.03f, $"a long axe pointed into the ground is tipped up out of it ({guard.Lifted:0} degrees; its lowest point {before - floor:0.00} m, then {after - floor:0.00} m from the ground)");
+        }
+        else Check(false, "the axe is in hand, with a guard to keep it out of the ground");
+        armed.QueueFree();
+        Humans.Enabled = was;
+    }
+
     async Task ClimbTest()
     {
         var p = main.PlayerNode;
@@ -3087,6 +3189,7 @@ public partial class SelfTest(Main main) : Node
         await ShipVisitTest();
         await SummonerTest();
         await PetDeathTest();
+        await AimTest();
         await ForfeitTest();
         await YouthTest();
         await HeartwoodTest();

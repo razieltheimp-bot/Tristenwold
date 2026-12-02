@@ -364,6 +364,9 @@ public partial class Figure
     Sex _sex;
     LifeStage _stage;
     readonly Dictionary<string, Node> _held = [];
+    HumanGrip? _grip;
+    /// <summary>How far a hand is closed (the self-test).</summary>
+    public float GripOf(string hand) => _grip?.Closed(hand) ?? 0;
     List<Node> _garments = [];
     string _garmentLook = "townsfolk";
     string _wear = "Class";
@@ -484,6 +487,7 @@ public partial class Figure
             if (HoldHuman(skeleton, bone, item, glow: l.Glow > 0.2f && l.Tint is { } g ? g.ToHtml(false) is var hex ? "#" + hex : null : null) is { } held) f._held[bone] = held;
         if (a is not null) f.HornsHuman(a);
         skeleton.AddChild(new HumanGaze()); // the head turns to whoever's near
+        skeleton.AddChild(f._grip = new HumanGrip { Holds = hand => f._held.TryGetValue(hand, out var n) && IsInstanceValid(n) }); // and the fingers close round what's held
         return f;
     }
 

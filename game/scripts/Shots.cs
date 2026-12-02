@@ -1442,6 +1442,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             {
                 ("Ranger", []), ("Ranger", ["knight_cape"]), ("Wizard", ["wizard_hat", "kipine_cloak"]),
                 ("Paladin", ["steel_plate", "steel_helm", "steel_sword", "steel_shield"]), ("Thief", ["leather_armor", "leather_cap", "traveller_cloak", "shadow_dagger"]),
+                ("Barbarian", ["steel_greataxe"]), ("Wizard", ["storm_staff"]), ("Ranger", ["yew_longbow"]),
             };
             var made = new List<Node3D>();
             for (var i = 0; i < who.Length; i++)
@@ -1462,6 +1463,27 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 1.35f, -5.4f);
             cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.0f, 0), Vector3.Up);
             await Shot("gearlook-heroes-back");
+            // Hands up close: the paladin's sword hand and shield hand, the barbarian's axe.
+            for (var i = 0; i < made.Count; i++)
+            {
+                if (made[i] is not Figure fig || fig.HeldIn("RightHand") is not Node3D hand) continue;
+                var at = hand.GlobalPosition;
+                var faces = -fig.GlobalBasis.Z.Normalized(); // the front of the figure
+                var right = faces.Cross(Vector3.Up).Normalized();
+                cam.GlobalPosition = at + faces * 0.55f + right * 0.3f + Vector3.Up * 0.12f;
+                cam.LookAt(at, Vector3.Up);
+                await Shot($"gearlook-hand-{i}-{who[i].Class}");
+                if (who[i].Gear.Length == 1) // a long weapon: the whole figure carrying it, three-quarters on
+                {
+                    var feet = fig.GlobalPosition;
+                    cam.GlobalPosition = feet + faces * 2.4f + right * 1.4f + Vector3.Up * 1.1f;
+                    cam.LookAt(feet + Vector3.Up * 0.8f, Vector3.Up);
+                    await Shot($"gearlook-carry-{i}-{who[i].Class}");
+                }
+            }
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 1.1f, 6.5f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 0.7f, 0), Vector3.Up);
+            await Shot("gearlook-heroes-carry");
             foreach (var f in made) f.QueueFree();
             // Pets: each in a helm and barding, a different pair to each.
             var pets = new (string Look, string Helm, string Armour)[]
