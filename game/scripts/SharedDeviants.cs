@@ -50,8 +50,10 @@ public partial class Main
     /// <summary>A few times a second: harm done here goes to the server, and a body just out takes the shared world's health.</summary>
     void TendSharedDeviants(double delta)
     {
-        if (!SharesDeviants || (_deviantTick -= delta) > 0) return;
+        if ((_deviantTick -= delta) > 0) return;
         _deviantTick = 0.25;
+        if (SharesCreatures) TendSharedCreatures(); // the wild's creatures, shared the same way
+        if (!SharesDeviants) return;
         var here = new HashSet<Guid>();
         foreach (var e in Enemies().Where(Shares))
         {

@@ -522,6 +522,8 @@ public partial class Enemy : Fighter
     public DamageKind LastBlow { get; private set; }
     /// <summary>A hero's own rival: a deviant kept in their save, so what happens to it isn't the shared world's to record.</summary>
     public bool HeroesRival { get; set; }
+    /// <summary>One of the wild's creatures, by its herd and its place in it ("herd_12_-4#2"): the same creature in every game on a server, whose wounds and death are shared.</summary>
+    public string? SharedKey { get; set; }
 
     /// <summary>Blown back from somewhere: a moment in the air, and it lands dazed.</summary>
     public void Thrown(Vector3 from, float metres)

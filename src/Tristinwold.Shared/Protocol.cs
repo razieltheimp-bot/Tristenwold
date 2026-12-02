@@ -33,6 +33,7 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(SleepSpot), "sleep_spot")]
 [JsonDerivedType(typeof(StrikeDeviant), "strike_deviant")]
 [JsonDerivedType(typeof(DeviantRoams), "deviant_roams")]
+[JsonDerivedType(typeof(StrikeCreature), "strike_creature")]
 // server -> client
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(Rejected), "rejected")]
@@ -55,6 +56,8 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(Chat), "chat")]
 [JsonDerivedType(typeof(ChatHistory), "chat_history")]
 [JsonDerivedType(typeof(DeviantHurt), "deviant_hurt")]
+[JsonDerivedType(typeof(CreatureHurt), "creature_hurt")]
+[JsonDerivedType(typeof(Creatures), "creatures")]
 public abstract record Message;
 
 // ---- client -> server ----------------------------------------------------------------------
@@ -166,6 +169,14 @@ public sealed record StrikeDeviant(Guid Id, double Share) : Message;
 /// </summary>
 public sealed record DeviantRoams(Guid Id, double X, double Z, ulong Seed, string? RaidId = null) : Message;
 
+/// <summary>
+/// Harm done to one of the wild's creatures in this game (a wolf of a pack, a dragon of a flight): <paramref name="Key"/>
+/// is its herd and its place in it ("herd_12_-4#2"), the same in every game, since the land puts its herds in the same
+/// places for everyone; <paramref name="Share"/> how much of its whole health it took, 0 to 1. Only sent to a server with
+/// <see cref="Wire.CreaturesFeature"/>.
+/// </summary>
+public sealed record StrikeCreature(string Key, double Share) : Message;
+
 // ---- server -> client ----------------------------------------------------------------------
 
 public sealed record Welcome(string Player, string Campaign, IReadOnlyList<string> Flags) : Message;
@@ -198,6 +209,15 @@ public sealed record ChatLine(ChatChannel Channel, string From, string Text, Dat
 /// own body of it. At 0 it's dead, and <paramref name="Killer"/> is whose blow did it.
 /// </summary>
 public sealed record DeviantHurt(Guid Id, double Health, string? Killer = null) : Message;
+
+/// <summary>
+/// One of the wild's creatures took harm in somebody's game (see <see cref="StrikeCreature"/>): how much of it is left, 0 to 1.
+/// At 0 it's dead, for everyone, till its herd moves back in, and <paramref name="Killer"/> is whose blow did it.
+/// </summary>
+public sealed record CreatureHurt(string Key, double Health, string? Killer = null) : Message;
+
+/// <summary>Every creature of the wilds hurt or dead just now, sent to a game when it joins, so it brings none back whole that isn't.</summary>
+public sealed record Creatures(IReadOnlyList<CreatureHurt> Hurt) : Message;
 
 /// <summary>A chat line, as it's said.</summary>
 public sealed record Chat(ChatLine Line) : Message;
@@ -289,6 +309,13 @@ public static class Wire
     /// in its <see cref="Hello"/>. Against an older server a game keeps its deviants to itself, as before.
     /// </summary>
     public const string DeviantsFeature = "deviants2";
+
+    /// <summary>
+    /// The wild's creatures shared: a server that keeps their wounds and deaths (<see cref="StrikeCreature"/>, <see cref="CreatureHurt"/>,
+    /// <see cref="Creatures"/>) says so in its <see cref="Welcome"/>'s flags, and a game that knows them in its <see cref="Hello"/>. Each
+    /// game still moves them itself; only what's been done to them is shared.
+    /// </summary>
+    public const string CreaturesFeature = "creatures1";
 
     /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks

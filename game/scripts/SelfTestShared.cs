@@ -211,4 +211,71 @@ public partial class SelfTest
             main.UseLinkForTest(null);
         }
     }
+
+    /// <summary>
+    /// The wild's creatures shared: every one is named by its herd and its place in it; a blow on one here goes to the
+    /// server, another hero's blow on the same one comes off it here, one killed elsewhere is dead here, and one the
+    /// server says is dead isn't brought back with its herd. Against an older server nothing is shared.
+    /// </summary>
+    async Task SharedCreaturesTest()
+    {
+        var p = main.PlayerNode;
+        var link = new TestLink { Status = ClientStatus.Connected };
+        main.UseLinkForTest(link);
+        main.ServerCreaturesForTest = true;
+        var spawned = new List<Enemy>();
+        try
+        {
+            await Teleport(new Vector3(-150, 0, -120));
+            await Until(() => main.WildsNode.Creatures.Any(), 8);
+            var wild = main.WildsNode.Creatures.ToList();
+            Check(wild.All(e => e.SharedKey is { } k && k.Contains('#')) && wild.Select(e => e.SharedKey).Distinct().Count() == wild.Count,
+                $"every creature of the wilds is named by its herd and its place in it ({wild.Count}: {string.Join(", ", wild.Take(3).Select(e => e.SharedKey))})");
+
+            Enemy Wolf(string key, float x)
+            {
+                var e = Spawn("wolf", p.GlobalPosition + new Vector3(x, 0, 8));
+                e.Rooted = 1e9;
+                e.SharedKey = key;
+                spawned.Add(e);
+                return e;
+            }
+            double Left(Enemy e) => e.Stats.Health / e.Stats.MaxHealth;
+            StrikeCreature? Struck(string key) => link.Sent.OfType<StrikeCreature>().LastOrDefault(s => s.Key == key);
+
+            var wolf = Wolf("test_pack#0", 0);
+            await Frames(5);
+            main.TendSharedDeviantsForTest();
+            wolf.Stats.Lose(wolf.Stats.MaxHealth * 0.25);
+            main.TendSharedDeviantsForTest();
+            Check(Struck("test_pack#0") is { } s && Math.Abs(s.Share - 0.25) < 0.01, $"a blow on a wolf of a pack here goes to the server ({Struck("test_pack#0")?.Share:0.00})");
+            main.HandleForTest(new CreatureHurt("test_pack#0", 0.5));
+            Check(Math.Abs(Left(wolf) - 0.5) < 0.01, $"another hero's blow on the same wolf comes off it here: the two add up ({Left(wolf):0.00} left)");
+            main.HandleForTest(new CreatureHurt("test_pack#0", 0, "Mira"));
+            Check(wolf.State == EnemyState.Dead, "killed by another hero, it's dead here too");
+
+            // Joining: the server says one of the pack is dead and one hurt.
+            main.HandleForTest(new Creatures([new CreatureHurt("test_pack#1", 0), new CreatureHurt("test_pack#2", 0.3)]));
+            var gone = Wolf("test_pack#1", 3);
+            var hurt = Wolf("test_pack#2", 6);
+            await Frames(3);
+            main.TendSharedDeviantsForTest();
+            await Frames(2);
+            Check(!IsInstanceValid(gone), "a wolf someone killed isn't brought back with its pack");
+            Check(Math.Abs(Left(hurt) - 0.3) < 0.02, $"and one hurt comes out as hurt ({Left(hurt):0.00})");
+
+            // Against an older server, every game's wilds are its own.
+            main.ServerCreaturesForTest = false;
+            var sent = link.Sent.OfType<StrikeCreature>().Count();
+            hurt.Stats.Lose(hurt.Stats.MaxHealth * 0.1);
+            main.TendSharedDeviantsForTest();
+            Check(link.Sent.OfType<StrikeCreature>().Count() == sent, "an older server is told nothing of them");
+        }
+        finally
+        {
+            foreach (var e in spawned.Where(IsInstanceValid)) e.QueueFree();
+            main.ServerCreaturesForTest = false;
+            main.UseLinkForTest(null);
+        }
+    }
 }

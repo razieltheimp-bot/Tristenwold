@@ -98,13 +98,14 @@ public sealed partial class ServerCore
         _online.Add(name);
         KnowsChat(name, hello);
         KnowsDeviants(name, hello);
+        KnowsCreatures(name, hello);
         Dirty = true;
         var asleep = State.Sleepers.ContainsKey(name);
         var away = WakeUp(name);
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.RideFeature, Wire.DeviantsFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -118,6 +119,7 @@ public sealed partial class ServerCore
         outgoing.Add(new(asleep ? null : name, SleepersMessage()));
         if (away is not null) outgoing.Add(new(name, away));
         if (ChatFor(name) is { } said) outgoing.Add(said); // what's been said lately
+        if (CreaturesFor(name) is { } wounded) outgoing.Add(new(name, wounded)); // the wild's creatures hurt or dead just now
         outgoing.AddRange(MailFor(name)); // whose chests they broke into while this hero was away
         return outgoing;
     }
@@ -127,6 +129,7 @@ public sealed partial class ServerCore
         if (!_online.Remove(player)) return [];
         _chatters.Remove(player);
         ForgetDeviants(player);
+        _creatureKnowers.Remove(player);
         FallAsleep(player);
         _sights.Remove(player);
         if (State.Groups.TryGetValue(player, out var g) && g.Area.Length > 0) _lastLeft[player] = (g.Area, _clock());
@@ -160,6 +163,7 @@ public sealed partial class ServerCore
             SleepSpot s => OnSleepSpot(player, s),
             StrikeDeviant s => OnStrikeDeviant(player, s),
             DeviantRoams r => OnDeviantRoams(player, r),
+            StrikeCreature s => OnStrikeCreature(player, s),
             _ => [],
         };
     }
