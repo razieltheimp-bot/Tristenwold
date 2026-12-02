@@ -166,23 +166,26 @@ public static class Tactics
         0.35 * wins + 1.2 * (1 - Math.Clamp(heroHealth, 0, 1)) + 0.1 * learned;
 }
 
-/// <summary>What one of the townsfolk does when a deviant comes into their town.</summary>
-public enum Defender
+/// <summary>What one of the townsfolk does this moment about trouble in the street (see <see cref="TownDefence.StanceFor"/>).</summary>
+public enum Stance
 {
-    /// <summary>Grabs a tool or a blade and goes at it, if it's close; throws whatever's to hand if not.</summary>
-    Fights,
-    /// <summary>Throws stones, bottles, whatever's to hand.</summary>
-    Throws,
-    /// <summary>Patches the hero up while they fight.</summary>
-    Heals,
-    /// <summary>Takes cover: the young, the old, the captive.</summary>
-    Cowers,
+    /// <summary>Close enough to hit it: hit it.</summary>
+    Strike,
+    /// <summary>Run in at it (a fighter), or step up to a throw (a thrower).</summary>
+    Close,
+    /// <summary>Throw whatever's to hand, from where they stand.</summary>
+    Throw,
+    /// <summary>Stand their ground and watch it: it's past where they'd go after it.</summary>
+    Hold,
+    /// <summary>Run for a door or a guard.</summary>
+    Run,
 }
 
 /// <summary>
-/// A town defends itself: when a deviant comes in after the hero, the people there don't just stand about. Those who
-/// work with their hands or carry steel go at it; most throw whatever's to hand; the priests and healers patch the
-/// hero up; the young and the old take cover. The Watch does the rest.
+/// A town defends itself: when trouble comes into the street (a deviant after the hero, a raider, bandits, a beast
+/// fighting the hero), the people there don't just stand about. Its guards run straight at it; those who work with
+/// their hands or carry steel go at it; most throw whatever's to hand from a safe way off, and run if it turns on
+/// them; the priests and healers patch the hero up; the young and the old take cover. The Watch does the rest.
 /// </summary>
 public static class TownDefence
 {
@@ -191,22 +194,64 @@ public static class TownDefence
     /// <summary>Seconds between one person's blows, throws or poultices.</summary>
     public const double Every = 2.5;
 
+    /// <summary>How far off a thrower likes to stand, and how near it can come before they run for it.</summary>
+    public const double StandOff = 12, TooClose = 8;
+    /// <summary>How far a fighter throws from, when it's past where they'd run after it.</summary>
+    public const double ThrowRange = 18;
+
     public static Defender Role(Npc npc, bool captive = false)
     {
         if (captive || People.IsYouth(npc) || npc.Age > 0 && Ageing.Stage(npc.Race, npc.Age) == LifeStage.Elder) return Defender.Cowers;
         var job = npc.Occupation.ToLowerInvariant();
         bool Any(params string[] words) => words.Any(job.Contains);
         if (Any("priest", "healer", "midwife", "shrine", "apothecary", "herbalist")) return Defender.Heals;
-        if (Any("guard", "watch", "sellsword", "knight", "iron circle", "smith", "miner", "foreman", "woodcutter", "dockhand", "labourer", "hunter",
+        if (Any("guard", "watch", "warden", "lookout", "sellsword", "knight", "iron circle")) return Defender.Guards;
+        if (Any("smith", "miner", "foreman", "woodcutter", "dockhand", "labourer", "hunter",
                 "carpenter", "butcher", "quarry", "fishwife", "fisher", "tanner", "thug", "velvet")) return Defender.Fights;
         return Defender.Throws;
     }
 
+    /// <summary>How far from where they stood someone will go after trouble: a guard a long way, a smith a fair way, a thrower not far.</summary>
+    public static double Chase(Defender role) => role switch
+    {
+        Defender.Guards => 45,
+        Defender.Fights => 30,
+        Defender.Throws => 24,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// What someone does this moment about trouble <paramref name="apart"/> metres off, and <paramref name="fromHome"/>
+    /// from where they stood: a guard runs at it and hits it; a fighter does the same, and throws if it's past where
+    /// they'd go; a thrower keeps a stone's throw off and runs if it comes too near; the rest run.
+    /// </summary>
+    public static Stance StanceFor(Defender role, double apart, double fromHome) => role switch
+    {
+        Defender.Guards => apart <= Reach ? Stance.Strike : fromHome <= Chase(role) ? Stance.Close : Stance.Hold,
+        Defender.Fights => apart <= Reach ? Stance.Strike : fromHome <= Chase(role) ? Stance.Close
+            : apart <= ThrowRange ? Stance.Throw : Stance.Hold,
+        Defender.Throws => apart < TooClose ? Stance.Run : apart <= StandOff + 3 ? Stance.Throw
+            : fromHome <= Chase(role) ? Stance.Close : Stance.Hold,
+        _ => Stance.Run,
+    };
+
     /// <summary>What one blow or throw takes off a deviant (a share of its health): enough that a crowd counts, not enough that it does the work.</summary>
     public static double Blow(Defender role, bool close) => role switch
     {
+        Defender.Guards => close ? 0.03 : 0.01,
         Defender.Fights => close ? 0.02 : 0.008,
         Defender.Throws => 0.006,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// Whether whatever they're hitting swats them aside (a roll from 0 to 1): a guard seldom, a smith now and then, and
+    /// more often against something big or something with a name. Swatted, they run for it.
+    /// </summary>
+    public static bool Swatted(Defender role, bool big, double roll) => roll < role switch
+    {
+        Defender.Guards => big ? 0.1 : 0.03,
+        Defender.Fights => big ? 0.3 : 0.1,
         _ => 0,
     };
 

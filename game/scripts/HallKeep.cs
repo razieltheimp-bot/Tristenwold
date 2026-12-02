@@ -1,0 +1,180 @@
+using Godot;
+using Tristinwold.Gameplay;
+using Tristinwold.World;
+
+namespace Tristinwold.Game;
+
+/// <summary>
+/// A hero's hall keeps its own ground (see <see cref="HallDefence"/>). Some of its people stand about the yard ready
+/// to fight, each hall in its own way: a monastery's disciples with fists and staves, a spire's apprentices with fire
+/// from their hands, a fight club's brawlers, a thieves' guild's knives, a lodge's bows. Anything that comes onto its
+/// grounds, or comes after its founder or one of its guild near it, they go at; a fallen one is replaced in a while.
+/// Its founder or its guild can ask its keeper for one of them to come along and fight at their side for a while.
+/// </summary>
+public partial class Main
+{
+    /// <summary>A hall drawn near the hero, and those of its people who fight.</summary>
+    sealed class Keep
+    {
+        public required Hall Hall;
+        public required Vector3 Centre;
+        public required float Yard;
+        public readonly List<Enemy?> Fighters = [];
+        public readonly List<Vector3> Posts = [];
+        public readonly List<double> Refill = [];
+        public bool Alarm;
+    }
+
+    readonly Dictionary<string, Keep> _keeps = [];
+    /// <summary>A hall's fighter gone along with the hero, and till when.</summary>
+    readonly List<(Enemy Body, string Hall, double Until)> _escorts = [];
+    /// <summary>When each hall last sent someone along with the hero.</summary>
+    readonly Dictionary<string, double> _escortSent = [];
+
+    /// <summary>A hall's compound has just been drawn: its fighters to their places in the yard (those already out with the hero stay with them).</summary>
+    void Garrison(Hall h, Vector3 centre, float yard)
+    {
+        if (_keeps.Remove(h.Key, out var old)) Disband(old);
+        var keep = new Keep { Hall = h, Centre = centre, Yard = yard };
+        var n = HallDefence.Fighters(h);
+        for (var i = 0; i < n; i++)
+        {
+            var a = Mathf.Atan2(-centre.Z, -centre.X) + 0.9f + i * Mathf.Tau / Math.Max(3, n);
+            var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (h.Kind == HallKind.FightClub ? 8 : yard * 0.4f);
+            keep.Posts.Add(at with { Y = City.FloorAt(at) });
+            keep.Fighters.Add(null);
+            keep.Refill.Add(0);
+        }
+        _keeps[h.Key] = keep;
+        Muster(keep);
+    }
+
+    /// <summary>A hall out of sight: its fighters go in (bar any out with the hero).</summary>
+    void Disband(Keep keep)
+    {
+        foreach (var f in keep.Fighters.OfType<Enemy>().Where(f => IsInstanceValid(f) && f.Leader is null)) f.QueueFree();
+        keep.Fighters.Clear();
+    }
+
+    /// <summary>Its fighters to their places: a fallen one's place filled again in a while.</summary>
+    void Muster(Keep keep)
+    {
+        var h = keep.Hall;
+        var style = HallDefence.Fighter(h.Kind);
+        for (var i = 0; i < keep.Fighters.Count; i++)
+        {
+            var f = keep.Fighters[i];
+            if (f is not null && IsInstanceValid(f) && f.State != EnemyState.Dead) continue;
+            if (f is not null) { keep.Fighters[i] = null; keep.Refill[i] = _campClock + HallDefence.Replace; continue; }
+            if (keep.Refill[i] > _campClock) continue;
+            var at = keep.Posts[i];
+            var e = Enemy.Create(Bestiary.Get(style.Kind), at with { Y = at.Y + 0.4f }, HallDefence.Danger(h, _player.Hero.Level), look: style.Look);
+            e.Allied = true;
+            e.Roam = 4;
+            e.Stats.Name = $"{style.Title} of {h.Name}";
+            AddEnemy(e);
+            e.RefreshPlate();
+            keep.Fighters[i] = e;
+        }
+    }
+
+    /// <summary>Every hall near the hero, a couple of times a second: its fighters at their places, and at whatever's come onto its grounds.</summary>
+    void KeepHalls()
+    {
+        foreach (var key in _keeps.Keys.ToList())
+        {
+            var keep = _keeps[key];
+            if (!_hallFronts.ContainsKey(key) || !_city.Halls.TryGetValue(key, out var h)) { Disband(keep); _keeps.Remove(key); continue; }
+            keep.Hall = h;
+            Muster(keep);
+            Guard(keep);
+        }
+        foreach (var (body, key, until) in _escorts.ToList())
+        {
+            if (!IsInstanceValid(body) || body.State == EnemyState.Dead) { _escorts.Remove((body, key, until)); continue; }
+            if (_campClock < until) continue;
+            _escorts.Remove((body, key, until));
+            body.Leader = null;
+            body.StandDown();
+            body.RefreshPlate();
+            if (_keeps.TryGetValue(key, out var home) && home.Fighters.IndexOf(body) is var slot and >= 0 && Flat(body.GlobalPosition, home.Centre) < HallsDrawnWithin)
+            {
+                body.Wander(home.Posts[slot]); // back to the hall, on foot
+                _hud.Log($"{body.Stats.Name} heads back to the hall.");
+            }
+            else
+            {
+                _hud.Log($"{body.Stats.Name} heads back to {home?.Hall.Name ?? "the hall"}.");
+                body.QueueFree();
+            }
+        }
+    }
+
+    /// <summary>Anything on its grounds, or after one of its own near it: its fighters go at it. Once it's over, back to their places.</summary>
+    void Guard(Keep keep)
+    {
+        var h = keep.Hall;
+        var reach = keep.Yard + (float)HallDefence.Range;
+        var ours = HallDefence.OneOfUs(h, _player.Company) && Flat(_player.GlobalPosition, keep.Centre) < keep.Yard + HallDefence.BesideRange;
+        var threats = GetTree().GetNodesInGroup("enemies").OfType<Enemy>()
+            .Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.Sparring && !e.Kind.Timid && e.Bond is null && e.Hero is null && e.Owner is null
+                        && (Flat(e.GlobalPosition, keep.Centre) < reach || ours && e.FightingCompany && e.Foe3D == _player && Flat(e.GlobalPosition, keep.Centre) < keep.Yard + HallDefence.BesideRange + 15))
+            .ToList();
+        var fighters = keep.Fighters.OfType<Enemy>().Where(f => IsInstanceValid(f) && f.State != EnemyState.Dead && f.Leader is null).ToList();
+        if (threats.Count == 0)
+        {
+            keep.Alarm = false;
+            foreach (var f in fighters.Where(f => f.Rival is { } r && (!IsInstanceValid(r) || r.State == EnemyState.Dead || Flat(r.GlobalPosition, keep.Centre) > reach * 1.6f)))
+                f.StandDown(); // not chased off over the hills
+            return;
+        }
+        if (fighters.Count == 0) return;
+        if (!keep.Alarm)
+        {
+            keep.Alarm = true;
+            var style = HallDefence.Fighter(h.Kind);
+            var line = $"{threats[0].Stats.Name} has come onto {h.Name}'s grounds! Its {h.Plan.Members} turn out {style.How}.";
+            if (Flat(_player.GlobalPosition, keep.Centre) < HallsDrawnWithin * 0.5f) _hud.Toast(line, 6);
+            else _hud.Log(line);
+        }
+        foreach (var f in fighters.Where(f => f.Rival is not { } r || !IsInstanceValid(r) || r.State == EnemyState.Dead || !threats.Contains(r)))
+            f.Distract(threats.MinBy(t => t.GlobalPosition.DistanceTo(f.GlobalPosition))!);
+    }
+
+    /// <summary>What a hall's keeper offers one of its own about its fighters: one of them to come along.</summary>
+    IEnumerable<(string, Action)> KeepTalk(Person person, Hall h)
+    {
+        if (h.Kind == HallKind.Colony || !HallDefence.OneOfUs(h, _player.Company) || !_keeps.TryGetValue(h.Key, out var keep)) yield break;
+        var style = HallDefence.Fighter(h.Kind);
+        var standing = keep.Fighters.Count(f => f is not null && IsInstanceValid(f) && f.State != EnemyState.Dead && f.Leader is null);
+        if (standing == 0) yield break;
+        yield return ($"Send one of the {h.Plan.Members} with me (a {style.Title.ToLowerInvariant()}, for {HallDefence.EscortSeconds / 60:0} minutes)", () => Escort(person, keep));
+    }
+
+    /// <summary>One of a hall's fighters goes along with the hero for a while, and fights at their side.</summary>
+    void Escort(Person person, Keep keep)
+    {
+        var h = keep.Hall;
+        var standing = keep.Fighters.OfType<Enemy>().Where(f => IsInstanceValid(f) && f.State != EnemyState.Dead && f.Leader is null).ToList();
+        if (!HallDefence.MayEscort(h, _player.Company, standing.Count, _campClock, _escortSent.GetValueOrDefault(h.Key, double.NegativeInfinity)))
+        {
+            Sound.Ui("error");
+            Say(person, standing.Count < 2 ? $"There's only the one of us to keep the place. Take on more {h.Plan.Members} first." : "We've just sent someone out. Give it a few minutes.");
+            return;
+        }
+        var f = standing.MinBy(x => x.GlobalPosition.DistanceTo(_player.GlobalPosition))!;
+        f.StandDown();
+        f.Leader = _player;
+        f.RefreshPlate();
+        _escorts.Add((f, h.Key, _campClock + HallDefence.EscortSeconds));
+        _escortSent[h.Key] = _campClock;
+        Sound.Ui("quest", -6);
+        Say(person, $"{f.Stats.Name} will go with you, and fight at your side, for the next {HallDefence.EscortSeconds / 60:0} minutes. Then back here: we've a hall to keep.");
+    }
+
+    /// <summary>For the self-test: a hall's fighters at their places, and those gone along with the hero.</summary>
+    public IReadOnlyList<Enemy> HallFightersForTest(Hall h) => _keeps.TryGetValue(h.Key, out var k) ? [.. k.Fighters.OfType<Enemy>().Where(IsInstanceValid)] : [];
+    public IReadOnlyList<Enemy> HallEscortsForTest => [.. _escorts.Select(e => e.Body).Where(IsInstanceValid)];
+    public void KeepHallsForTest() { _campClock += 0.5; KeepHalls(); }
+    public void EscortHomeForTest() { for (var i = 0; i < _escorts.Count; i++) _escorts[i] = (_escorts[i].Body, _escorts[i].Hall, 0); KeepHalls(); }
+}

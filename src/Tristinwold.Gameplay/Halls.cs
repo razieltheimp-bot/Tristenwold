@@ -186,7 +186,8 @@ public static class Halls
 /// Who keeps a colony safe. Until it has a barracks, nobody but its own settlers: they put down their tools and go at
 /// anything that comes in, with whatever's to hand, and more settlers are more of a crowd. With a barracks it can hire
 /// town guards, paid out of its till, and then the settlers leave it to them (and only take up arms again if every guard
-/// is down). The guards are what man the wall that comes after.
+/// is down; its woodcutters and quarrymen go in beside them, and the rest get out of the way). The guards are what man
+/// the wall that comes after, and the wall makes them the harder to beat.
 /// </summary>
 public static class ColonyDefence
 {
@@ -203,8 +204,23 @@ public static class ColonyDefence
     /// <summary>What a settler's blow takes off a foe (a share of its health): a crowd of them can see off a wolf or a bandit, not a deviant.</summary>
     public static double Blow(bool close, bool deviant) => deviant ? (close ? 0.02 : 0.008) : close ? 0.06 : 0.025;
 
-    /// <summary>Whether the settlers fight: always before the barracks, and after it only if no guard's standing.</summary>
-    public static bool SettlersFight(bool barracks, int guardsStanding) => !barracks || guardsStanding == 0;
+    /// <summary>
+    /// Whether a settler fights: before the barracks, or with every guard down, all of them do; with guards standing,
+    /// only the woodcutters and quarrymen (<see cref="Defender.Fights"/>) go in beside them, and the rest get in out
+    /// of the way.
+    /// </summary>
+    public static bool SettlersFight(bool barracks, int guardsStanding, Defender role = Defender.Throws) =>
+        role is not (Defender.Cowers or Defender.Heals) && (!barracks || guardsStanding == 0 || role is Defender.Fights or Defender.Guards);
+
+    /// <summary>What a colony's n-th settler does when trouble comes: the first cuts timber, and every other one after works stone or wood too.</summary>
+    public static Defender SettlerRole(int index) => index % 2 == 0 ? Defender.Fights : Defender.Throws;
+
+    /// <summary>
+    /// What the stone wall gives the colony's own guards (and nobody else): sounder kit and practice on the wall-walk
+    /// (more health, harder blows), and, while they're inside it, the wall at their backs (armour).
+    /// </summary>
+    public static (double Health, double Damage, double Armor) GuardEdge(bool walled, bool inside) =>
+        walled ? (1.5, 1.25, inside ? 60 : 0) : (1, 1, 0);
 }
 
 public sealed partial class CityEconomy

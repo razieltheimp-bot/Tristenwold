@@ -51,7 +51,11 @@ public partial class Person : StaticBody3D
         GlobalPosition = OnFloor(GlobalPosition); // stood on the paving, not on the ground buried under it
         RotationDegrees = new Vector3(0, (float)(Noise.Unit((ulong)WorldGen.StableHash(Npc.Id)) * 360), 0);
         Mark(false);
+        Role = Look == "guard" ? Defender.Guards : TownDefence.Role(Npc, Captive);
     }
+
+    /// <summary>What they do when trouble comes into the street: fight, throw, patch the hero up, or take cover (see <see cref="TownDefence"/>).</summary>
+    public Defender Role { get; set; } = Defender.Throws;
 
     /// <summary>A point lifted onto the walkable floor if it's below it (Tristinwold's raised rings are paved over the ground).</summary>
     public static Vector3 OnFloor(Vector3 p) => City.PavingAt(p) is { } top ? p with { Y = top } : p;
@@ -215,10 +219,12 @@ public partial class Person : StaticBody3D
         Figure.Move(0.9f, true, false);
     }
 
-    // ---- a raid in the street: run for a door or a guard, and keep out of it till it's over ---------------------
+    // ---- a raid in the street: stand and fight, or run for a door or a guard and keep out of it till it's over --
 
-    enum Fear { Calm, Fleeing, Indoors, Cowering, Returning }
+    enum Fear { Calm, Fleeing, Indoors, Cowering, Returning, Fighting }
     Fear _fear;
+    Enemy? _foe;
+    double _blowIn;
     Vector3 _refuge, _threat;
     bool _inside;
     double _watchFor, _calmFor, _flinch;
@@ -235,8 +241,16 @@ public partial class Person : StaticBody3D
     public bool Sheltering => _fear is Fear.Fleeing or Fear.Indoors or Fear.Cowering;
     /// <summary>Gone in, rather than to a guard (for tests).</summary>
     public bool ShelteringIndoors => _inside;
+    /// <summary>Standing up to it: going at it, or throwing at it from a way off.</summary>
+    public bool Fighting => _fear == Fear.Fighting;
+    /// <summary>What they're fighting, if they are.</summary>
+    public Enemy? Foe => _fear == Fear.Fighting && Standing(_foe) ? _foe : null;
 
-    static readonly List<Vector3> Menace = [], Guards = [];
+    /// <summary>Every blow and throw the townsfolk have landed (for the self-test, and the Watch's tally).</summary>
+    public static int Landed { get; private set; }
+
+    static readonly List<Enemy> Menace = [];
+    static readonly List<Vector3> Guards = [];
     static ulong _surveyed;
 
     /// <summary>Where the raiders and the guards are: looked up a couple of times a second for the whole town, not by everyone.</summary>
@@ -251,26 +265,31 @@ public partial class Person : StaticBody3D
         {
             if (!IsInstanceValid(e) || !e.IsInsideTree() || e.State == EnemyState.Dead) continue;
             if (e.Watch) Guards.Add(e.GlobalPosition);
-            else if (e.Frightens) Menace.Add(e.GlobalPosition);
+            else if (e.Frightens) Menace.Add(e);
         }
     }
 
     /// <summary>Looks again at once, not at the next half-second (for tests).</summary>
     public static void ResurveyForTest() => _surveyed = 0;
 
-    static Vector3? Closest(List<Vector3> of, Vector3 to, float within)
+    static Enemy? Closest(List<Enemy> of, Vector3 to, float within)
     {
-        Vector3? best = null;
+        Enemy? best = null;
         var near = within;
-        foreach (var p in of)
-            if (p.DistanceTo(to) is var d && d < near) (near, best) = (d, p);
+        foreach (var e in of)
+            if (Standing(e) && e.GlobalPosition.DistanceTo(to) is var d && d < near) (near, best) = (d, e);
         return best;
     }
 
+    static bool Standing(Enemy? e) => e is not null && IsInstanceValid(e) && e.IsInsideTree() && e.State != EnemyState.Dead;
+
     /// <summary>
-    /// Raiders in the street (a clan, Soren's crew, a warlord's band, anything fighting the hero or the guard): they
-    /// run, properly, for the nearest door or the nearest guard, whichever's closer and not the raiders' way, and stay
-    /// there, hidden or cowering, until it's been quiet a while; then they come back out and go back to what they were at.
+    /// Trouble in the street (a raider, Soren's crew, a warlord's band, bandits or a beast or a deviant fighting the
+    /// hero or the guard): each does what they would (see <see cref="TownDefence"/>). A guard runs straight at it; a
+    /// smith or a dockhand goes at it with whatever they work with; most stand a stone's throw off and throw, and run
+    /// if it comes for them; the rest run, properly, for the nearest door or the nearest guard, whichever's closer and
+    /// not its way, and stay there, hidden or cowering. When it's been quiet a while they come back out and go back to
+    /// what they were at.
     /// </summary>
     bool Afraid(double delta)
     {
@@ -282,14 +301,16 @@ public partial class Person : StaticBody3D
             if (Closest(Menace, GlobalPosition, _fear == Fear.Calm || _fear == Fear.Returning ? Scare : Scare + 14) is { } threat)
             {
                 _calmFor = 7;
-                _threat = threat;
-                if (_fear is Fear.Calm or Fear.Returning) Panic();
+                _threat = threat.GlobalPosition;
+                if (_fear is Fear.Calm or Fear.Returning) Confront(threat);
+                else if (_fear == Fear.Fighting && !Standing(_foe)) _foe = threat; // that one's down: the next
             }
         }
         if (_fear == Fear.Calm) return false;
         if (_fear != Fear.Returning && (_calmFor -= delta) <= 0) { Settle(); return true; }
         switch (_fear)
         {
+            case Fear.Fighting: Fight(delta); break;
             case Fear.Fleeing: Run(delta, RunSpeed); break;
             case Fear.Returning: Run(delta, 2.6f); break;
             case Fear.Cowering:
@@ -302,6 +323,79 @@ public partial class Person : StaticBody3D
                 break;
         }
         return true;
+    }
+
+    /// <summary>Trouble's come near: stand up to it, if they're the sort and it isn't on top of them already, or run.</summary>
+    void Confront(Enemy threat)
+    {
+        if (_home == Vector3.Zero) { _home = GlobalPosition; _homeYaw = Rotation.Y; }
+        if (TownDefence.StanceFor(Role, Flat(threat.GlobalPosition, GlobalPosition), Flat(threat.GlobalPosition, _home)) == Stance.Run) { Panic(); return; }
+        if (_strolling) _strolling = false;
+        _busy = 0;
+        _foe = threat;
+        _fear = Fear.Fighting;
+        _blowIn = 0.4 + GD.Randf() * 0.8;
+    }
+
+    static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
+
+    /// <summary>
+    /// A moment of the fight: in at it and a blow when it's in reach (a guard, a smith), or a stone's throw off and
+    /// something thrown (most folk), or, if it's past where they'd go after it, standing their ground and watching it.
+    /// Their blows hurt it, but the townsfolk never finish anything (see <see cref="Enemy.Pelted"/>). Swatted aside, or
+    /// a thrower with it on top of them, and they run for it.
+    /// </summary>
+    void Fight(double delta)
+    {
+        if (!Standing(_foe)) { _foe = null; Figure.Move(0, true, false); return; } // waits for the next, or for the quiet
+        var foe = _foe!;
+        var at = foe.GlobalPosition;
+        _threat = at;
+        var apart = Flat(at, GlobalPosition);
+        _blowIn -= delta;
+        switch (TownDefence.StanceFor(Role, apart, Flat(at, _home)))
+        {
+            case Stance.Run:
+                Panic();
+                return;
+            case Stance.Close:
+            {
+                var stop = Role == Defender.Throws ? (float)TownDefence.StandOff : (float)TownDefence.Reach - 0.5f;
+                var speed = Role switch { Defender.Guards => RunSpeed * 1.1f, Defender.Throws => 3.2f, _ => RunSpeed * 0.9f };
+                var to = (at - GlobalPosition) with { Y = 0 };
+                var step = Mathf.Min((float)delta * speed, Mathf.Max(0, apart - stop));
+                var next = GlobalPosition + to.Normalized() * step;
+                var floor = City.FloorAt(next);
+                if (Mathf.Abs(floor - next.Y) < 1.5f) next.Y = Mathf.Lerp(next.Y, floor, 0.5f);
+                Face(at);
+                GlobalPosition = next;
+                Figure.Move(step > 0 ? speed : 0, true, false);
+                return;
+            }
+            case Stance.Hold:
+                Figure.Move(0, true, false);
+                Face(at);
+                return;
+        }
+        Figure.Move(0, true, false);
+        Face(at);
+        if (_blowIn > 0) return;
+        _blowIn = TownDefence.Every * (0.8 + 0.4 * GD.Randf());
+        var close = apart <= TownDefence.Reach + 0.3f;
+        if (close) Figure.Attack();
+        else
+        {
+            Figure.Cast();
+            Effects.Bolt(GetParent(), GlobalPosition + Vector3.Up * 1.5f, at + Vector3.Up * 1.2f, DamageKind.Physical, 0.06f);
+        }
+        foe.Pelted(TownDefence.Blow(Role, close));
+        Landed++;
+        // Up close, it may swat them aside: then they've had enough.
+        if (close && TownDefence.Swatted(Role, foe.Named || foe.DeviantId is not null || foe.Kind.Height > 2.3, GD.Randf()))
+        {
+            Figure.Hurt();
+            Panic();
+        }
     }
 
     void Panic()
@@ -320,6 +414,7 @@ public partial class Person : StaticBody3D
         else if (guard is { } g) (_refuge, _inside) = (g + ((g - _threat) with { Y = 0 }).Normalized() * 2.5f, false); // behind the guard, from the raiders
         else (_refuge, _inside) = (here + away * 16, false);
         _fear = Fear.Fleeing;
+        _foe = null;
         _flinch = 0;
     }
 
@@ -367,6 +462,7 @@ public partial class Person : StaticBody3D
     void Settle()
     {
         if (_fear == Fear.Indoors) (Visible, CollisionLayer) = (true, _layer);
+        _foe = null;
         _fear = _home == Vector3.Zero || GlobalPosition.DistanceTo(_home) < 0.4f ? Fear.Calm : Fear.Returning;
         _inside = false;
         _next = 3 + GD.Randf() * 4;

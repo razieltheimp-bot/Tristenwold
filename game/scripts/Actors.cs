@@ -624,6 +624,13 @@ public partial class Enemy : Fighter
         State = EnemyState.Fighting;
     }
 
+    /// <summary>Called back from a fight (a hall's people, past their grounds): at its ease again, wherever it calls home.</summary>
+    public void StandDown()
+    {
+        if (State == EnemyState.Dead) return;
+        (_target, _rival, State) = (null, null, EnemyState.Idle);
+    }
+
     /// <summary>Loses sight of the company for a while (a thief's smoke).</summary>
     public void LoseTrack(double seconds)
     {

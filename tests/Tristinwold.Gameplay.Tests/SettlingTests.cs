@@ -109,6 +109,32 @@ public class SettlingTests
     }
 
     [Fact]
+    public void With_guards_up_only_a_colonys_woodcutters_go_in_beside_them_and_the_rest_get_out_of_the_way()
+    {
+        Assert.Equal(Defender.Fights, ColonyDefence.SettlerRole(0)); // the first settler cuts timber
+        Assert.Equal(Defender.Throws, ColonyDefence.SettlerRole(1));
+        Assert.Equal(Defender.Fights, ColonyDefence.SettlerRole(2));
+        // No barracks, or every guard down: they all take up arms.
+        Assert.True(ColonyDefence.SettlersFight(barracks: false, guardsStanding: 0, Defender.Throws));
+        Assert.True(ColonyDefence.SettlersFight(barracks: true, guardsStanding: 0, Defender.Throws));
+        // Guards standing: the fighters go in with them; the others shelter.
+        Assert.True(ColonyDefence.SettlersFight(barracks: true, guardsStanding: 2, Defender.Fights));
+        Assert.False(ColonyDefence.SettlersFight(barracks: true, guardsStanding: 2, Defender.Throws));
+        Assert.False(ColonyDefence.SettlersFight(barracks: false, guardsStanding: 0, Defender.Cowers)); // nobody sends a child at it
+    }
+
+    [Fact]
+    public void A_colonys_stone_wall_makes_only_its_own_guards_harder_to_beat()
+    {
+        Assert.Equal((1.0, 1.0, 0.0), ColonyDefence.GuardEdge(walled: false, inside: true)); // no wall, no edge
+        var (health, damage, armor) = ColonyDefence.GuardEdge(walled: true, inside: true);
+        Assert.True(health > 1 && damage > 1 && armor > 0);
+        var outside = ColonyDefence.GuardEdge(walled: true, inside: false);
+        Assert.Equal(health, outside.Health); // their kit and practice go with them
+        Assert.Equal(0, outside.Armor); // but not the wall at their backs
+    }
+
+    [Fact]
     public void A_world_saved_before_the_barracks_keeps_its_walls()
     {
         var old = """{"Grown":{"camp:rimecrag":4,"camp:holt":3,"colony:Ana":2}}""";

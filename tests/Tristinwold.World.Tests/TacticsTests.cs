@@ -96,7 +96,9 @@ public class TacticsTests
     {
         Assert.Equal(Defender.Fights, TownDefence.Role(Townsman("blacksmith")));
         Assert.Equal(Defender.Fights, TownDefence.Role(Townsman("dockhand")));
-        Assert.Equal(Defender.Fights, TownDefence.Role(Townsman("sergeant of the Watch")));
+        Assert.Equal(Defender.Guards, TownDefence.Role(Townsman("sergeant of the Watch")));
+        Assert.Equal(Defender.Guards, TownDefence.Role(Townsman("town guard of Amberly")));
+        Assert.Equal(Defender.Guards, TownDefence.Role(Townsman("warden of Hollowheart")));
         Assert.Equal(Defender.Heals, TownDefence.Role(Townsman("priest of the Tide")));
         Assert.Equal(Defender.Throws, TownDefence.Role(Townsman("weaver")));
         Assert.Equal(Defender.Cowers, TownDefence.Role(Townsman("weaver", age: 12)));
@@ -104,6 +106,32 @@ public class TacticsTests
         Assert.Equal(Defender.Cowers, TownDefence.Role(Townsman("blacksmith"), captive: true));
         Assert.True(TownDefence.Blow(Defender.Fights, close: true) > TownDefence.Blow(Defender.Throws, close: false));
         Assert.Equal(0, TownDefence.Blow(Defender.Cowers, close: true));
+        Assert.True(TownDefence.Blow(Defender.Guards, close: true) > TownDefence.Blow(Defender.Fights, close: true));
+    }
+
+    [Fact]
+    public void Townsfolk_stand_up_to_trouble_each_their_own_way()
+    {
+        // A guard runs straight at it, a long way, and hits it once it's there.
+        Assert.Equal(Stance.Close, TownDefence.StanceFor(Defender.Guards, apart: 20, fromHome: 20));
+        Assert.Equal(Stance.Strike, TownDefence.StanceFor(Defender.Guards, apart: 2, fromHome: 40));
+        Assert.Equal(Stance.Hold, TownDefence.StanceFor(Defender.Guards, apart: 10, fromHome: 80));
+        // A smith goes at it too, but not so far; past that, they throw what's in their hand.
+        Assert.Equal(Stance.Close, TownDefence.StanceFor(Defender.Fights, apart: 12, fromHome: 12));
+        Assert.Equal(Stance.Strike, TownDefence.StanceFor(Defender.Fights, apart: 3, fromHome: 3));
+        Assert.Equal(Stance.Throw, TownDefence.StanceFor(Defender.Fights, apart: 15, fromHome: 40));
+        // Most folk keep a stone's throw off, step up to throw, and run if it comes too near.
+        Assert.Equal(Stance.Throw, TownDefence.StanceFor(Defender.Throws, apart: 12, fromHome: 12));
+        Assert.Equal(Stance.Close, TownDefence.StanceFor(Defender.Throws, apart: 20, fromHome: 20));
+        Assert.Equal(Stance.Run, TownDefence.StanceFor(Defender.Throws, apart: 5, fromHome: 5));
+        // The young, the old, the captive and the healers run.
+        Assert.Equal(Stance.Run, TownDefence.StanceFor(Defender.Cowers, apart: 20, fromHome: 20));
+        Assert.Equal(Stance.Run, TownDefence.StanceFor(Defender.Heals, apart: 20, fromHome: 20));
+        // Up close, something big swats a smith aside more often than a guard, and never touches a thrower.
+        Assert.True(TownDefence.Swatted(Defender.Fights, big: true, roll: 0.2));
+        Assert.False(TownDefence.Swatted(Defender.Guards, big: true, roll: 0.2));
+        Assert.False(TownDefence.Swatted(Defender.Fights, big: false, roll: 0.2));
+        Assert.False(TownDefence.Swatted(Defender.Throws, big: true, roll: 0));
     }
 
     [Fact]

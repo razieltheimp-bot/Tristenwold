@@ -64,7 +64,12 @@ public partial class Main
             var probe = at + new Vector3(Mathf.Cos(a * Mathf.Tau / 8), 0, Mathf.Sin(a * Mathf.Tau / 8)) * HallYard;
             if (_world.Height(probe.X, probe.Z) <= WorldGen.WaterLevel + 0.3) return "Too near the water. A hall wants dry land all round it.";
         }
-        return _city.HallRoom(at.X, at.Z) ? null : "Too near someone else's hall. Give it some room.";
+        if (_city.HallRoom(at.X, at.Z)) return null;
+        // A hall stands on its own ground, out past a colony's fence or wall: say which it's too near.
+        var near = _city.Halls.Values.MinBy(h => (h.X - at.X) * (h.X - at.X) + (h.Z - at.Z) * (h.Z - at.Z))!;
+        return near.Kind == HallKind.Colony && near.Owner == _player.Company
+            ? $"Too near {near.Name}. A hall stands on its own ground, out past the colony's fence: {Halls.Apart:0} m from its heart."
+            : "Too near someone else's hall. Give it some room.";
     }
 
     void FoundHall(HallPlan plan)
@@ -196,7 +201,8 @@ public partial class Main
             root.AddChild(new OmniLight3D { Position = centre + Vector3.Up * 3, LightColor = new Color("#ffe8b0"), LightEnergy = 0.7f, OmniRange = 14 });
         // Its people, about the yard.
         var people = new List<Body>();
-        for (var i = 0; i < Math.Min(h.Members, 8); i++)
+        var standingBy = HallDefence.Fighters(h); // those who stand ready to fight are drawn as themselves (see HallKeep)
+        for (var i = 0; i < Math.Min(h.Members, 8) - standingBy; i++)
         {
             var a = gate + 0.6f + i * Mathf.Tau / Math.Max(4, Math.Min(h.Members, 8));
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (h.Kind == HallKind.FightClub ? 7 : 4 + i % 3 * 1.5f);
@@ -207,6 +213,7 @@ public partial class Main
             people.Add(body);
         }
         if (h.Kind == HallKind.Colony) Encamp(h, centre, yard, people); // they keep it safe
+        else Garrison(h, centre, yard); // and so do a hall's own
     }
 
     /// <summary>A colony's first fortified wall: stone, crenellated, all the way round the yard, with a gatehouse at the way in, and a water gate down to its pier if it has one by it.</summary>
@@ -337,6 +344,7 @@ public partial class Main
                 ("No.", () => Say(person, "Thought not."))));
         }
         foreach (var o in GuildTalk(person, h)) yield return o; // its guild: join, leave, or (its founder) the rolls
+        foreach (var o in KeepTalk(person, h)) yield return o; // one of its fighters, along with you
         if (HallService(person, h, mine) is { } service) yield return service;
     }
 

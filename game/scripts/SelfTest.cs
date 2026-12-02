@@ -87,6 +87,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--heist-only")) { await HeistTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--handiwork-only")) { await HandiworkTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--panic-only")) { await PanicTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--hallfolk-only")) { await HallFolkTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--halfform-only")) { await TheHalfForm(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--armoured-shift-only")) { await ArmouredShift(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--hunt-only")) { await HuntTest(); Finish(0); return; }
@@ -3185,6 +3186,7 @@ public partial class SelfTest(Main main) : Node
         await HeistTest();
         await HandiworkTest();
         await PanicTest();
+        await HallFolkTest();
         await KeeperTest();
         await ShipVisitTest();
         await SummonerTest();
@@ -5052,40 +5054,85 @@ public partial class SelfTest(Main main) : Node
         (sea.OwnShip, sea.Hands) = (false, 0);
     }
 
-    /// <summary>Raiders in the street: the townsfolk run for a door or a guard and hide till it's over, and the guard comes to the hero's help.</summary>
+    /// <summary>
+    /// Raiders in the street: the young, the old and the healers run for a door or a guard and hide till it's over; a
+    /// smith or a warden goes at it and lands blows; most throw from a way off; and the guard comes to the hero's help.
+    /// </summary>
     async Task PanicTest()
     {
         var p = main.PlayerNode;
         foreach (var c in p.Companions().ToList()) c.QueueFree();
-        var place = main.World.SettlementsNear(0, 0, 3000).Where(s => s.Id != "city:tristinwold" && Warband.Guards(s) > 0).MinBy(s => s.X * s.X + s.Z * s.Z);
+        // The nearest town with guards of its own and folk in its streets (on some machines Hollowheart's are slow to show).
+        Settlement? place = null;
+        var folk = new List<Person>();
+        foreach (var town in main.World.SettlementsNear(0, 0, 3000).Where(s => s.Id != "city:tristinwold" && Warband.Guards(s) > 0).OrderBy(s => s.X * s.X + s.Z * s.Z).Take(3))
+        {
+            place = town;
+            await Teleport(new Vector3((float)town.X + 30, 0, (float)town.Z + 30));
+            await Frames(60);
+            folk = [.. main.PlacesNode.People.Where(x => !x.Captive && town.DistanceTo(x.GlobalPosition.X, x.GlobalPosition.Z) < town.Radius)];
+            if (folk.Count >= 3) break;
+        }
         if (place is null) { Check(false, "a town with guards of its own"); return; }
-        await Teleport(new Vector3((float)place.X + 30, 0, (float)place.Z + 30));
-        await Frames(60);
-        var folk = main.PlacesNode.People.Where(x => !x.Captive && place.DistanceTo(x.GlobalPosition.X, x.GlobalPosition.Z) < place.Radius).ToList();
         if (folk.Count == 0) { Check(false, $"folk in {place.Name}"); return; }
-        var who = folk.MinBy(x => x.GlobalPosition.DistanceTo(new Vector3((float)place.X, x.GlobalPosition.Y, (float)place.Z)))!;
+        // One who runs: a child, an elder, a priest (or, failing them, someone who'd throw, with it right on top of them).
+        var runners = folk.Where(x => x.Role is Defender.Cowers or Defender.Heals).ToList();
+        var who = (runners.Count > 0 ? runners : folk.Where(x => x.Role == Defender.Throws).ToList()).DefaultIfEmpty(folk[0])
+            .MinBy(x => x.GlobalPosition.DistanceTo(new Vector3((float)place.X, x.GlobalPosition.Y, (float)place.Z)))!;
+        if (who.Role is Defender.Fights or Defender.Guards) who.Role = Defender.Cowers; // (nobody here who'd run)
         var stood = who.GlobalPosition;
-        var at = stood + new Vector3(8, 0.5f, 0);
+        var at = stood + new Vector3(who.Role == Defender.Throws ? 5 : 8, 0.5f, 0);
         var raider = Enemy.Create(Bestiary.Get("raider"), at with { Y = City.FloorAt(at) + 0.5f }, Northwood.DangerFor(8));
         raider.Raider = true;
         raider.Roam = 3;
         main.AddEnemy(raider);
         Person.ResurveyForTest();
         await Until(() => who.Sheltering, 2);
-        Check(who.Sheltering, $"{who.Npc.Name} sees a raider in the street and runs for it");
+        Check(who.Sheltering, $"{who.Npc.Name} ({who.Npc.Occupation}, {who.Role}) sees a raider in the street and runs for it");
         var start = stood.DistanceTo(raider.GlobalPosition);
         await Frames(120);
         Check(who.GlobalPosition.DistanceTo(raider.GlobalPosition) > start + 3 && (who.Hidden || who.Sheltering),
             $"away from it, {(who.Hidden ? "and in at a door" : who.ShelteringIndoors ? "for a door" : "to a guard")} ({start:0} m to {who.GlobalPosition.DistanceTo(raider.GlobalPosition):0} m)");
         var near = folk.Where(x => IsInstanceValid(x) && x != who && x.GlobalPosition.DistanceTo(at) < Person.Scare - 4).ToList();
         var far = folk.Where(x => IsInstanceValid(x) && x.GlobalPosition.DistanceTo(at) > Person.Scare + 30).ToList();
-        Check(near.All(x => x.Sheltering) && far.All(x => !x.Sheltering),
-            $"and everyone else near it with them ({near.Count(x => x.Sheltering)} of {near.Count}), while folk further off carry on ({far.Count(x => !x.Sheltering)} of {far.Count})");
+        var meek = near.Where(x => x.Role is Defender.Cowers or Defender.Heals).ToList();
+        Check(near.All(x => x.Sheltering || x.Fighting) && meek.All(x => x.Sheltering) && far.All(x => !x.Sheltering && !x.Fighting),
+            $"everyone else near it does something about it ({near.Count(x => x.Fighting)} stand up to it, {near.Count(x => x.Sheltering)} run, of {near.Count}; the young, the old and the healers all run: {meek.Count(x => x.Sheltering)} of {meek.Count}), while folk further off carry on ({far.Count(x => !x.Sheltering && !x.Fighting)} of {far.Count})");
         var guards = main.PlacesNode.GuardsOf(place.Id).ToList();
         Check(guards.Any(g => IsInstanceValid(g) && g.Rival == raider), $"{place.Name}'s guards go for the raider");
         raider.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
         await Until(() => !who.Sheltering && !who.Hidden && who.GlobalPosition.DistanceTo(stood) < 1, 30);
         Check(!who.Hidden && who.GlobalPosition.DistanceTo(stood) < 1, $"when it's quiet again {who.Npc.Name} comes back out and goes back to where they stood ({who.GlobalPosition.DistanceTo(stood):0.0} m off)");
+
+        // A smith or a town guard (one of the wardens on the beat) goes at it, and lands blows; it never finishes it.
+        await Until(() => folk.Where(IsInstanceValid).All(x => !x.Sheltering && !x.Fighting && !x.Hidden), 30);
+        var fighter = folk.Where(x => IsInstanceValid(x) && x.Role is Defender.Guards or Defender.Fights).OrderBy(x => x.Role == Defender.Guards ? 0 : 1).FirstOrDefault();
+        var made = fighter is null;
+        fighter ??= folk.First(x => IsInstanceValid(x) && x != who);
+        if (made) fighter.Role = Defender.Fights; // (nobody here who works a forge or walks a beat: give someone a hammer)
+        var bully = fighter.GlobalPosition + new Vector3(0, 0.5f, 10);
+        var second = Enemy.Create(Bestiary.Get("raider"), bully with { Y = City.FloorAt(bully) + 0.5f }, Northwood.DangerFor(8));
+        second.Raider = true;
+        second.Roam = 2;
+        main.AddEnemy(second);
+        second.Tune(second.Stats.MaxHealth * 40, 1); // (the guards are on it too: it has to last long enough to see)
+        var landed = Person.Landed;
+        Person.ResurveyForTest();
+        var closest = float.MaxValue;
+        var wasFighting = false;
+        await Until(() =>
+        {
+            if (!IsInstanceValid(fighter) || !IsInstanceValid(second)) return true;
+            wasFighting |= fighter.Fighting;
+            closest = Math.Min(closest, fighter.GlobalPosition.DistanceTo(second.GlobalPosition));
+            return Person.Landed >= landed + 2 && closest < (float)TownDefence.Reach + 1.5f;
+        }, 20);
+        Check(wasFighting && closest < (float)TownDefence.Reach + 1.5f && Person.Landed >= landed + 2,
+            $"{fighter.Npc.Name} ({fighter.Npc.Occupation}, {fighter.Role}{(made ? ", handed a hammer" : "")}) goes at the raider rather than run, gets in close ({closest:0.0} m) and lands blows ({Person.Landed - landed})");
+        Check(second.Stats.Health >= second.Stats.MaxHealth * TownDefence.FloorShare - 1, "and the townsfolk wear it down but never finish it themselves");
+        second.TakeHit(1e9, DamageKind.Sun, AttackKind.Spell, false, p);
+        await Until(() => folk.Where(IsInstanceValid).All(x => !x.Fighting), 15);
+        Check(folk.Where(IsInstanceValid).All(x => !x.Fighting), "and once it's down, they leave off");
 
         // Set on in the street, and the guard comes to help.
         var alive = guards.Where(g => IsInstanceValid(g) && g.State != EnemyState.Dead).ToList();
@@ -5103,6 +5150,87 @@ public partial class SelfTest(Main main) : Node
         Check(helped, $"a bandit sets on you in the street, and the guard comes to help you ({(IsInstanceValid(thug) ? thug.State.ToString() : "gone")})");
         if (IsInstanceValid(thug)) thug.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
         await Frames(10);
+    }
+
+    /// <summary>
+    /// A hero's hall keeps its own ground: its people fight what comes onto it, each hall in its own way (a monastery's
+    /// disciples up close, a spire's apprentices casting from a way off), and one of them goes along with its founder.
+    /// </summary>
+    async Task HallFolkTest()
+    {
+        var (p, city, hud) = (main.PlayerNode, main.Economy, main.HudNode);
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        while (p.Hero.Level < 8) main.GainXp(Hero.XpToNext(p.Hero.Level));
+        p.Crowns = 5000;
+        p.Join("MartialArtist");
+        if (city.HallOf(p.Company, HallKind.Monastery) is { } stale) main.DoCity(CityAction.HallClose(stale.Key));
+        await Teleport(new Vector3(-150, 0, -120));
+        await Frames(10);
+        main.FoundHallForTest();
+        var hall = city.HallOf(p.Company, HallKind.Monastery);
+        if (hall is null) { Check(false, $"a martial artist founds a monastery out in the wilds ({hud.LastLine})"); return; }
+        hall.Members = 5;
+        main.RedrawHallsForTest();
+        await Frames(5);
+        main.KeepHallsForTest();
+        await Frames(5);
+        var heart = new Vector3((float)hall.X, 0, (float)hall.Z);
+        heart.Y = City.FloorAt(heart);
+        var disciples = main.HallFightersForTest(hall);
+        Check(disciples.Count == HallDefence.Fighters(hall) && disciples.Count >= 2 && disciples.All(f => f.Allied && f.Kind.Id == "pupil" && f.Stats.Name.StartsWith("Disciple") && f.GlobalPosition.DistanceTo(heart) < 30),
+            $"its disciples stand about the yard ready to fight ({string.Join(", ", disciples.Select(f => $"{f.Stats.Name} ({f.Kind.Id}) {f.GlobalPosition.DistanceTo(heart):0} m in"))})");
+
+        // Something comes onto its grounds: they go at it.
+        p.GlobalPosition = heart + new Vector3(26, 2, 0);
+        var spot = heart + new Vector3(-4, 0, 3);
+        var bandit = Enemy.Create(Bestiary.Get("bandit"), spot with { Y = City.FloorAt(spot) + 0.5f }, Northwood.DangerFor(5));
+        main.AddEnemy(bandit);
+        bandit.Tune(bandit.Stats.MaxHealth * 10, 1);
+        await Frames(3);
+        var was = bandit.Stats.Health;
+        for (var i = 0; i < 80 && !(disciples.Any(f => IsInstanceValid(f) && f.Rival == bandit) && bandit.Stats.Health < was); i++) { main.KeepHallsForTest(); await Frames(5); }
+        Check(disciples.Any(f => IsInstanceValid(f) && f.Rival == bandit), $"a bandit comes onto its grounds, and the disciples go for it ({string.Join(", ", disciples.Where(IsInstanceValid).Select(f => $"{f.State} at {(f.Rival is { } r && IsInstanceValid(r) ? r.Kind.Id : "nothing")}"))})");
+        Check(bandit.Stats.Health < was, $"and lay into it ({was - bandit.Stats.Health:0} off it)");
+        Check(hud.Heard("grounds"), $"and you hear about it ({hud.Recent(3)})");
+        bandit.TakeHit(1e9, DamageKind.Sun, AttackKind.Spell, false, p);
+        await Frames(5);
+
+        // Someone else's spire, near by: its apprentices cast from a way off, and they're not yours to take along.
+        var at = heart + new Vector3(90, 0, 0);
+        main.DoCity(CityAction.HallFound(new Hall { Owner = "Mira", Hero = "Mira", Kind = HallKind.Spire, Name = "Mira's Spire", X = at.X, Z = at.Z }));
+        var spire = city.HallOf("Mira", HallKind.Spire);
+        if (spire is null) { Check(false, "Mira's spire, next door"); return; }
+        spire.Members = 4;
+        main.RedrawHallsForTest();
+        await Frames(5);
+        main.KeepHallsForTest();
+        var mages = main.HallFightersForTest(spire);
+        Check(mages.Count == 2 && mages.All(m => m.Kind.Reach > 6 && m.Stats.Name.StartsWith("Apprentice")), $"a spire's apprentices stand ready, and they cast from a way off ({string.Join(", ", mages.Select(m => $"{m.Stats.Name}, reach {m.Kind.Reach:0}"))})");
+        var magister = main.SharedFolkForTest.FirstOrDefault(x => x.Npc.Id == $"hall:{spire.Key}");
+        if (magister is not null) main.Talk(magister);
+        Check(magister is not null && !hud.Options.Any(o => o.StartsWith("Send one of")), "Mira's spire won't send its apprentices along with you");
+        hud.EndTalk();
+
+        // Your own: one of them goes along with you, and fights at your side, then back to the hall.
+        disciples = main.HallFightersForTest(hall);
+        var elder = main.SharedFolkForTest.FirstOrDefault(x => x.Npc.Id == $"hall:{hall.Key}");
+        if (elder is not null) main.Talk(elder);
+        Check(elder is not null && hud.Choose("Send one of the") && main.HallEscortsForTest.Count == 1 && main.HallEscortsForTest[0].Leader == p,
+            $"your own monastery sends a disciple along with you ({hud.TalkText})");
+        hud.EndTalk();
+        if (main.HallEscortsForTest.FirstOrDefault() is { } escort)
+        {
+            Check(p.Companions().Contains(escort), "and it walks with you, as your company does");
+            main.EscortHomeForTest();
+            Check(escort.Leader is null && main.HallEscortsForTest.Count == 0 && IsInstanceValid(escort) && main.HallFightersForTest(hall).Contains(escort),
+                "and when the time's up it goes back to the hall");
+        }
+
+        // Clear up.
+        main.DoCity(CityAction.HallClose(spire.Key));
+        main.DoCity(CityAction.HallClose(hall.Key));
+        main.RedrawHallsForTest();
+        await Frames(5);
     }
 
     /// <summary>What heroes do shows in the world: a busy yard fills the bay, hot forges arm the guards, full plates raise more children.</summary>
@@ -5721,7 +5849,20 @@ public partial class SelfTest(Main main) : Node
         await Frames(3);
         Check(guards.Any(g => g.Rival == bandit), $"a bandit comes in, and the guard turns out for it ({string.Join(", ", guards.Select(g => $"{g.State} at {(g.Rival is { } r && IsInstanceValid(r) ? r.Kind.Id : "nothing")}"))}; bandit friendly {bandit.Friendly}, {bandit.GlobalPosition.DistanceTo(heart):0} m in)");
         Check(hud.Heard("guard turns out"), "and the settlers leave it to them");
+        var settlers = main.ColonySettlersForTest(colony);
+        var hands = settlers - (settlers + 1) / 2; // every other settler isn't one for a fight
+        bandit.Tune(20000, 1); // it stays in the yard long enough to look
+        main.TendColoniesForTest();
+        await Frames(60);
+        main.TendColoniesForTest();
+        var (sheltering, indoors) = main.ColonyShelteringForTest(colony);
+        Check(sheltering == hands && hands > 0, $"with the guard up, the settlers who aren't woodcutters get out of the way ({sheltering} of {settlers}, {indoors} in behind a door), and the rest go in with the guard");
+        var guardHealth = guards.Select(g => g.Stats.MaxHealth).Max();
+        var guardArmor = guards.Select(g => g.Stats.Armor).Max();
         bandit.QueueFree();
+        await Frames(2);
+        main.TendColoniesForTest();
+        Check(main.ColonyShelteringForTest(colony).Sheltering == 0, "and when it's gone, they come back out");
         var till = colony.Till = 100;
         city.TendHalls(Halls.JobSeconds);
         Check(colony.Till == till + 3 * colony.Members - 2 * ColonyDefence.Wage, $"the guards' wages come out of the till ({colony.Till})");
@@ -5753,6 +5894,9 @@ public partial class SelfTest(Main main) : Node
         await Frames(10);
         main.TendColoniesForTest();
         Check(main.ColonyGuardsForTest(colony).Count == 2, "and the guards are still at their posts behind it");
+        var walled = main.ColonyGuardsForTest(colony);
+        Check(walled.All(g => g.Stats.MaxHealth >= guardHealth * 1.4 && g.Stats.Armor > guardArmor),
+            $"the stone wall makes the colony's own guards the harder to beat ({guardHealth:0} health, {guardArmor:0} armour before; now {string.Join(", ", walled.Select(g => $"{g.Stats.MaxHealth:0}/{g.Stats.Armor:0}"))})");
 
         // Its council: the founder rules it. The reeve sends raiders out, after a word about what that means.
         var table = city.CouncilOf(colony.Town);
