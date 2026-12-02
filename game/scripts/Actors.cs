@@ -522,6 +522,8 @@ public partial class Enemy : Fighter
     public DamageKind LastBlow { get; private set; }
     /// <summary>A hero's own rival: a deviant kept in their save, so what happens to it isn't the shared world's to record.</summary>
     public bool HeroesRival { get; set; }
+    /// <summary>One of the wild's creatures, by its herd and its place in it ("herd_12_-4#2"): the same creature in every game on a server, whose wounds and death are shared.</summary>
+    public string? SharedKey { get; set; }
 
     /// <summary>Blown back from somewhere: a moment in the air, and it lands dazed.</summary>
     public void Thrown(Vector3 from, float metres)
@@ -1236,7 +1238,7 @@ public partial class Enemy : Fighter
     /// <summary>A deviant's one chance: instead of falling it gets up, badly hurt, and runs. Named bosses get it; the incomplete immortals have their own ways of coming back.</summary>
     bool BeatsDeath()
     {
-        if (_runningOff > 0 || State == EnemyState.Dead || Bond is not null || Sparring || HeroesRival || Friendly || (DeviantId is null && !Named)) return false;
+        if (_forGood || _runningOff > 0 || State == EnemyState.Dead || Bond is not null || Sparring || HeroesRival || Friendly || (DeviantId is null && !Named)) return false;
         if (GD.Randf() >= (DeathOdds ?? Tristinwold.Deviant.BeatingDeath.Chance(_rank))) return false;
         _runningOff = RunOffSeconds;
         Stats.Heal(Stats.MaxHealth * 0.1);
@@ -1370,6 +1372,21 @@ public partial class Enemy : Fighter
     public void Collapse()
     {
         if (State != EnemyState.Dead) Die();
+    }
+
+    bool _forGood;
+
+    /// <summary>
+    /// The shared world says it's down for good (the blows of every hero on the server, together): it falls here too, with
+    /// no getting up to run. <paramref name="byCompany"/>: the last blow was this hero's, and the bounty with it.
+    /// </summary>
+    public void FallForGood(bool byCompany)
+    {
+        if (State == EnemyState.Dead) return;
+        _forGood = true;
+        Stats.Lose(Stats.Health);
+        RefreshPlate();
+        Die(null, byCompany);
     }
 
     /// <summary>A knocked-out companion gets up again, sore.</summary>

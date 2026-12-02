@@ -31,6 +31,9 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(StrikeHero), "strike_hero")]
 [JsonDerivedType(typeof(HeroFell), "hero_fell")]
 [JsonDerivedType(typeof(SleepSpot), "sleep_spot")]
+[JsonDerivedType(typeof(StrikeDeviant), "strike_deviant")]
+[JsonDerivedType(typeof(DeviantRoams), "deviant_roams")]
+[JsonDerivedType(typeof(StrikeCreature), "strike_creature")]
 // server -> client
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(Rejected), "rejected")]
@@ -52,6 +55,9 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(WhileAway), "while_away")]
 [JsonDerivedType(typeof(Chat), "chat")]
 [JsonDerivedType(typeof(ChatHistory), "chat_history")]
+[JsonDerivedType(typeof(DeviantHurt), "deviant_hurt")]
+[JsonDerivedType(typeof(CreatureHurt), "creature_hurt")]
+[JsonDerivedType(typeof(Creatures), "creatures")]
 public abstract record Message;
 
 // ---- client -> server ----------------------------------------------------------------------
@@ -105,8 +111,18 @@ public sealed record CityTrade(Gameplay.CityAction Action) : Message;
 /// <paramref name="Followers"/>: the pets, apprentices and the rest of the company at their heels, so other games draw them too.
 /// <paramref name="Gear"/>: what the hero wears, slot by slot ("Head:iron_helm,Cloak:wolf_cloak", as a <see cref="Follower"/>'s), so
 /// others see them in it; "" for nothing, null from a game too old to say (drawn in its class's look, as before).
+/// <paramref name="Ride"/>: what they're aboard or astride (a skyboat, their ship, a wagon, a dragon), so others see them riding it; null on foot.
 public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false,
-    IReadOnlyList<Follower>? Followers = null, string? Gear = null) : Message;
+    IReadOnlyList<Follower>? Followers = null, string? Gear = null, Ride? Ride = null) : Message;
+
+/// <summary>
+/// What a hero is riding, as other players see it: <paramref name="Kind"/> says what to draw ("skyboat"; "ship", with
+/// ":flying" and ":steam" after it for a ship that flies or has a boiler; "wagon", or "wagon:steam" for the house on
+/// wheels; "mount:" and the beast's body, as the game's bodies are named, for a dragon or a horse ridden), and the rest
+/// where it is, which way it faces, how fast it's going, what it's called and (a beast) how big. Only to be looked at:
+/// nobody else's game steers it, stokes it or stands on it.
+/// </summary>
+public sealed record Ride(string Kind, float X, float Y, float Z, float Yaw, float Speed = 0, string? Name = null, float Size = 1);
 
 /// <summary>
 /// One of a hero's company as other players see it: what it's called, what to draw (<paramref name="Look"/>, as the
@@ -137,6 +153,30 @@ public sealed record SpoilItem(string Id, int N);
 /// </summary>
 public sealed record SleepSpot(float X, float Y, float Z, float Yaw, int Crowns, double MaxHealth, bool Safe) : Message;
 
+/// <summary>
+/// Harm done to a deviant in this game (by the hero, their company, anything): <paramref name="Share"/> is how much of
+/// its whole health it took, 0 to 1, since every game makes a deviant as strong as its own hero needs. The server keeps
+/// the one health every game shares; bring it to nothing and it falls, for everyone, and what it carried is the one
+/// whose blow did it (see <see cref="DeviantHurt"/>). Only sent to a server with <see cref="Wire.DeviantsFeature"/>.
+/// </summary>
+public sealed record StrikeDeviant(Guid Id, double Share) : Message;
+
+/// <summary>
+/// A deviant that beat this hero has taken to the wilds from here: it walks its own path from now on (from
+/// <paramref name="X"/>, <paramref name="Z"/>, by its <paramref name="Seed"/>, out of the lair <paramref name="RaidId"/>
+/// if it was a lair's boss), and the server keeps where, so every game sees it in the same place at the same time.
+/// Sent again when it runs from a fight and goes to ground somewhere else.
+/// </summary>
+public sealed record DeviantRoams(Guid Id, double X, double Z, ulong Seed, string? RaidId = null) : Message;
+
+/// <summary>
+/// Harm done to one of the wild's creatures in this game (a wolf of a pack, a dragon of a flight): <paramref name="Key"/>
+/// is its herd and its place in it ("herd_12_-4#2"), the same in every game, since the land puts its herds in the same
+/// places for everyone; <paramref name="Share"/> how much of its whole health it took, 0 to 1. Only sent to a server with
+/// <see cref="Wire.CreaturesFeature"/>.
+/// </summary>
+public sealed record StrikeCreature(string Key, double Share) : Message;
+
 // ---- server -> client ----------------------------------------------------------------------
 
 public sealed record Welcome(string Player, string Campaign, IReadOnlyList<string> Flags) : Message;
@@ -163,6 +203,21 @@ public enum ChatChannel { World, Whisper, Guild, Server }
 /// <paramref name="Guild"/> the guild's name, for a guild line; <paramref name="Bot"/> a player the game plays itself.
 /// </summary>
 public sealed record ChatLine(ChatChannel Channel, string From, string Text, DateTime At, string? To = null, string? Guild = null, bool Bot = false);
+
+/// <summary>
+/// A deviant took harm in somebody's game: how much of its health is left now, 0 to 1, for every game to show on its
+/// own body of it. At 0 it's dead, and <paramref name="Killer"/> is whose blow did it.
+/// </summary>
+public sealed record DeviantHurt(Guid Id, double Health, string? Killer = null) : Message;
+
+/// <summary>
+/// One of the wild's creatures took harm in somebody's game (see <see cref="StrikeCreature"/>): how much of it is left, 0 to 1.
+/// At 0 it's dead, for everyone, till its herd moves back in, and <paramref name="Killer"/> is whose blow did it.
+/// </summary>
+public sealed record CreatureHurt(string Key, double Health, string? Killer = null) : Message;
+
+/// <summary>Every creature of the wilds hurt or dead just now, sent to a game when it joins, so it brings none back whole that isn't.</summary>
+public sealed record Creatures(IReadOnlyList<CreatureHurt> Hurt) : Message;
 
 /// <summary>A chat line, as it's said.</summary>
 public sealed record Chat(ChatLine Line) : Message;
@@ -247,6 +302,26 @@ public static class Wire
     /// <see cref="Welcome"/>'s flags. Against an older one, a game founds it again instead.
     /// </summary>
     public const string HallFeature = "halls1";
+
+    /// <summary>
+    /// A server that passes on what heroes ride (<see cref="Moved.Ride"/>) says so in its <see cref="Welcome"/>'s flags, and a game
+    /// only tells one that does: an older server would drop it on the way anyway.
+    /// </summary>
+    public const string RideFeature = "rides1";
+
+    /// <summary>
+    /// The shared deviants: a server that keeps their health (<see cref="StrikeDeviant"/>, <see cref="DeviantHurt"/>) and where the
+    /// roaming ones walk (<see cref="DeviantRoams"/>) says so in its <see cref="Welcome"/>'s flags, and a game that knows them says so
+    /// in its <see cref="Hello"/>. Against an older server a game keeps its deviants to itself, as before.
+    /// </summary>
+    public const string DeviantsFeature = "deviants2";
+
+    /// <summary>
+    /// The wild's creatures shared: a server that keeps their wounds and deaths (<see cref="StrikeCreature"/>, <see cref="CreatureHurt"/>,
+    /// <see cref="Creatures"/>) says so in its <see cref="Welcome"/>'s flags, and a game that knows them in its <see cref="Hello"/>. Each
+    /// game still moves them itself; only what's been done to them is shared.
+    /// </summary>
+    public const string CreaturesFeature = "creatures1";
 
     /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks

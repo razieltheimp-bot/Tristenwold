@@ -15,12 +15,18 @@ namespace Tristinwold.Game;
 /// one who fights up close, to shrug off spells, to go for the kill when it has seen you drink to stay up. Every time
 /// it beats you it grows stronger; kill it and it's gone for good, and the price on its head is yours. In the shared
 /// world it is the deviant the server named, on the roster with the rest.
+///
+/// On a server that shares its deviants (<see cref="Main.SharesDeviants"/>), the roaming ones are the server's: each
+/// walks its path by the server's clock, so every hero meets it in the same place at the same time, and fights the same
+/// beast (its health is the server's too). One that beats this hero is handed to the server as soon as it has its
+/// name, and from then on it's everyone's. Each hero is still hunted, and learned, in their own game.
 /// </summary>
 public partial class Roamers(Main main) : Node
 {
     sealed class Out(Roamer roamer, Enemy body, BossBrain? brain)
     {
-        public Roamer Roamer => roamer;
+        /// <summary>Which roamer it is: a hero's own one becomes the shared world's, body and all, once the server walks it.</summary>
+        public Roamer Roamer { get; set; } = roamer;
         public Enemy Body => body;
         public BossBrain? Brain => brain;
         public readonly List<Enemy> Adds = [];
@@ -53,7 +59,76 @@ public partial class Roamers(Main main) : Node
     public IEnumerable<(Roamer Roamer, Enemy Body)> Near => _out.Where(o => IsInstanceValid(o.Body)).Select(o => (o.Roamer, o.Body));
 
     /// <summary>The deviants on the hero's trail now.</summary>
-    public IEnumerable<Roamer> Hunters => main.RaidLog.Roamers.Where(r => r.Hunting);
+    public IEnumerable<Roamer> Hunters => All.Where(r => r.Hunting);
+
+    // ---- the shared world's roamers -------------------------------------------------------------
+
+    /// <summary>The server's roamers, by deviant, kept from tick to tick (their trail, what they've learned of this hero).</summary>
+    readonly Dictionary<Guid, Roamer> _shared = [];
+    /// <summary>The hero's own roamers already handed to the server this session.</summary>
+    readonly HashSet<Guid> _handed = [];
+    const string SharedPrefix = "shared:";
+
+    /// <summary>
+    /// Every roamer out there: alone (or on an older server), the hero's own; on a server that shares its deviants, the
+    /// server's, and any of the hero's own it doesn't walk yet.
+    /// </summary>
+    IEnumerable<Roamer> All => main.SharesDeviants
+        ? _shared.Values.Concat(main.RaidLog.Roamers.Where(r => r.DeviantId is not { } id || !_shared.ContainsKey(id)))
+        : main.RaidLog.Roamers;
+
+    static bool Shared(Roamer r) => r.Id.StartsWith(SharedPrefix);
+
+    /// <summary>
+    /// The server's word on its roamers, taken in: new ones are met where they are, ones gone (slain, or settled) go, and one
+    /// sent somewhere new walks from there. The hero's own named ones are handed over; any it says is dead is dead here too.
+    /// </summary>
+    void TakeShared()
+    {
+        if (!main.SharesDeviants || main.Roster is not { } roster)
+        {
+            // Off the server: the hero's own again, and a body of the server's left out here goes.
+            foreach (var o in _out.Where(o => Shared(o.Roamer)).ToList()) Despawn(o);
+            _shared.Clear();
+            return;
+        }
+        var walking = roster.Living.Where(n => n.Roam is not null).ToDictionary(n => n.Id);
+        foreach (var (id, r) in _shared.ToList())
+            if (!walking.ContainsKey(id))
+            {
+                _shared.Remove(id);
+                if (_out.FirstOrDefault(o => o.Roamer == r) is { } o && o.Body.State != EnemyState.Dead) Despawn(o);
+            }
+        foreach (var (id, n) in walking)
+        {
+            var path = n.Roam!;
+            if (!_shared.TryGetValue(id, out var r) || r.Seed != path.Seed || r.Since != path.Since || r.StartX != path.X || r.StartZ != path.Z)
+            {
+                var was = r;
+                r = new Roamer
+                {
+                    Id = SharedPrefix + id, RaidId = path.RaidId is { } raid && Raids.Get(raid) is not null ? raid : "", Kind = n.Kind,
+                    StartX = path.X, StartZ = path.Z, Seed = path.Seed, Since = path.Since, DeviantId = id, Name = n.FullName, Wins = Math.Max(1, n.Wins),
+                    Lessons = was?.Lessons ?? new(), PlansUntil = was?.PlansUntil ?? 0,
+                };
+                _shared[id] = r;
+                // Its body here, if it has one (the hero's own one handed over, or this one sent elsewhere), is the shared one's now.
+                if (_out.FirstOrDefault(o => o.Roamer == was || o.Roamer.DeviantId == id && !Shared(o.Roamer)) is { } o)
+                {
+                    r.Hunting = o.Roamer.Hunting;
+                    o.Roamer = r;
+                }
+            }
+            (r.Name, r.Wins) = (n.FullName, Math.Max(r.Wins, n.Wins));
+        }
+        foreach (var mine in main.RaidLog.Roamers.Where(r => r.DeviantId is not null).ToList())
+        {
+            var id = mine.DeviantId!.Value;
+            if (roster.Find(id) is not { } n) continue;
+            if (!n.Alive) { main.RaidLog.Slain(mine); continue; } // brought down somewhere else: dead for everyone
+            if (n.Roam is null && _handed.Add(id)) main.Client?.Send(new Tristinwold.Shared.DeviantRoams(id, mine.Start.X, mine.Start.Z, mine.Seed, mine.RaidId.Length > 0 ? mine.RaidId : null));
+        }
+    }
 
     public override void _Ready()
     {
@@ -71,7 +146,8 @@ public partial class Roamers(Main main) : Node
 
     Vector3 Where(Roamer r)
     {
-        var (x, z) = r.Where(main.World, main.GuildBook.PlaySeconds);
+        // The server's roamers walk by the server's clock, the same for everyone; the hero's own by the hero's play.
+        var (x, z) = r.Where(main.World, Shared(r) ? main.ServerSeconds : main.GuildBook.PlaySeconds);
         var at = new Vector3((float)x, 0, (float)z);
         return at with { Y = City.FloorAt(at) };
     }
@@ -88,7 +164,8 @@ public partial class Roamers(Main main) : Node
         var p = main.PlayerNode;
         var heroInTown = InTown(p.GlobalPosition);
         _out.RemoveAll(o => !IsInstanceValid(o.Body));
-        foreach (var r in main.RaidLog.Roamers.ToList())
+        TakeShared();
+        foreach (var r in All.ToList())
         {
             var o = _out.FirstOrDefault(o => o.Roamer.Id == r.Id);
             if (o is null)
@@ -385,6 +462,12 @@ public partial class Roamers(Main main) : Node
         var r = o.Roamer;
         var away = (body.GlobalPosition - main.PlayerNode.GlobalPosition) with { Y = 0 };
         var to = body.GlobalPosition + (away.LengthSquared() > 1 ? away.Normalized() : Vector3.Forward) * 500;
+        if (Shared(r)) // the server's: it goes to ground there, for everyone
+        {
+            main.Client?.Send(new Tristinwold.Shared.DeviantRoams(r.DeviantId!.Value, to.X, to.Z, r.Seed + 1, r.RaidId.Length > 0 ? r.RaidId : null));
+            r.Hunting = false;
+            return;
+        }
         (r.StartX, r.StartZ, r.Seed, r.Wins, r.Hunting) = (to.X, to.Z, r.Seed + 1, r.Wins + 1, false);
         r.Since = main.GuildBook.PlaySeconds;
         r.PlansUntil = Tactics.Plan(r.Since, _rng);
@@ -396,6 +479,7 @@ public partial class Roamers(Main main) : Node
         if (o is null) return;
         var r = o.Roamer;
         main.RaidLog.Slain(r);
+        if (r.DeviantId is { } dead) { main.RaidLog.Roamers.RemoveAll(x => x.DeviantId == dead); _shared.Remove(dead); } // and the hero's own copy of a shared one
         _out.Remove(o);
         foreach (var add in o.Adds.Where(a => IsInstanceValid(a) && a.State != EnemyState.Dead)) add.Collapse();
         main.HudNode.Log($"{r.Title} fell to {killer?.Stats.Name ?? "your own hand"} at {victim.GlobalPosition.X:0},{victim.GlobalPosition.Z:0}.");
@@ -441,16 +525,18 @@ public partial class Roamers(Main main) : Node
         Vector3 At(Roamer r) => _out.FirstOrDefault(o => o.Roamer == r && IsInstanceValid(o.Body))?.Body.GlobalPosition ?? Where(r);
         if (Hunters.Select(r => (Roamer: r, At: At(r))).OrderBy(x => Flat(x.At, from)).FirstOrDefault() is { Roamer: not null } hunter)
             return $"Hunted by {hunter.Roamer.Title}: {Flat(hunter.At, from):0} m ({direction(from, (hunter.At.X, hunter.At.Z))})";
-        var near = main.RaidLog.Roamers.Select(r => (Roamer: r, At: Where(r))).OrderBy(x => Flat(x.At, from)).FirstOrDefault();
+        var near = All.Select(r => (Roamer: r, At: Where(r))).OrderBy(x => Flat(x.At, from)).FirstOrDefault();
         if (near.Roamer is null || Flat(near.At, from) > 900) return null;
         return $"Deviant: {near.Roamer.Title} ({direction(from, (near.At.X, near.At.Z))})";
     }
 
     /// <summary>Where each roamer is now, for the map.</summary>
-    public IEnumerable<(double X, double Z)> Spots => main.RaidLog.Roamers.Select(r => Where(r)).Select(v => ((double)v.X, (double)v.Z));
+    public IEnumerable<(double X, double Z)> Spots => All.Select(r => Where(r)).Select(v => ((double)v.X, (double)v.Z));
 
     // ---- for the self-test ----------------------------------------------------------------------
 
     public Enemy? BodyOf(Roamer r) => _out.FirstOrDefault(o => o.Roamer == r && IsInstanceValid(o.Body))?.Body;
+    /// <summary>The server's roamer for a deviant, as this game walks it.</summary>
+    public Roamer? SharedRoamer(Guid id) => _shared.GetValueOrDefault(id);
     public Counter FightsWith(Roamer r) => _out.FirstOrDefault(o => o.Roamer == r)?.Applied ?? Counter.None;
 }

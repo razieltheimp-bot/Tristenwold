@@ -85,12 +85,14 @@ public sealed class DeviantWorld
     /// Decides which enemies in this fight become deviants. A deviant only takes the place of
     /// an enemy of its own kind, so it looks and fights the way players remember it.
     /// </summary>
-    public IReadOnlyList<DeviantSpawn> PlanEncounter(string areaId, IReadOnlyList<FormationSlot> formation, IReadOnlyList<string> players, int? heroLevel = null)
+    /// <param name="busy">One already out somewhere else (in another hero's fight): it can't be in two places, so it isn't put in this one.</param>
+    public IReadOnlyList<DeviantSpawn> PlanEncounter(string areaId, IReadOnlyList<FormationSlot> formation, IReadOnlyList<string> players, int? heroLevel = null, Func<Deviant, bool>? busy = null)
     {
         var spawns = new List<DeviantSpawn>();
         var freeSlots = formation.ToList();
         // One far stronger than the hero doesn't bother with them (see OutclassBy). An older game doesn't say its level: no limit then.
-        var fitting = Living.Where(n => freeSlots.Any(s => s.Kind == n.Kind) && (heroLevel is not { } hl || !Outclasses(n, hl))).ToList();
+        // One out roaming has a body of its own in the wilds, and one busy elsewhere is busy: neither is dropped into this fight as well.
+        var fitting = Living.Where(n => n.Roam is null && busy?.Invoke(n) != true && freeSlots.Any(s => s.Kind == n.Kind) && (heroLevel is not { } hl || !Outclasses(n, hl))).ToList();
         var strays = fitting.Where(n => n.Rank == Rank.Stray).OrderBy(_ => _rng.Next(int.MaxValue)).Take(Rules.StraysPerBattle);
         var candidates = fitting.Where(n => n.Rank != Rank.Stray).Concat(strays)
             .Select(n => (Deviant: n, Weight: AppearanceWeight(n, areaId, players)))
@@ -297,6 +299,7 @@ public sealed class DeviantWorld
         if (enemy.KillingBlow is { } cause) // cut down, and it got up and ran: it comes back scarred, and has learned from it
         {
             AddScar(n, cause);
+            n.Health = Math.Max(n.Health, 0.1); // it got up with a little fight left in it
             n.Memory |= Memory.Returned;
             GainPower(n, 10, levels: 1);
             Log(n, $"Was cut down by {Party(report)} but got up and ran, scarred by {cause}.");
@@ -308,11 +311,38 @@ public sealed class DeviantWorld
         events.Add(new(WorldEventKind.Escaped, n.Id, $"{n.FullName} escaped. It will be back."));
     }
 
-    void Defeated(Deviant n, EnemyReport enemy, BattleReport report, List<WorldEvent> events)
+    void Defeated(Deviant n, EnemyReport enemy, BattleReport report, List<WorldEvent> events) =>
+        Fall(n, enemy.KilledBy ?? report.Players.FirstOrDefault(), report.Players, report.AreaId, events);
+
+    /// <summary>
+    /// Harm done to a deviant in someone's game, as a share of its whole health (every game makes it as strong as its own
+    /// hero needs). It's worn down for everyone; brought to nothing, it falls, and <paramref name="player"/>'s was the
+    /// blow that did it. Null if there's no such deviant alive, or the blow makes no sense.
+    /// </summary>
+    public (double Health, bool Fell)? Strike(Guid id, double share, string player, string? where, List<WorldEvent> events)
+    {
+        if (Find(id) is not { Alive: true } n || !double.IsFinite(share) || share <= 0) return null;
+        n.Health = Math.Max(0, n.Health - Math.Min(1, share));
+        if (n.Health > 1e-9) return (n.Health, false);
+        n.Health = 0;
+        Fall(n, player, [player], where ?? n.HomeArea ?? "the wilds", events);
+        UpdateHierarchy(events);
+        return (0, true);
+    }
+
+    /// <summary>A deviant out roaming the wilds walks this path from now on (sent elsewhere, it walks the new one). False if it's dead or unknown.</summary>
+    public bool SetRoam(Guid id, RoamPath path)
+    {
+        if (Find(id) is not { Alive: true } n) return false;
+        n.Roam = path;
+        return true;
+    }
+
+    /// <summary>Down and stayed down, at <paramref name="killer"/>'s hand: it's dead, what it carried goes to them, and those sworn to it swear revenge.</summary>
+    void Fall(Deviant n, string? killer, IReadOnlyList<string> players, string area, List<WorldEvent> events)
     {
         n.Losses++;
-        var killer = enemy.KilledBy ?? report.Players.FirstOrDefault();
-        foreach (var p in report.Players) n.Player(p).TimesTheyBeatMe++;
+        foreach (var p in players) n.Player(p).TimesTheyBeatMe++;
 
         // Down and stayed down: it had its chance to run for it in the fight (see BeatingDeath), and it's dead.
         n.Alive = false;
@@ -322,7 +352,8 @@ public sealed class DeviantWorld
             n.Carried.Crowns = 0;
             n.Carried.Items.Clear();
         }
-        Log(n, $"Slain by {killer ?? "the party"} in {report.AreaId}.");
+        n.Health = 0;
+        Log(n, $"Slain by {killer ?? "the party"} in {area}.");
         events.Add(new(WorldEventKind.Slain, n.Id, $"{n.FullName} has been slain by {killer ?? "the party"}!"));
 
         // Death has consequences: all who are sworn to it swear revenge on whoever did it.
@@ -533,6 +564,7 @@ public sealed class DeviantWorld
     {
         Day++;
         var events = new List<WorldEvent>();
+        foreach (var n in Living) n.Health = 1; // a day to lick its wounds
         var living = Living.Where(n => n.Rank >= Rank.Ringleader).ToList();
 
         if (living.Count >= 2 && _rng.Chance(Rules.GrudgeChancePerDay))

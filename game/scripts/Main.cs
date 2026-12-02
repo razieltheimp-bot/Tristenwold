@@ -492,7 +492,7 @@ public partial class Main : Node3D
         var server = _args.GetValueOrDefault("server", "127.0.0.1:7777");
         if (server == "off") { _hud.Toast("Playing alone: no shared world."); return; }
         var password = _args.GetValueOrDefault("password", "");
-        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature]));
+        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature]));
         _hud.Send = m => _client?.Send(m);
         _client.Start();
     }
@@ -735,7 +735,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
@@ -763,7 +763,10 @@ public partial class Main : Node3D
                 break;
             case Reward r: _player.Crowns += r.Coppers / 100; _hud.Toast($"Contract paid: {r.Coppers / 100} crowns."); break;
             case Board b: _hud.ShowBoard(b.Contracts); break;
-            case CitySnapshot c: TakeCity(c); break;
+            case CitySnapshot c: TakeCity(c); _cityClock = (c.Seconds, _clock); break;
+            case DeviantHurt h: DeviantHurtHere(h); break;
+            case CreatureHurt h: CreatureHurtHere(h); break;
+            case Creatures c: CreaturesNow(c); break;
             case Roster r:
                 _hud.ShowCompanies(r.Groups);
                 _visitors.Roster(r.Groups);
@@ -775,7 +778,7 @@ public partial class Main : Node3D
             case HeroSpoils s: TakeSpoils(s); break;
             case Sleepers s: _visitors.Sleepers(s.All, _player.Company); break;
             case WhileAway w: HeardWhileAway(w); break;
-            case DeviantSnapshot s: _hud.ShowDeviants(s.WorldJson); _deviantJson = s.WorldJson; break;
+            case DeviantSnapshot s: _hud.ShowDeviants(s.WorldJson); _deviantJson = s.WorldJson; _sharedHealth.Clear(); break;
             case DeviantEvents e:
                 foreach (var ev in e.Events)
                 {
@@ -847,7 +850,7 @@ public partial class Main : Node3D
         if (_client?.Status == ClientStatus.Connected && _clock - _lastMoved > 0.2)
         {
             _lastMoved = _clock;
-            var report = _player.Report() with { Followers = FollowersNow() };
+            var report = _player.Report() with { Followers = FollowersNow(), Ride = RidingNow() };
             var followers = FollowersKey(report.Followers);
             if (report with { Followers = null } != _told || followers != _toldFollowers || _clock - _lastTold > 5)
             {
@@ -884,6 +887,7 @@ public partial class Main : Node3D
         TendColonies(delta);
         TendIsle();
         TendHunted();
+        TendSharedDeviants(delta);
         TendMine(delta);
         TendIndoors();
         TendStanding(delta);

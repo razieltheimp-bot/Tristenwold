@@ -97,13 +97,15 @@ public sealed partial class ServerCore
         group.LastSeen = _clock();
         _online.Add(name);
         KnowsChat(name, hello);
+        KnowsDeviants(name, hello);
+        KnowsCreatures(name, hello);
         Dirty = true;
         var asleep = State.Sleepers.ContainsKey(name);
         var away = WakeUp(name);
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.HallFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.HallFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -117,6 +119,7 @@ public sealed partial class ServerCore
         outgoing.Add(new(asleep ? null : name, SleepersMessage()));
         if (away is not null) outgoing.Add(new(name, away));
         if (ChatFor(name) is { } said) outgoing.Add(said); // what's been said lately
+        if (CreaturesFor(name) is { } wounded) outgoing.Add(new(name, wounded)); // the wild's creatures hurt or dead just now
         outgoing.AddRange(MailFor(name)); // whose chests they broke into while this hero was away
         return outgoing;
     }
@@ -125,6 +128,8 @@ public sealed partial class ServerCore
     {
         if (!_online.Remove(player)) return [];
         _chatters.Remove(player);
+        ForgetDeviants(player);
+        _creatureKnowers.Remove(player);
         FallAsleep(player);
         _sights.Remove(player);
         if (State.Groups.TryGetValue(player, out var g) && g.Area.Length > 0) _lastLeft[player] = (g.Area, _clock());
@@ -156,6 +161,9 @@ public sealed partial class ServerCore
             StrikeHero s => OnStrikeHero(player, s),
             HeroFell f => OnHeroFell(player, f),
             SleepSpot s => OnSleepSpot(player, s),
+            StrikeDeviant s => OnStrikeDeviant(player, s),
+            DeviantRoams r => OnDeviantRoams(player, r),
+            StrikeCreature s => OnStrikeCreature(player, s),
             _ => [],
         };
     }
@@ -167,6 +175,7 @@ public sealed partial class ServerCore
         {
             Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40), Gear = m.Gear is null ? null : Clip(m.Gear, 1200),
             Followers = m.Followers?.Take(MostFollowers).Select(f => f with { Name = Clip(f.Name, 40), Look = Clip(f.Look, 60), Gear = f.Gear is null ? null : Clip(f.Gear, 300) }).ToList(),
+            Ride = m.Ride is not { Kind: not null } r ? null : r with { Kind = Clip(r.Kind, 60), Name = r.Name is null ? null : Clip(r.Name, 40), Size = float.IsFinite(r.Size) ? Math.Clamp(r.Size, 0.1f, 20f) : 1 },
         };
         _sights[player] = where;
         return [new(null, new Seen(player, where), Except: player)];
@@ -266,6 +275,7 @@ public sealed partial class ServerCore
     {
         // Each table only speaks for itself, and what a hero dropped is kept within reason.
         var sane = report with { Players = [player], AreaId = State.Place(Clip(report.AreaId, 80)), Dropped = Sane(report.Dropped), Who = report.Who is null ? null : Clip(report.Who, 140) };
+        foreach (var e in sane.Enemies) if (e.DeviantId is { } fought) _planted.Remove(fought); // that fight's over: it's free again
         var events = World.RecordBattle(sane);
         // What the deviants did is talked of where it happened.
         foreach (var r in DeviantRumours(events, sane)) _cityChanged |= City.Heard(r);
@@ -292,8 +302,9 @@ public sealed partial class ServerCore
     {
         var level = e.Level is > 0 and <= MostLevel ? e.Level : null;
         if (level is { } l && State.Groups.TryGetValue(player, out var group)) group.Level = l;
-        var spawns = World.PlanEncounter(State.Place(Clip(e.Area, 80)), e.Enemies.Take(32).ToList(), [player], level);
+        var spawns = World.PlanEncounter(State.Place(Clip(e.Area, 80)), e.Enemies.Take(32).ToList(), [player], level, n => BusyElsewhere(n.Id, player));
         if (spawns.Count == 0) return [];
+        foreach (var s in spawns) _planted[s.DeviantId] = (player, _clock());
         Dirty = true; // the plan used the world's dice
         return [new(player, new DeviantAppears(spawns))];
     }
