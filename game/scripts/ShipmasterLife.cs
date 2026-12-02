@@ -222,7 +222,7 @@ public partial class Main
                 if (IsInstanceValid(_landingDrawn[key])) _landingDrawn[key].QueueFree();
                 _landingDrawn.Remove(key);
             }
-        if (_indoors is not null || _cave is not null || _atSea is not null || _isle is not null) return;
+        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard) return;
         foreach (var h in colonies)
         {
             if (_landingDrawn.ContainsKey(h.Town) || LandingOf(h) is not { } l || l.Shore.DistanceTo(pos with { Y = l.Shore.Y }) > 260 || !_terrain.HasGround(l.Shore)) continue;
@@ -267,7 +267,7 @@ public partial class Main
     /// <summary>Walking out into wilder country than the hero's ready for: a word of warning, each time it gets worse.</summary>
     void TendCountry()
     {
-        if (_indoors is not null || _cave is not null || _atSea is not null || _isle is not null) return;
+        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard) return;
         var at = _player.GlobalPosition;
         var level = (int)Math.Floor(WorldGen.LevelAt(at.X, at.Z));
         var hero = _player.Hero.Level;

@@ -1139,7 +1139,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             await Frames(90);
             main.HudNode.EndTalk();
             main.HudNode.Visible = false;
-            var s = AtSea.Stage;
+            var s = TheIsle.Origin;
             cam.MakeCurrent();
             async Task View(string name, Vector3 from, Vector3 to)
             {

@@ -105,7 +105,7 @@ public partial class Main
     /// <summary>Brasswake's engineers will fit a ship that's tied up at the Strangers' Dock, for crowns.</summary>
     IEnumerable<(string, Action)> IsleEngineTalk(Person person)
     {
-        if (person.Npc.Id != Engineer || !_sea.OwnShip || !Isle.Berthed) yield break;
+        if (person.Npc.Id != Engineer || !_sea.OwnShip || !Isle.Berthed || Isle.PacketBerthed) yield break;
         foreach (var work in new[] { Engines.ShipSteam, Engines.ShipFlight }.Where(w => w == Engines.ShipSteam ? !_sea.Steam : _sea.Steam && !_sea.Flies))
         {
             var (name, _, listed) = Engines.Works[work];

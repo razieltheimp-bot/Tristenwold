@@ -15,33 +15,85 @@ public sealed record SkyRaid(string Id, string Hail, IReadOnlyList<(string Kind,
 /// <summary>
 /// Brasswake: one great city on one small island, and the island is a ship. The artificers who left the mainland two
 /// hundred years ago with everything they'd invented bolted a hull to a rock and went to sea under steam, and they've
-/// never come back. It never stops: it keeps to the open water, on a long slow course of its own, so how far out it is
-/// depends on the day. Everyone knows of it, and any ship that comes alongside may tie up at the Strangers' Dock, which is
-/// always out, and trade. Dragons and those who ride them get the guns. What it makes for itself, it keeps: nothing
+/// never come back. It keeps to the open water east of the harbour mouth, hidden in its own bank of steam, a real place
+/// on the real sea: sail out to it, or swim if you're mad enough. Everyone knows of it, and any ship that comes alongside
+/// may tie up at the Strangers' Dock, which is always out, and trade. Dragons and those who ride them get the guns. What it makes for itself, it keeps: nothing
 /// that's made for a hero on the island leaves it, though a few of its designs have found their way to Tristinwold.
 /// </summary>
 public static class Brasswake
 {
     public const string Name = "Brasswake", Port = "isle:brasswake";
-    /// <summary>How much of the open sea it wanders, how far a league runs out there, and the sailing it can be.</summary>
-    const double Wide = 5200, Deep = 3800, LeagueIs = 2200;
+    /// <summary>How far a league runs out there, and the sailing it can be.</summary>
+    const double LeagueIs = 2200;
     public const int MostLeagues = 3;
+
+    /// <summary>
+    /// Where she lies: out in the deep water east of the harbour mouth, a long way clear of the coast and of every island,
+    /// with her bank of steam all round her. Under way, but holding her ground against the current, for now.
+    /// </summary>
+    public const double X = 2900, Z = -700;
+
+    /// <summary>Her hull: half as wide as she is, half as long, and how much she draws in to her bow (+Z).</summary>
+    public const double HullWide = 80, HullLong = 132, HullTaper = 0.6;
+
+    /// <summary>Over her hull, or within a ship's length or so of it (<paramref name="margin"/> metres).</summary>
+    public static bool OverHull(double x, double z, double margin = 0)
+    {
+        var (dx, dz) = (x - X, z - Z);
+        var taper = 1 - HullTaper * Math.Pow(Math.Max(0, dz / HullLong), 2);
+        var (u, v) = (dx / (HullWide * taper + margin), dz / (HullLong + margin));
+        return u * u + v * v < 1;
+    }
+
+    /// <summary>Her Strangers' Dock, out from her east side: a ship comes alongside it, not through it.</summary>
+    public static bool OverDock(double x, double z) => x - X is > 74 and < 100 && z - Z is > 9 and < 22;
+
+    /// <summary>What a ship can't sail through: the rock and her hull, a few metres off them, and the dock.</summary>
+    public static bool Blocks(double x, double z) => OverHull(x, z, 6) || OverDock(x, z);
 
     /// <summary>The island's market, for a trade route: what a rock at sea can't make, against what its foundries turn out.</summary>
     public static readonly SeaPort Market = new("port:brasswake", Name, 2, 0.15, [Good.Iron, Good.Precious], [Good.Timber, Good.Ale, Good.Herbs],
-        "a mountain with a hull on it and a dock always out, somewhere different every day");
+        "a mountain with a hull on it and a dock always out, hidden in its own steam out past the harbour mouth");
 
-    public static (double X, double Z) Where(double playSeconds) =>
-        (900 + Wide * Math.Sin(playSeconds / 5100 + 0.7), -2600 + Deep * Math.Sin(playSeconds / 3300 + 2.1) + 900 * Math.Sin(playSeconds / 870));
+    /// <summary>Where a ship lies alongside the Strangers' Dock, to the south of it, bow out to sea.</summary>
+    public static (double X, double Z) Berth => (X + 94, Z + 24.5);
 
-    /// <summary>The way it's headed at a moment, as a compass heading in radians.</summary>
-    public static double Heading(double playSeconds)
+    /// <summary>
+    /// The packet's course from Tristinwold to the Strangers' Dock: off the north pier, out across the cove clear of the
+    /// ships at anchor, through its mouth, round the rocks off the headland, over the open sea to her stern, and up her
+    /// east side to the dock. Home again, the same the other way.
+    /// </summary>
+    public static readonly IReadOnlyList<(double X, double Z)> Course =
+        [(120, -37), (160, -40), (175, -115), (420, -160), (720, -260), (1240, -470), (1310, -640), (1500, -680), (2840, -920), (X + 150, Z - 60), (X + 150, Z + 24.5), (X + 94, Z + 24.5)];
+
+    /// <summary>The whole of the packet's run, in metres.</summary>
+    public static double CourseLength => Enumerable.Range(1, Course.Count - 1).Sum(i => Dist(Course[i - 1], Course[i]));
+
+    static double Dist((double X, double Z) a, (double X, double Z) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+
+    /// <summary>Where the packet is so many metres into her run (out, or home), and the way she's heading (radians, as a compass: 0 is +Z).</summary>
+    public static (double X, double Z, double Heading) Along(double metres, bool home)
     {
-        var (a, b) = (Where(playSeconds), Where(playSeconds + 30));
-        return Math.Atan2(b.X - a.X, b.Z - a.Z);
+        var way = home ? Course.Reverse().ToList() : Course.ToList();
+        metres = Math.Clamp(metres, 0, CourseLength);
+        for (var i = 1; i < way.Count; i++)
+        {
+            var leg = Dist(way[i - 1], way[i]);
+            var heading = Math.Atan2(way[i].X - way[i - 1].X, way[i].Z - way[i - 1].Z);
+            if (metres <= leg || i == way.Count - 1)
+            {
+                var t = leg <= 0 ? 1 : Math.Min(1, metres / leg);
+                return (way[i - 1].X + (way[i].X - way[i - 1].X) * t, way[i - 1].Z + (way[i].Z - way[i - 1].Z) * t, heading);
+            }
+            metres -= leg;
+        }
+        return (way[^1].X, way[^1].Z, 0);
     }
 
-    /// <summary>How many days' sailing it is from Tristinwold at a moment.</summary>
+    /// <summary>Where she is at a moment: where she lies (see <see cref="X"/>).</summary>
+    public static (double X, double Z) Where(double playSeconds) => (X, Z);
+
+    /// <summary>How many days' sailing it is from Tristinwold at a moment, by how far out she lies.</summary>
     public static int Leagues(double playSeconds)
     {
         var (x, z) = Where(playSeconds);
@@ -103,6 +155,19 @@ public sealed class IsleBook
     public bool Aboard { get; set; }
     /// <summary>The ship the hero came on is tied up at the Strangers' Dock.</summary>
     public bool Berthed { get; set; }
+    /// <summary>Seen with their own eyes, out of the steam: on their map from then on.</summary>
+    public bool Found { get; set; }
+    /// <summary>
+    /// On the hired packet, out to the island or home from it: how far along her course she's got, in metres, or null
+    /// if they're not. (A save from before the packet sailed the real sea has none.)
+    /// </summary>
+    public double? Passage { get; set; }
+    /// <summary>The packet's homeward bound, from the Strangers' Dock to the harbour.</summary>
+    public bool PassageHome { get; set; }
+    /// <summary>What the company pays a hand of theirs for working the packet's run, when she's in.</summary>
+    public int PassagePay { get; set; }
+    /// <summary>The ship at the Strangers' Dock is the hired packet, not the hero's own.</summary>
+    public bool PacketBerthed { get; set; }
     /// <summary>Left from an older save, when the island paid in its own marks: changed into crowns once (see <see cref="ChangeMarks"/>).</summary>
     public int Marks { get; set; }
     /// <summary>The book's in crowns; an older one, in marks, is changed over when it's loaded.</summary>

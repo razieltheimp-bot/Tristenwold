@@ -49,6 +49,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--companyfight-only")) { await CompanyFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sleepers-only")) { await SleeperTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--shipvisit-only")) { await ShipVisitTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--decks-only")) { await DecksTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--summoner-only")) { await SummonerTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--pets-only")) { await PetDeathTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--forfeit-only")) { await ForfeitTest(); Finish(0); return; }
@@ -3201,6 +3202,7 @@ public partial class SelfTest(Main main) : Node
         await PlatesTest();
         await CameraWallTest();
         await FleetTest();
+        await DecksTest();
         await HeroFightTest();
         await SleeperTest();
     }
@@ -4799,6 +4801,89 @@ public partial class SelfTest(Main main) : Node
         Check(ship is not null && !ship.OnDeck(p.GlobalPosition) && main.MooredVerbForTest?.StartsWith("go aboard") == true, "and you're back on the pier");
         city.Stores.Remove(owner);
         main.TendStoresForTest();
+    }
+
+    /// <summary>
+    /// Every ship you can walk holds you up: one at anchor in the bay (a scanned ship, her own shape made solid), one of
+    /// the fleet at her berth, another hero's tied up with a shop aboard, out to the corners of her bow. The hero and a
+    /// fox along with them are put on each deck, and two seconds on they're both still on it, not down through it and
+    /// standing on the harbour floor.
+    /// </summary>
+    async Task DecksTest()
+    {
+        var (p, sea, city) = (main.PlayerNode, main.Sea, main.Economy);
+        var water = (float)WorldGen.WaterLevel;
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        await Teleport(new Vector3(130, 0, 5));
+        main.AdoptForTest("fox");
+        await Frames(10);
+        var fox = p.Companions().FirstOrDefault();
+        Check(fox is not null, "a fox along for it");
+        if (fox is null) return;
+
+        async Task Stays(Vector3 hero, Vector3 small, string ship)
+        {
+            await Teleport(hero);
+            fox.GlobalPosition = small with { Y = City.FloorAt(small) + 0.4f };
+            fox.Velocity = Vector3.Zero;
+            fox.ResetPhysicsInterpolation();
+            var (deck, foxDeck) = (main.DeckAt(p.GlobalPosition), main.DeckAt(fox.GlobalPosition));
+            Check(deck > water + 0.3f && foxDeck > water + 0.3f, $"{ship}: her planks are found under the hero and the fox ({deck:0.0}, {foxDeck:0.0}; the water's at {water:0.0})");
+            await Frames(120);
+            var (y, foxY) = (p.GlobalPosition.Y, fox.GlobalPosition.Y);
+            Check(y > deck!.Value - 0.6f && y < deck.Value + 2 && !p.Swimming && main.DeckAt(p.GlobalPosition) is not null,
+                $"{ship}: two seconds on, the hero's still on her deck (at {y:0.0}, her deck {deck:0.0}, the seabed {main.World.Height(hero.X, hero.Z):0.0})");
+            Check(foxY > foxDeck!.Value - 0.6f && foxY < foxDeck.Value + 2 && !fox.Swimming,
+                $"{ship}: and so's the fox (at {foxY:0.0}, her deck {foxDeck:0.0})");
+        }
+
+        // A ship at anchor in the bay: her main deck, found from above at a few spots along her.
+        main.TendBayForTest();
+        Check(main.BayShipsShownForTest > 0 && Hulls.Count > 0, $"ships ride at anchor in the bay, solid ({main.BayShipsShownForTest} of them, {Hulls.Count} solid hulls about)");
+        var hold = main.BayHoldsForTest[0];
+        var planks = new List<Vector3>();
+        for (var z = -12f; z <= 12; z += 1)
+            foreach (var x in new[] { -1f, 0, 1f })
+            {
+                var at = hold.GlobalTransform * new Vector3(x, 0, z);
+                if (Hulls.DeckUnder(at with { Y = water + 40 }) is { } top && top > water + 0.3f && top < water + 8) planks.Add(at with { Y = top });
+            }
+        Check(planks.Count > 0, $"her deck is found from above her ({hold.GlobalPosition})");
+        var spot = planks.MinBy(q => q.Y); // her main deck, under her cabins' roofs
+        var near = planks.FirstOrDefault(q => Math.Abs(q.Y - spot.Y) < 0.2f && q.DistanceTo(spot) is > 0.8f and < 3.5f, spot);
+        await Stays(spot, near, "a ship at anchor in the bay");
+
+        // One of the fleet at her berth, the fox out in the corner of her bow.
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage) = (true, "Wren", ShipSize.Medium, 100, null);
+        sea.Fleet.Clear();
+        var f = main.BuyForFleetForTest(ShipSize.Small);
+        Check(f is not null, "a ship bought for the fleet");
+        if (f is null) return;
+        await Teleport(new Vector3(130, 0, 5));
+        main.TendFleetForTest();
+        var fleet = main.FleetVesselForTest(f);
+        Check(fleet is not null, "she's drawn at her berth");
+        if (fleet is null) return;
+        await Stays(fleet.DeckSpot, fleet.GlobalTransform * new Vector3(1.35f, OwnVessel.DeckTop + 0.3f, -6.7f), $"{f.Name} of your fleet");
+        sea.Fleet.Clear();
+        main.TendFleetForTest();
+
+        // Another hero's ship tied up with a shop aboard.
+        sea.OwnShip = false;
+        const string owner = "Dee" + PlayerStore.ShipMark;
+        var house = new House { Owned = true, Built = Housing.Stages.Count, IsHome = true, Furniture = ["shop_counter"], ForSale = ["iron_ingot"], Till = 50 };
+        city.Stores[owner] = new PlayerStore { Owner = owner, Name = "Tern, Dee's ship", X = Main.ShipBerth.X, Z = Main.ShipBerth.Z, Workers = 1, Ship = true, House = house };
+        await Teleport(new Vector3(138, 0, 0));
+        main.TendStoresForTest();
+        await Frames(10);
+        var shop = main.MooredShipForTest(owner);
+        Check(shop is not null, "another hero's ship tied up with a shop aboard");
+        if (shop is not null)
+            await Stays(shop.GlobalTransform * new Vector3(-1.0f, OwnVessel.DeckTop + 0.3f, -2.0f), shop.GlobalTransform * new Vector3(-1.3f, OwnVessel.DeckTop + 0.3f, -6.6f), "Tern, Dee's ship");
+        city.Stores.Remove(owner);
+        main.TendStoresForTest();
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        await Teleport(new Vector3(130, 0, 5));
     }
 
     /// <summary>An apprentice set to keep shop aboard the hero's ship: goods put out sell a little at a time, the till's the hero's, the shop shuts while she sails and opens where she ties up.</summary>
@@ -6503,7 +6588,11 @@ public partial class SelfTest(Main main) : Node
         await Frames(90);
     }
 
-    /// <summary>Brasswake: finding it, going stale, being let aboard, the lifts, the valves, the closed market, flying, and leaving it all behind.</summary>
+    /// <summary>
+    /// Brasswake: out on the real sea where she lies, found from the packet's deck, being let aboard, over her side into the
+    /// sea and up her dock ladder, the lifts, the valves, the closed market, flying, leaving it all behind, home on the
+    /// packet, and in and out again in your own ship.
+    /// </summary>
     async Task TheIsleTest()
     {
         var (p, hud, sea, isle) = (main.PlayerNode, main.HudNode, main.Sea, main.Sea.Isle);
@@ -6518,20 +6607,44 @@ public partial class SelfTest(Main main) : Node
         await Teleport(Main.HarbourPost + new Vector3(1.5f, 0, 1.5f));
         sea.Rank = SeaRank.Bosun;
         main.Talk(Who("tristinwold/harbourmaster"));
-        Check(hud.Choose("Ship me out to Brasswake") && sea.Voyage?.Port == Brasswake.Port, "Marit Hale ships you out on the trade route");
+        Check(hud.Choose("Ship me out to Brasswake") && sea.Voyage is null && isle.Passage is not null && main.AtSeaNode is null, "Marit Hale ships you out on the packet, on the real sea, not off to a stage of its own");
         await Frames(20);
-        var at = main.AtSeaNode!;
-        at.Along = 0.999;
-        await Until(() => main.IsleNode is not null, 8);
+        var packet = main.PacketForTest;
+        Check(packet is not null && main.OnPacketForTest, $"you're on the packet's deck at the north pier ({p.GlobalPosition})");
+        if (packet is null) return;
+        var cast = packet.GlobalPosition;
+        await Frames(150);
+        Check(main.OnPacketForTest && Flat(packet.GlobalPosition, cast) > 20 && !p.Swimming && p.GlobalPosition.Y > WorldGen.WaterLevel + 1,
+            $"she stands out across the cove and carries you with her, on your feet on her deck ({Flat(packet.GlobalPosition, cast):0} m out)");
+        Check(main.IsleNode is null, "no island in the harbour: she's out at sea where she lies");
+        isle.Passage = Brasswake.CourseLength - 200; // most of the way out
+        await Until(() => main.IsleNode is not null, 5);
+        Check(main.IsleNode is not null && main.IsleNode.GlobalPosition.DistanceTo(TheIsle.Origin) < 1 && main.OnPacketForTest, "out of the steam she comes, in the world where she lies, with you still on the packet's deck");
+        Check(isle.Found && main.BelongingsForTest.Any(b => b.Kind == "isle"), "found, and on your map from now on");
+        await Until(() => isle.Passage is null, 30);
         await Frames(40);
         var node = main.IsleNode;
-        Check(node is not null && hud.Talking && hud.TalkTitle.Contains("Warden"), "the island comes out of the steam, and the warden has terms");
+        Check(node is not null && hud.Talking && hud.TalkTitle.Contains("Warden"), "in to the Strangers' Dock, and the warden has terms");
         if (node is null) return;
-        Check(isle.Aboard && isle.Berthed && isle.Rank == IsleRank.Guest && isle.Visits == 1, "aboard, a guest, your ship tied up at the Strangers' Dock");
+        Check(isle.Aboard && isle.Berthed && isle.PacketBerthed && isle.Rank == IsleRank.Guest && isle.Visits == 1, "aboard, a guest, the packet tied up at the Strangers' Dock");
+        Check(main.PacketForTest is { } moored && Flat(moored.GlobalPosition, new Vector3((float)Brasswake.Berth.X, 0, (float)Brasswake.Berth.Z)) < 2, "she waits alongside the dock");
         Check(hud.Choose("I understand"), "you take the terms");
         await Frames(30);
         Check(Mathf.Abs(p.GlobalPosition.Y - node.TierFloor(0)) < 3 && main.AtSeaNode is null, $"standing on the gangway ({p.GlobalPosition.Y - node.TierFloor(0):0.0} m above the deck), not falling through it");
-        Check(City.Afloat is not null, "and the game knows it's afloat");
+        Check(City.Afloat is not null, "and the game knows you're aboard her");
+
+        // Over her side: the sea, and swimming in it, not a net back to the gangway; and the ladder up the dock.
+        p.GlobalPosition = TheIsle.Origin + new Vector3((float)Brasswake.HullWide + 45, -0.5f, -60);
+        p.Velocity = Vector3.Zero;
+        await Frames(90);
+        Check(p.Swimming && p.GlobalPosition.Y < TheIsle.Origin.Y + 2 && main.IsleNode == node && isle.Aboard, $"over her side you're in the sea, swimming ({p.GlobalPosition.Y - TheIsle.Origin.Y:0.0} m), and she's still there");
+        p.GlobalPosition = TheIsle.LadderFoot + new Vector3(2, -0.5f, -2);
+        await Frames(30);
+        var ladder = await Near();
+        Check(ladder?.Verb == "climb the dock ladder", $"swim to the dock's end and there's a ladder up ({ladder?.Verb})");
+        ladder?.Act();
+        await Frames(20);
+        Check(Mathf.Abs(p.GlobalPosition.Y - node.TierFloor(0)) < 3 && !p.Swimming, "up it, and you're on the dock");
         Check(node.Flyers >= 5, $"{node.Flyers} ships flying round it");
 
         // The dock: the trade route, and the way home by sea.
@@ -6631,7 +6744,7 @@ public partial class SelfTest(Main main) : Node
         foreach (var f in node.Foes) f.Stats.Grow(6); // long enough to reach one
         var shipHurt = node.FleetHullLost;
         await Until(() => node.FleetHullLost > shipHurt || !node.RaidOn, 70);
-        Check(node.FleetHullLost > shipHurt, $"their teeth reach the ships in the air: {node.FleetHullLost - shipHurt:0} damage to the fleet ({string.Join("; ", node.Foes.Select(e => $"{e.Stats.Health:0}/{e.Stats.MaxHealth:0} at {e.GlobalPosition.Y - AtSea.Stage.Y:0} up, rival {e.Rival?.Stats.Name} {(e.Rival is null ? 0 : new Vector2(e.GlobalPosition.X - e.Rival.GlobalPosition.X, e.GlobalPosition.Z - e.Rival.GlobalPosition.Z).Length()):0} m off, state {e.State}, airborne {e.Airborne}"))}; {node.FlyersUp} up)");
+        Check(node.FleetHullLost > shipHurt, $"their teeth reach the ships in the air: {node.FleetHullLost - shipHurt:0} damage to the fleet ({string.Join("; ", node.Foes.Select(e => $"{e.Stats.Health:0}/{e.Stats.MaxHealth:0} at {e.GlobalPosition.Y - TheIsle.Origin.Y:0} up, rival {e.Rival?.Stats.Name} {(e.Rival is null ? 0 : new Vector2(e.GlobalPosition.X - e.Rival.GlobalPosition.X, e.GlobalPosition.Z - e.Rival.GlobalPosition.Z).Length()):0} m off, state {e.State}, airborne {e.Airborne}"))}; {node.FlyersUp} up)");
         var dragons = node.Foes.Sum(e => e.Stats.Health);
         await Until(() => node.Foes.Sum(e => e.Stats.Health) < dragons || !node.RaidOn, 30);
         Check(!node.RaidOn || node.Foes.Sum(e => e.Stats.Health) < dragons, $"and the fleet gives it back: {node.FlyersUp} ships up");
@@ -6688,23 +6801,46 @@ public partial class SelfTest(Main main) : Node
         Check(!isle.Aboard && p.Pack.Count("steamweave_coat") == 0 && isle.Locker.Contains("steamweave_coat"), "the coat stays at the gangway");
         Check(p.GlobalPosition.Y < 100 && City.Afloat is null, "and you're on the south pier, with no idea where you've been");
 
-        // Home by sea, from the dock.
+        // Home by sea, from the dock, on the packet.
         await Teleport(Main.HarbourPost + new Vector3(1.5f, 0, 1.5f));
         main.Talk(Who("tristinwold/harbourmaster"));
         Check(hud.Choose("Ship me out to Brasswake"), "back out on the route");
         await Frames(20);
-        main.AtSeaNode!.Along = 0.999;
-        await Until(() => main.IsleNode is not null, 8);
+        isle.Passage = Brasswake.CourseLength - 30;
+        await Until(() => isle.Passage is null && main.IsleNode is not null, 10);
         await Frames(30);
         hud.EndTalk();
-        Check(p.Pack.Count("steamweave_coat") == 1, "the coat's handed back at the gangway");
+        node = main.IsleNode!;
+        Check(isle.Aboard && p.Pack.Count("steamweave_coat") == 1, "the coat's handed back at the gangway");
         main.Talk(Who("isle/dockmaster"));
-        Check(hud.Choose("Cast off for home") && sea.Voyage?.Homeward == true && !isle.Berthed, "you cast off from the Strangers' Dock");
+        Check(hud.Choose("Cast off for home") && isle.Passage is not null && isle.PassageHome && !isle.Berthed, "you cast off from the Strangers' Dock on the packet");
         await Frames(20);
-        Check(main.AtSeaNode is not null && main.IsleNode is null && p.Pack.Count("steamweave_coat") == 0, "at sea on your own ship, with the coat left behind");
-        main.AtSeaNode!.Along = 0.999;
-        await Until(() => sea.Voyage is null, 8);
+        Check(main.OnPacketForTest && main.AtSeaNode is null && !isle.Aboard && p.Pack.Count("steamweave_coat") == 0, "on her deck, homeward, with the coat left behind");
+        isle.Passage = Brasswake.CourseLength - 30;
+        await Until(() => isle.Passage is null, 10);
         await Frames(20);
+        Check(main.PacketForTest is null && Flat(p.GlobalPosition, Main.HarbourPost) < 60 && !p.Swimming, $"and she puts you ashore at the north pier ({Flat(p.GlobalPosition, Main.HarbourPost):0} m from Marit's post)");
+
+        // In your own ship: in under the Strangers' Dock, her lines ashore, and away again at her wheel.
+        (sea.OwnShip, sea.ShipName, sea.Hull, sea.Voyage) = (true, "Wren", 100, null);
+        (sea.ShipX, sea.ShipZ) = (Brasswake.Berth.X + 25, Brasswake.Berth.Z + 6);
+        p.GlobalPosition = new Vector3((float)sea.ShipX + 6, (float)WorldGen.WaterLevel - 0.5f, (float)sea.ShipZ);
+        p.Velocity = Vector3.Zero;
+        await Frames(10);
+        main.BoardVesselForTest();
+        await Frames(10);
+        Check(main.AboardShip && main.IsleNode is not null, "at your own ship's wheel off her east side");
+        main.LeaveVesselForTest();
+        await Frames(30);
+        node = main.IsleNode!;
+        Check(isle.Aboard && isle.Berthed && !isle.PacketBerthed && main.VesselNode is { } wren && Flat(wren.GlobalPosition, new Vector3((float)Brasswake.Berth.X, 0, (float)Brasswake.Berth.Z)) < 1
+            && Mathf.Abs(p.GlobalPosition.Y - node.TierFloor(0)) < 3, "her lines go ashore at the Strangers' Dock, and you're up on the dock");
+        main.Talk(Who("isle/dockmaster"));
+        Check(hud.Options.Any(o => o.StartsWith("Trade from the hold")) && hud.Choose("Cast off for home") && main.AboardShip && !isle.Berthed && !isle.Aboard, "she's yours to trade from, and to cast off and sail home");
+        await Frames(10);
+        main.LeaveWheelForTest();
+        (sea.OwnShip, sea.ShipX, sea.ShipZ) = (false, Main.ShipBerth.X, Main.ShipBerth.Z);
+        await Frames(10);
 
         // A citizen's beacon.
         isle.Rank = IsleRank.Citizen;
@@ -6722,6 +6858,8 @@ public partial class SelfTest(Main main) : Node
         await Frames(2);
         return main.NearestForTest();
     }
+
+    static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
 
     /// <summary>What was running away with itself: a deviant's band, how a hunter comes; and what a hero grows into.</summary>
     async Task TheGrowth()

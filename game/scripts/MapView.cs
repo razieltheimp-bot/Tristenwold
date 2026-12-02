@@ -206,7 +206,7 @@ public partial class MapView : Control
             var at = ToScreen(x, z);
             var off = at.X < 8 || at.Y < 8 || at.X > size.X - 8 || at.Y > size.Y - 8;
             var p = new Vector2(Mathf.Clamp(at.X, 9, size.X - 9), Mathf.Clamp(at.Y, 9, size.Y - 9));
-            var colour = kind switch { "colony" => new Color("#7ad87a"), "ship" => new Color("#7ab8f0"), "skyboat" => new Color("#b8a0f0"), _ => new Color("#e0b070") };
+            var colour = kind switch { "colony" => new Color("#7ad87a"), "ship" => new Color("#7ab8f0"), "skyboat" => new Color("#b8a0f0"), "isle" => new Color("#e8c060"), _ => new Color("#e0b070") };
             DrawCircle(p, 8, new Color(0, 0, 0, 0.55f));
             switch (kind)
             {
@@ -222,6 +222,10 @@ public partial class MapView : Control
                 case "skyboat": // a gas-bag over a little hull
                     DrawCircle(p + new Vector2(0, -2.5f), 4.5f, colour);
                     DrawRect(new Rect2(p + new Vector2(-3, 3), new Vector2(6, 2.5f)), colour);
+                    break;
+                case "isle": // a mountain on a hull
+                    DrawColoredPolygon([p + new Vector2(-6.5f, 2), p + new Vector2(6.5f, 2), p + new Vector2(4.5f, 5.5f), p + new Vector2(-4.5f, 5.5f)], colour);
+                    DrawColoredPolygon([p + new Vector2(-5, 2), p + new Vector2(0, -6), p + new Vector2(5, 2)], colour);
                     break;
                 default: // a wagon: its bed and two wheels
                     DrawRect(new Rect2(p + new Vector2(-5.5f, -3.5f), new Vector2(11, 5)), colour);

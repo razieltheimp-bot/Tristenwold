@@ -6,8 +6,9 @@ using Tristinwold.World;
 namespace Tristinwold.Game;
 
 /// <summary>
-/// Brasswake, the moving island (see <see cref="Brasswake"/>), and the trade route to it. Marit Hale will tell you how far
-/// out it is today, and any ship may tie up at its Strangers' Dock and trade from the hold. Aboard, the work on the
+/// Brasswake, the moving island (see <see cref="Brasswake"/>), and the trade route to it: a real place out on the real
+/// sea, east of the harbour mouth in its own bank of steam. Sail out to it in your own ship, or take the packet from the
+/// north pier; any ship may tie up at its Strangers' Dock and trade from the hold. Aboard, the work on the
 /// valves and in the air crews pays in crowns like anywhere else, crowns buy what it makes, and
 /// that stays behind when the hero goes. A hero who's earned enough is made a citizen, and a citizen can light the
 /// brass beacon and have a skiff sent for them.
@@ -30,21 +31,21 @@ public partial class Main
         if (id is not (HarbourMaster or Smuggler or BrassFactor)) yield break;
         var away = $"{IsleAway} day{(IsleAway == 1 ? "" : "s")} out";
         yield return ("Where's Brasswake today?", () => Say(person, id == BrassFactor
-            ? $"{away}, and moving. It's always moving: the island's a ship, and the ship doesn't stop. Tie up at the Strangers' Dock and they'll trade with you. Timber, ale and herbs is what they're short of, iron and silver is what they've got, and anything cleverer than that stays where it is."
-            : $"{away}, by the last word from the Brass Factor's board. Artificers who walked out on the mainland two hundred years back, took everything they'd invented, bolted a hull to a rock and went to sea. They'll take any ship that comes alongside. Not a dragon, though, and not anyone on one."));
-        if (_sea.Voyage is null)
+            ? $"{away}, east out of the harbour mouth and round the rocks off the headland. Look for a bank of fog that's hot to the touch: that's her steam. Tie up at the Strangers' Dock, on her east side, and they'll trade with you. Timber, ale and herbs is what they're short of, iron and silver is what they've got, and anything cleverer than that stays where it is."
+            : $"{away}, east past the harbour mouth in her own steam, by the last word from the Brass Factor's board. Artificers who walked out on the mainland two hundred years back, took everything they'd invented, bolted a hull to a rock and went to sea. They'll take any ship that comes alongside. Not a dragon, though, and not anyone on one. The packet goes out from the north pier."));
+        if (_sea.Voyage is null && Isle.Passage is null && !Isle.Aboard)
         {
             if (id == HarbourMaster && _sea.Rank != SeaRank.Landsman && !_sea.Outlaw)
-                yield return ($"Ship me out to Brasswake. ({away}{(_sea.PayFor(Brasswake.Market) > 0 ? $", {_sea.PayFor(Brasswake.Market)} crowns" : "")})", () => SeekIsle(person));
+                yield return ($"Ship me out to Brasswake. ({away}{(_sea.PayFor(Brasswake.Market) > 0 ? $", {_sea.PayFor(Brasswake.Market)} crowns" : "")})", () => HirePassage(home: false, wage: _sea.PayFor(Brasswake.Market)));
             else if (id != HarbourMaster || _sea.Rank == SeaRank.Landsman)
                 yield return ($"Get me passage to Brasswake. ({away}, {IsleBook.PassagePrice} crowns)", () =>
                 {
                     if (_player.Crowns < IsleBook.PassagePrice) { Say(person, $"{IsleBook.PassagePrice} crowns. The sea isn't free."); return; }
                     _player.Crowns -= IsleBook.PassagePrice;
-                    SeekIsle(person);
+                    HirePassage(home: false, wage: 0);
                 });
         }
-        if (Isle.MaySummon && _sea.Voyage is null)
+        if (Isle.MaySummon && _sea.Voyage is null && Isle.Passage is null && !Isle.Aboard)
             yield return ("Light the brass beacon.", () =>
             {
                 _hud.EndTalk();
@@ -53,41 +54,100 @@ public partial class Main
             });
     }
 
-    void SeekIsle(Person person)
-    {
-        if (_sea.SeekIsle(_guilds.PlaySeconds) is not { } v) { Say(person, "Not with that ship, you're not."); return; }
-        _hud.EndTalk();
-        _hud.Toast($"Bound for Brasswake, wherever it's got to: {v.Leagues} day{(v.Leagues == 1 ? "" : "s")} out, today.", 8);
-        GoToSea(v);
-        Save();
-    }
-
-    /// <summary>Under the stern of the bank of steam, and in to the Strangers' Dock: her lines go ashore, and she waits there.</summary>
+    /// <summary>
+    /// A voyage to the island from an older game, sailed on the old open-sea stage, comes in: under the stern of the bank of
+    /// steam, and in to the Strangers' Dock, where her lines go ashore and she waits.
+    /// </summary>
     public void ReachIsle()
     {
         _sea.Voyage = null;
         Isle.Berthed = true;
+        Isle.PacketBerthed = !_sea.OwnShip;
+        if (_sea.OwnShip) MoorAtIsle();
         _hud.Toast("The fog ahead isn't fog. It's hot. Then there's a noise like every clock in the world, and out of the white comes a mountain with a hull on it, under way. A junk drops down alongside, looks you over, and waves you in to the little dock on her east side.", 11);
         GoToIsle();
     }
 
-    // ---- aboard ----------------------------------------------------------------------------------------------------
+    // ---- the island where she lies ------------------------------------------------------------------------------------
 
+    /// <summary>How near the hero has to be to see her steam, and how far off before she's let go of; and how far from her
+    /// a hero who's been aboard has to get before they've left her.</summary>
+    const float IsleSeen = 1500, IsleGone = 1900, IsleLeft = 420;
+
+    /// <summary>The hero's own ship alongside the Strangers' Dock, her lines ashore.</summary>
+    void MoorAtIsle()
+    {
+        (_sea.ShipX, _sea.ShipZ) = Brasswake.Berth;
+        if (_vessel is { } ship)
+        {
+            ship.Halt();
+            ship.GlobalPosition = new Vector3((float)Brasswake.Berth.X, (float)WorldGen.WaterLevel, (float)Brasswake.Berth.Z);
+            ship.Rotation = new Vector3(0, -Mathf.Pi / 2, 0);
+            ship.ResetPhysicsInterpolation();
+        }
+    }
+
+    /// <summary>The hero's own ship is at the Strangers' Dock.</summary>
+    bool OwnAtIsle => _sea.OwnShip && Flat(_vessel is { } v ? v.GlobalPosition : new Vector3((float)_sea.ShipX, 0, (float)_sea.ShipZ),
+        new Vector3((float)Brasswake.Berth.X, 0, (float)Brasswake.Berth.Z)) < 40;
+
+    /// <summary>The island drawn where she lies, if she isn't already.</summary>
+    void DrawIsle()
+    {
+        if (_isle is null) AddChild(_isle = new TheIsle(this));
+    }
+
+    void DropIsle()
+    {
+        _isle?.QueueFree();
+        _isle = null;
+    }
+
+    /// <summary>Straight aboard at the gangway, wherever the hero is (the beacon's skiff, a game saved aboard, an older voyage in).</summary>
     void GoToIsle()
     {
-        var first = Isle.Rank == IsleRank.Stranger;
         _atSea?.QueueFree();
         _atSea = null;
-        _sea.BackOnIsle(_player.Pack);
-        Isle.Board();
-        KeepDragonsAway();
-        AddChild(_isle = new TheIsle(this));
+        // A save from when the island was its own stage: whatever ship brought them is the one at the dock.
+        if (Isle.Berthed && !Isle.PacketBerthed && !OwnAtIsle)
+        {
+            if (_sea.OwnShip) MoorAtIsle();
+            else Isle.PacketBerthed = true;
+        }
+        DrawIsle();
+        _player.Dismount();
+        _terrain.EnsureAround(TheIsle.Gangway, 1);
         _player.GlobalPosition = TheIsle.Gangway;
         _player.Velocity = Vector3.Zero;
         _player.ResetPhysicsInterpolation();
+        if (!Isle.Aboard) Arrive();
+        else _isle!.Aboard(true);
+    }
+
+    /// <summary>Set foot on her: at the gangway, up the dock ladder out of the sea, off a ship alongside, or down off a dragon's back.</summary>
+    void Arrive()
+    {
+        var first = Isle.Rank == IsleRank.Stranger;
+        _sea.BackOnIsle(_player.Pack);
+        Isle.Board();
+        Isle.Found = true;
+        Isle.NextRaidAt = Math.Max(Isle.NextRaidAt, _guilds.PlaySeconds + Brasswake.FirstRaid);
+        KeepDragonsAway();
+        _isle!.Aboard(true);
         _sea.Market(Brasswake.Market, _city.Day);
         if (first) _isle.Greet(Locals.First(x => x.Npc.Id == IsleWarden));
         else _hud.Toast($"Brasswake. {IsleBook.Title(Isle.Rank)}, back aboard: {_player.Crowns} crowns in your purse, and whatever you left at the gangway.", 7);
+        Save();
+    }
+
+    /// <summary>Off her by sea, swimming or sailing: what it made stays behind.</summary>
+    void LeftBySea()
+    {
+        var left = _sea.LeaveIsle(_player.Pack);
+        _player.Fit();
+        _player.Dress();
+        _isle?.Aboard(false);
+        _hud.Toast($"Brasswake falls astern, still steaming.{(left > 0 ? $" A brass arm reached down from her hull as you went and took back what they made for you: {left} thing{(left == 1 ? "" : "s")}, waiting at the gangway." : "")}", 8);
         Save();
     }
 
@@ -103,15 +163,15 @@ public partial class Main
         }
     }
 
-    /// <summary>Off the island by skiff: what it made stays at the gangway.</summary>
+    /// <summary>Off the island by skiff: what it made stays at the gangway, and whatever ship brought them comes home.</summary>
     public void LeaveIsle()
     {
         var left = _sea.LeaveIsle(_player.Pack);
-        Isle.Berthed = false;
+        if (Isle.Berthed && !Isle.PacketBerthed && _sea.OwnShip) { (_sea.ShipX, _sea.ShipZ) = (ShipBerth.X, ShipBerth.Z); _vessel?.QueueFree(); _vessel = null; } // her crew bring her home
+        Isle.Berthed = Isle.PacketBerthed = false;
         _player.Fit();
         _player.Dress();
-        _isle?.QueueFree();
-        _isle = null;
+        _isle?.Aboard(false);
         Ashore(Smugglers + new Vector3(1, 0, -2));
         _hud.Toast($"It's a long flight, and then you're on the south pier, and the skiff's a long way up.{Left(left)}", 10);
         Save();
@@ -119,18 +179,30 @@ public partial class Main
 
     static string Left(int n) => n > 0 ? $" {n} thing{(n == 1 ? "" : "s")} they made for you stayed at the gangway." : "";
 
-    /// <summary>Off the island the way they came: down to the Strangers' Dock, and home on their own ship.</summary>
+    /// <summary>Off the island the way they came: down to the Strangers' Dock, and home on the packet, or at their own ship's wheel.</summary>
     void CastOffIsle(Person person)
     {
+        if (!Isle.Berthed || _sea.Voyage is not null || Isle.Passage is not null) { Say(person, "There's no ship of yours at this dock."); return; }
+        if (!Isle.PacketBerthed)
+        {
+            TendVessel();
+            if (_vessel is null) { Say(person, "There's no ship of yours at this dock."); return; }
+        }
         var left = _sea.LeaveIsle(_player.Pack);
         _player.Fit();
         _player.Dress();
-        if (_sea.SailFromIsle(_guilds.PlaySeconds) is not { } v) { Say(person, "There's no ship of yours at this dock."); return; }
+        _isle?.Aboard(false);
+        if (Isle.PacketBerthed)
+        {
+            HirePassage(home: true, wage: 0);
+            if (left > 0) _hud.Toast(Left(left).Trim(), 6);
+            return;
+        }
         _hud.EndTalk();
-        _isle?.QueueFree();
-        _isle = null;
-        _hud.Toast($"Lines in. The island draws away behind you, still under way, and doesn't look back.{Left(left)}", 9);
-        GoToSea(v);
+        Isle.Berthed = false;
+        GoAboard();
+        BoardVessel();
+        _hud.Toast($"Lines in. {_sea.ShipName}'s yours to take home: bring her about, round the island's stern, then west for the harbour mouth.{Left(left)}", 9);
         Save();
     }
 
@@ -142,13 +214,38 @@ public partial class Main
         _sea.LeaveIsle(_player.Pack);
         _player.Fit();
         _player.Dress();
-        _isle?.QueueFree();
-        _isle = null;
+        _isle?.Aboard(false);
     }
 
+    /// <summary>
+    /// Each frame: the island drawn while the hero's within sight of her steam, and let go of once they're well away;
+    /// found the first time they see her; and aboard when they set foot on her, off again when they've put the sea
+    /// between them. The packet too.
+    /// </summary>
     void TendIsle()
     {
-        if (Isle.Aboard && _isle is null && !_player.Downed) GoToIsle(); // a game saved aboard
+        if (Isle.Aboard && _isle is null && !_player.Downed)
+        {
+            // A game saved aboard: on her where they stood, or (saved when she was a stage of her own) at her gangway.
+            if (Flat(_player.GlobalPosition, TheIsle.Origin) < IsleLeft) { DrawIsle(); _isle!.Aboard(true); }
+            else GoToIsle();
+            return;
+        }
+        TendPassage();
+        var far = Flat(_player.GlobalPosition, TheIsle.Origin);
+        if (_atSea is not null || _indoors is not null || _cave is not null) far = float.MaxValue; // somewhere else altogether
+        if (_isle is null && far < IsleSeen) DrawIsle();
+        else if (_isle is not null && far > IsleGone && !Isle.Aboard) DropIsle();
+        if (Isle.Berthed && !Isle.PacketBerthed && !OwnAtIsle) Isle.Berthed = false; // her own ship's sailed from the dock
+        if (_isle is null || _player.Downed) return;
+        if (!Isle.Found && far < 950)
+        {
+            Isle.Found = true;
+            _hud.Toast("The fog ahead isn't fog. It's hot. Then there's a noise like every clock in the world, and out of the white comes a mountain with a hull on it: Brasswake. Her Strangers' Dock is on her east side.", 11);
+            Save();
+        }
+        if (!Isle.Aboard && _isle.OnHer(_player.GlobalPosition)) Arrive();
+        else if (Isle.Aboard && far > IsleLeft && far < float.MaxValue && _player.Seat is null && !_isle.Flying && !_isle.OnPatrol) LeftBySea();
     }
 
     (string Verb, Action Act)? IsleAction(Vector3 pos) => _isle?.Action(pos);
@@ -173,7 +270,7 @@ public partial class Main
         else if (id == Dockmaster)
         {
             var market = _sea.Market(Brasswake.Market, _city.Day);
-            if (_sea.Capacity > 0 && Isle.Berthed) yield return ("Trade from the hold.", () => TradeAtPort(person, market));
+            if (_sea.Capacity > 0 && Isle.Berthed && !Isle.PacketBerthed) yield return ("Trade from the hold.", () => TradeAtPort(person, market));
             yield return ("What do you buy?", () => Say(person, $"{market.Name} pays well for {market.WantsText}, and sells {market.MakesText}. That's the whole of the trade. Designs aren't for sale. The few you've seen in Tristinwold, somebody decided you could have."));
             if (Isle.Berthed) yield return ("Cast off for home.", () => CastOffIsle(person));
         }
@@ -295,20 +392,24 @@ public partial class Main
 /// <summary>
 /// The island itself: a hull with a mountain on it, in tiers like a wedding cake, its streets and houses stacked up the
 /// rock with waterfalls running off it and a great wheel turning in them; stacks and paddles at the stern; flying ships
-/// going round it; and its own bank of steam all about it. Played out on the same stage as a voyage, far above the land,
-/// and made whole each time, since it only exists while someone's on it.
+/// going round it; and its own bank of steam all about it. Out on the real sea where she lies (see <see cref="Brasswake.X"/>),
+/// on the world's own water: drawn whole when a hero comes within sight of her steam. Go over her side and you're in
+/// the sea, swimming; there's a ladder up her dock.
 /// </summary>
 public partial class TheIsle(Main main) : Node3D
 {
-    static readonly Vector3 Stage = AtSea.Stage;
+    /// <summary>Where she lies, at the waterline: everything of hers is laid out from here.</summary>
+    public static Vector3 Origin => new((float)Brasswake.X, (float)WorldGen.WaterLevel, (float)Brasswake.Z);
     /// <summary>One step of the mountain: how wide and long, how far aft, and its floor above the water. The first is the hull.</summary>
     readonly record struct Tier(float Wide, float Long, float Aft, float Floor);
     static readonly Tier[] Tiers = [new(80, 132, 0, 9), new(58, 92, 6, 30), new(40, 62, 0, 54), new(24, 38, -6, 80), new(11, 16, -8, 108)];
     const int DockTier = 3;
     const float HullTaper = 0.6f;
 
-    public static Vector3 Gangway => Stage + new Vector3(Tiers[0].Wide + 12, Tiers[0].Floor + 1, 16);
-    static Vector3 DockAt => Stage + new Vector3(0, Tiers[DockTier].Floor + 1, Tiers[DockTier].Aft + Tiers[DockTier].Long - 8);
+    public static Vector3 Gangway => Origin + new Vector3(Tiers[0].Wide + 12, Tiers[0].Floor + 1, 16);
+    /// <summary>The foot of the ladder up the end of the Strangers' Dock, at the waterline.</summary>
+    public static Vector3 LadderFoot => Origin + new Vector3(Tiers[0].Wide + 18.3f, 0, 16);
+    static Vector3 DockAt => Origin + new Vector3(0, Tiers[DockTier].Floor + 1, Tiers[DockTier].Aft + Tiers[DockTier].Long - 8);
     static readonly Vector3 GalleryAt = new(0, Tiers[0].Floor, -112);
 
     readonly List<(Node3D Node, Vector3 Axis, float Speed)> _spinning = [];
@@ -366,11 +467,7 @@ public partial class TheIsle(Main main) : Node3D
     public override void _Ready()
     {
         Enemy.Slain += OnSlain;
-        City.Afloat = p => new Vector2(p.X - Stage.X, p.Z - Stage.Z).Length() < 1600 && p.Y > Stage.Y - 200 ? Stage.Y + (Floor(p.X - Stage.X, p.Z - Stage.Z) ?? 0) : null;
-        Position = Stage;
-        // Inside the bank of steam the air's clear: the haze that hides her from the sea isn't on her.
-        (_fogWas, _hazeWas) = (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled);
-        (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled) = (0.0002f, false);
+        Position = Origin;
         Sea();
         for (var i = 0; i < Tiers.Length; i++) Rock(i);
         Streets();
@@ -383,8 +480,6 @@ public partial class TheIsle(Main main) : Node3D
         Fleet();
         Folk();
         DeckGuns();
-        var isle = main.Sea.Isle;
-        isle.NextRaidAt = Math.Max(isle.NextRaidAt, main.GuildBook.PlaySeconds + Brasswake.FirstRaid);
     }
 
     public override void _ExitTree()
@@ -392,19 +487,58 @@ public partial class TheIsle(Main main) : Node3D
         Enemy.Slain -= OnSlain;
         foreach (var p in _people.Where(IsInstanceValid)) main.Dismiss(p);
         foreach (var e in _foes.Concat(_fallen).Concat(_flyers.Select(f => f.Hull).OfType<Enemy>()).Where(IsInstanceValid)) e.QueueFree();
-        City.Afloat = null;
-        (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled) = (_fogWas, _hazeWas);
+        Aboard(false);
+        ClearAir(false);
+    }
+
+    /// <summary>
+    /// Her rock and her docks under a point: the highest tier it's over, or the Strangers' Dock; null off her, where it's
+    /// the sea (and the seabed under it).
+    /// </summary>
+    public static float? RockAt(Vector3 p)
+    {
+        if (p.Y < Origin.Y - 20) return null;
+        var (x, z) = (p.X - Origin.X, p.Z - Origin.Z);
+        if (Floor(x, z) is { } floor) return Origin.Y + floor;
+        return Brasswake.OverDock(p.X, p.Z) && p.Y > Origin.Y + 2 ? Origin.Y + Tiers[0].Floor : null;
+    }
+
+    /// <summary>Stood on her: on her rock or her dock, up out of the water (or over her, on a dragon's back).</summary>
+    public bool OnHer(Vector3 p) => RockAt(p) is { } floor && p.Y > Origin.Y + 5 && p.Y > floor - 3;
+
+    Func<Vector3, float?>? _underfoot;
+
+    /// <summary>
+    /// The hero's aboard her, or isn't: while they are, the game knows they're afloat (see <see cref="City.Afloat"/>), so
+    /// nothing from the mainland comes looking for them here.
+    /// </summary>
+    public void Aboard(bool on)
+    {
+        _underfoot ??= RockAt;
+        if (on) City.Afloat = _underfoot;
+        else if (City.Afloat == _underfoot) City.Afloat = null;
+    }
+
+    bool _clear;
+
+    /// <summary>Inside her bank of steam the air's clear: the haze that hides her from the sea isn't on her.</summary>
+    void ClearAir(bool clear)
+    {
+        if (clear == _clear) return;
+        _clear = clear;
+        if (clear)
+        {
+            (_fogWas, _hazeWas) = (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled);
+            (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled) = (0.0002f, false);
+        }
+        else (City.Sky.FogDensity, City.Sky.VolumetricFogEnabled) = (_fogWas, _hazeWas);
     }
 
     // ---- the sea going by, and the bank of steam it hides in ----------------------------------------------------
 
     void Sea()
     {
-        const float reach = 6000;
-        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(reach, reach), SubdivideWidth = 200, SubdivideDepth = 200 },
-            MaterialOverride = main.TerrainNode.Fancy ? Graphics.Water(main.TerrainNode.MirrorSky) : new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.25f, 0.33f), Roughness = 0.1f, Metallic = 0.3f } });
-        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(reach, reach) }, Position = Vector3.Down * 6, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#0b2230"), Roughness = 1, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded } });
-        // Foam going by, soft and streaked: she stays on the stage, and the sea runs past her.
+        // The sea itself is the world's own: she's out on it. Foam going by, soft and streaked: she stays on the stage, and the sea runs past her.
         var soft = new GradientTexture2D { Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(1, 0.5f), Width = 48, Height = 48, Gradient = new Gradient { Offsets = [0, 0.4f, 1], Colors = [new Color(1, 1, 1, 0.9f), new Color(1, 1, 1, 0.5f), new Color(1, 1, 1, 0)] } };
         var foam = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PlaneMesh { Size = Vector2.One }, InstanceCount = 700 };
         var rng = new Tristinwold.Deviant.Rng(4417);
@@ -861,6 +995,14 @@ void fragment() {
             if (here.DistanceTo(to + Vector3.Up) < 3.4f) return ("ride the steam lift down", () => Ride(to, from));
         }
         if (OnShift && _valves[_lit].At.DistanceTo(here) < 3.6f) return ("ease the valve", Ease);
+        if (new Vector2(pos.X - LadderFoot.X, pos.Z - LadderFoot.Z).Length() < 5 && pos.Y < Origin.Y + 3) return ("climb the dock ladder", () =>
+        {
+            var p = main.PlayerNode;
+            p.GlobalPosition = Gangway;
+            p.Velocity = Vector3.Zero;
+            p.ResetPhysicsInterpolation();
+            main.HudNode.Toast("Up the iron rungs, streaming sea water, and onto the Strangers' Dock. The dockmaster doesn't even look round.", 5);
+        });
         return null;
     }
 
@@ -957,11 +1099,12 @@ void fragment() {
         foreach (var x in new[] { 10.5f })
             dock.AddChild(new OmniLight3D { Position = new Vector3(x, 4, 0), LightColor = new Color("#ffc890"), LightEnergy = 1.4f, OmniRange = 20 });
         Sign(new Vector3(Tiers[0].Wide + 8, deck + 7, dockZ), "The Strangers' Dock");
-        if (main.Sea.Isle.Berthed && Models.Scene("ph:ship.glb")?.Instantiate() is Node3D ship)
-        {
-            ship.Position = new Vector3(Tiers[0].Wide + 18, 0, dockZ + 14);
-            AddChild(ship);
-        }
+        // A ladder up the dock's end, out of the sea: iron rails and rungs, wet to the waterline.
+        var iron = Armoury.Metal(new Color("#3a3a40"), 0.5f);
+        foreach (var side in new[] { -0.5f, 0.5f })
+            AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.05f, Height = deck + 2.5f, RadialSegments = 6 }, MaterialOverride = iron, Position = new Vector3(Tiers[0].Wide + 18.15f, (deck + 2.5f) / 2 - 1.5f, dockZ + side) });
+        for (var y = -1f; y < deck; y += 0.4f)
+            AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.03f, BottomRadius = 0.03f, Height = 1, RadialSegments = 6 }, MaterialOverride = iron, Position = new Vector3(Tiers[0].Wide + 18.15f, y, dockZ), Rotation = new Vector3(Mathf.Pi / 2, 0, 0) });
         // The Sky Dock, right at the top: a stone pier out over everything, with a mast and a skiff on it.
         var top = Tiers[DockTier];
         var pier = new StaticBody3D { Position = new Vector3(0, top.Floor - 0.3f, top.Aft + top.Long + 12) };
@@ -1080,7 +1223,7 @@ void fragment() {
             for (var i = 0; i < count; i++)
             {
                 var a = (float)bearing + n++ * 0.22f;
-                var at = Stage + new Vector3(Mathf.Sin(a) * 360, 90, Mathf.Cos(a) * 360);
+                var at = Origin + new Vector3(Mathf.Sin(a) * 360, 90, Mathf.Cos(a) * 360);
                 var foe = Enemy.Create(Bestiary.Get(kind), at, Danger, size: size, look: raid.Riders ? $"rider:{kind}" : null);
                 (foe.Faction, foe.Foe, foe.Roam) = (Raiders, Sky, 120);
                 if (raid.Riders) foe.Stats.Name = "Rider of the Eyrie";
@@ -1409,7 +1552,7 @@ void fragment() {
     {
         Person Meet(string id, string name, Sex sex, int age, string job, string about, string line, string look, Vector3 at)
         {
-            var p = main.PersonAt(new Npc(id, name, sex, age, job, Brasswake.Port, Brasswake.Name, about, ["the sea", "craft"], "brisk", line, Stage.X + at.X, Stage.Z + at.Z), look, Stage.Y + at.Y);
+            var p = main.PersonAt(new Npc(id, name, sex, age, job, Brasswake.Port, Brasswake.Name, about, ["the sea", "craft"], "brisk", line, Origin.X + at.X, Origin.Z + at.Z), look, Origin.Y + at.Y);
             _people.Add(p);
             return p;
         }
@@ -1461,7 +1604,7 @@ void fragment() {
         if ((_manned is not null || _patrol is not null) && !main.HudNode.Talking && (_gunReload -= delta) <= 0 && Keys.Held("attack")) Fire();
         if (_patrol is not null && !RaidOn && (_callIn -= delta) <= 0) Raid(Brasswake.RaidFor(main.Sea.Isle.Air, main.LootRng));
         var isle = main.Sea.Isle;
-        if (!RaidOn && _patrol is null && main.GuildBook.PlaySeconds >= isle.NextRaidAt && !main.HudNode.Talking)
+        if (!RaidOn && _patrol is null && isle.Aboard && main.GuildBook.PlaySeconds >= isle.NextRaidAt && !main.HudNode.Talking)
         {
             isle.NextRaidAt = main.GuildBook.PlaySeconds + Brasswake.RaidEvery;
             Raid(Brasswake.RaidFor(isle.Air, main.LootRng));
@@ -1471,14 +1614,9 @@ void fragment() {
             main.HudNode.Toast("The valve lets go with a bang, and the whole gallery fills with steam. No pay for that one.", 5);
             NextValve();
         }
-        // Over the edge: the deck crew's automatons have a net for that.
-        if (!_flying && !_homeward && main.PlayerNode.Seat is null && main.PlayerNode.GlobalPosition.Y < Stage.Y + 4)
-        {
-            main.PlayerNode.GlobalPosition = Gangway;
-            main.PlayerNode.Velocity = Vector3.Zero;
-            main.PlayerNode.ResetPhysicsInterpolation();
-            main.HudNode.Toast("A brass arm comes out of the hull and hooks you out of the sea by the belt. It sets you down at the gangway without comment.", 6);
-        }
+        // Over the side, you're in the sea: swim for the ladder up the dock, or for the mainland if you're mad enough.
+        var hero = main.PlayerNode.GlobalPosition;
+        ClearAir(new Vector2(hero.X - Origin.X, hero.Z - Origin.Z).Length() < 900);
     }
 
     /// <summary>For the pictures and the self-test.</summary>
@@ -1490,5 +1628,5 @@ void fragment() {
     public IReadOnlyList<Vector3> DeckGunsAt => _guns.Select(ToGlobal).ToList();
     public Vector3? ShipAt(int i) => i < _flyers.Count ? _flyers[i].Ship.GlobalPosition : null;
     public void ShootForTest() => Fire();
-    public float TierFloor(int i) => Stage.Y + Tiers[i].Floor;
+    public float TierFloor(int i) => Origin.Y + Tiers[i].Floor;
 }
