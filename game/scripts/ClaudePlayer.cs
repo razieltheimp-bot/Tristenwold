@@ -697,6 +697,8 @@ public partial class Main
             var weapon = P.Pack.WornIn(Slot.Weapon) is { } w ? w.Name : "your class's own";
             s.AppendLine($"Carrying: {potions} healing draught{(potions == 1 ? "" : "s")}; weapon: {weapon}. {(P.Hidden ? "You are hidden in the shadows." : "")}");
             s.AppendLine($"Retreat rule: get out of any fight once your health is below {FleeAt():P0} (sooner when outnumbered, carrying 200+ crowns, or with apprentices along).");
+            if (ForgeWants() is { Count: > 0 } toForge)
+                s.AppendLine($"Gear rule: forged gear (made at a smith's forge) is far stronger than anything a shop sells. Before setting out, go to a smithy, buy bars and leather from the smith, use her forge and make: {string.Join(", ", toForge.Select(w => $"{w.R.Item.Name} for {w.For?.Name ?? "yourself"}"))}; then give each apprentice theirs (P). What a fallen apprentice wore comes back to your pack: give those pieces to the next apprentice first, never sell them.");
             // Only the bad ground near him (300 m), nearest first: the world's whole history would swamp the prompt.
             if (BadNow().Where(b => Flat(p, new Vector3((float)b.X, p.Y, (float)b.Z)) < 300).OrderBy(b => Flat(p, new Vector3((float)b.X, p.Y, (float)b.Z))).Take(4).ToList() is { Count: > 0 } bad)
                 s.AppendLine("Bad ground you remember (keep clear of it for now): " + string.Join("; ", bad.Select(b =>
@@ -1024,6 +1026,81 @@ public partial class Main
                 && logs > r.Needs.Where(n => Fuel.Contains(n.Id)).Sum(n => n.N) && ForApprentices(r.Item, company) > 0);
         }
 
+        // ---- gearing up at the forge -----------------------------------------------------------------------------------
+        // Forged gear (anything made at a forge: one of a kind, with its own rolled pluses) is the strong stuff; what the
+        // shops sell is plain and weak. So before he sets out, he and his apprentices are kitted out from the forge: a
+        // weapon, an off-hand, a helm and armour each, forged, not bought (the user, 2026-12-01). He buys the bars and
+        // leather from the smith, works her forge, and hands the pieces out.
+
+        static readonly Slot[] KitSlots = [Slot.Weapon, Slot.Offhand, Slot.Head, Slot.Body];
+
+        /// <summary>What he'd forge now, at his smithing: for each slot of his own or a following apprentice's that has nothing, or nothing forged, the strongest piece he can make for it. At most four at a time.</summary>
+        List<(Recipe R, Bond? For)> ForgeWants()
+        {
+            var skill = P.Pack.Level(Job.Smithing);
+            var recipes = Recipes.All.Where(r => r.Job == Job.Smithing && Forging.Unique(r) && r.Level <= skill).ToList();
+            var plan = new List<(Recipe, Bond?)>();
+            if (recipes.Count == 0) return plan;
+            bool SpareForged(Slot slot, Func<Item, bool> fits) => P.Pack.Contents.Any(c => Forging.IsForged(c.Item.Id) && c.Item.Slot == slot && !P.Pack.Worn.Values.Contains(c.Item.Id) && fits(c.Item));
+            foreach (var slot in KitSlots)
+            {
+                var worn = P.Pack.WornIn(slot);
+                if (worn is not null && Forging.IsForged(worn.Id) || SpareForged(slot, Better)) continue;
+                var mine = recipes.Where(r => r.Item.Slot == slot && (slot is Slot.Weapon or Slot.Offhand ? Better(r.Item) : worn is null || Worth(r.Item) >= Worth(worn)))
+                    .MaxBy(r => Worth(r.Item));
+                if (mine is not null) plan.Add((mine, null));
+            }
+            foreach (var b in Apprentices())
+            {
+                var twoHanded = false;
+                foreach (var slot in KitSlots)
+                {
+                    if (slot == Slot.Offhand && twoHanded) continue;
+                    var worn = b.Gear.TryGetValue(slot, out var id) ? Items.Get(id) : null;
+                    if (worn is not null && Forging.IsForged(worn.Id)) { twoHanded |= slot == Slot.Weapon && BothHands(worn); continue; }
+                    if (SpareForged(slot, i => Kit.Gain(b, i) > 0)) continue;
+                    var theirs = recipes.Where(r => r.Item.Slot == slot && Kit.Fits(b, r.Item) && (worn is null || Worth(r.Item) >= Worth(worn))).MaxBy(r => Worth(r.Item));
+                    if (theirs is null) continue;
+                    plan.Add((theirs, b));
+                    twoHanded |= slot == Slot.Weapon && BothHands(theirs.Item);
+                }
+            }
+            return [.. plan.Take(4)];
+        }
+
+        /// <summary>What's short in the pack to make the plan: its makings, and a log for the fire for each piece.</summary>
+        Dictionary<string, int> MakingsShort(List<(Recipe R, Bond? For)> plan)
+        {
+            var need = new Dictionary<string, int>();
+            foreach (var (r, _) in plan)
+            {
+                foreach (var (id, n) in r.Needs) need[id] = need.GetValueOrDefault(id) + n;
+                need["pine_log"] = need.GetValueOrDefault("pine_log") + 1;
+            }
+            var logs = Fuel.Sum(P.Pack.Count);
+            return need.Select(kv => (kv.Key, Short: kv.Value - (kv.Key == "pine_log" ? logs : P.Pack.Count(kv.Key)))).Where(x => x.Short > 0).ToDictionary(x => x.Key, x => x.Short);
+        }
+
+        /// <summary>A piece of the plan he can make with what's in his pack now.</summary>
+        bool CanForgeSome(List<(Recipe R, Bond? For)> plan)
+        {
+            var logs = Fuel.Sum(P.Pack.Count);
+            return plan.Any(w => P.Pack.Has(w.R.Needs) && logs > w.R.Needs.Where(n => Fuel.Contains(n.Id)).Sum(n => n.N));
+        }
+
+        /// <summary>Before setting out: pieces to forge, a smithy near, crowns for the makings (or the makings in hand), and not tried in the last quarter hour.</summary>
+        bool GearUpDue
+        {
+            get
+            {
+                if (P.InFight || _clock - _gearUpTried < 900 || main._indoors is not null || main._cave is not null || main._atSea is not null) return false;
+                var plan = ForgeWants();
+                return plan.Count > 0 && (CanForgeSome(plan) || P.Crowns - Reserve >= 30) && SmithyDoor(400) is not null;
+            }
+        }
+        double _gearUpTried = -1e9;
+        bool _makingsTried, _forgeAsked;
+
         /// <summary>A piece for the same slot already in the pack (bought, not yet put on) that's as good or better.</summary>
         bool PackHasAsGood(Item item) => P.Pack.Contents.Any(x => x.Item.Id != item.Id && x.Item.Wearable && x.Item.Slot == item.Slot
             && !P.Pack.Worn.Values.Contains(x.Item.Id) && Worth(x.Item) >= Worth(item));
@@ -1126,6 +1203,13 @@ public partial class Main
             bool Wary(Choice f) => f.Label.Contains("deviant", StringComparison.OrdinalIgnoreCase) && (health < 0.9 || deviants.Any(Dread) || CompanyBreaking())
                 || _orders.Avoid.Any(a => a.Length > 2 && f.Label.Contains(a, StringComparison.OrdinalIgnoreCase));
             if (foes.FirstOrDefault(f => f.Key.EndsWith(" after me", StringComparison.Ordinal)) is { } after) return Of(_menu.IndexOf(after));
+            // Before setting out: to the smithy, to forge for himself and his apprentices (forged gear, not bought).
+            if (GearUpDue && Pick(m => m.Kind == "smith") is >= 0 and var gearUp)
+            {
+                _gearUpTried = _clock;
+                GD.PrintErr("[claude] Gearing up at the forge before setting out.");
+                return Of(gearUp);
+            }
             // The main job overdue: straight to it, past anything that isn't coming for him.
             if (late is not null && Pick(m => m.Kind is "talk" or "head" or "quest" && Reachable(m) && m.Label.Contains(late.Name, StringComparison.OrdinalIgnoreCase)) is >= 0 and var job) return Of(job);
             if (late is null && health > _orders.FightAbove && foes.FirstOrDefault(f => f.Distance < 25 && !Wary(f)) is { } near) return Of(_menu.IndexOf(near));
@@ -2311,7 +2395,7 @@ public partial class Main
         static readonly string[] Smeltable = ["iron_ore", "coal", "silver_ore", "gold_ore", "iron_bar", "steel_bar", "silver_bar", "gold_bar", "scrap_iron", "hide"];
         static readonly string[] Fuel = ["pine_log", "oak_log", "yew_log"];
 
-        bool HasForgeWork => Smeltable.Sum(P.Pack.Count) >= 3 && Fuel.Sum(P.Pack.Count) >= 1 || KitForgeWork();
+        bool HasForgeWork => Smeltable.Sum(P.Pack.Count) >= 3 && Fuel.Sum(P.Pack.Count) >= 1 || KitForgeWork() || GearUpDue;
 
         /// <summary>To the smithy, in, and up to the anvil: the forge's window opens, and the deal-maker works it.</summary>
         void SmithyTrip(Vector3 door)
@@ -2348,6 +2432,16 @@ public partial class Main
                     return false;
                 }
                 if (main._indoors.Kind != "smithy") { _doingWhat = "went into the wrong door"; return true; }
+                if (main.KeeperInsideForTest is { } smith && IsInstanceValid(smith) && ForgeWants().Count > 0)
+                {
+                    if (!Steer(smith.GlobalPosition, 2.6f, false)) return false;
+                    Release();
+                    main.Talk(smith);
+                    _myTalk = Hud.Talking;
+                    (_makingsTried, _forgeAsked) = (false, false);
+                    _doingWhat = $"asking {smith.Npc.Name} for bars and her forge, to kit out the company";
+                    return true;
+                }
                 if (!Steer(Main.Anvil, 1.6f, false)) return false;
                 Release();
                 Face(Main.Anvil);
@@ -2382,6 +2476,11 @@ public partial class Main
         {
             var makes = options.Where(m => m.Key.StartsWith("Make ", StringComparison.Ordinal)).ToList();
             if (makes.Count == 0) return null;
+            // What he came to forge: his pieces first, then his apprentices'.
+            var planned = ForgeWants();
+            var wanted = makes.Select(m => (Option: m, Item: Makes(m.Key))).Where(x => x.Item is not null && planned.Any(w => w.R.Item.Id == x.Item.Id))
+                .OrderBy(x => planned.First(w => w.R.Item.Id == x.Item!.Id).For is null ? 0 : 1).Select(x => x.Option).FirstOrDefault();
+            if (wanted != null) return wanted;
             var gear = makes.FirstOrDefault(m => Makes(m.Key) is { Wearable: true } item && Better(item));
             if (gear != null) return gear;
             // Then for his apprentices: whatever one of them lacks and would be most the better for (a staff, a cap).
@@ -2526,6 +2625,35 @@ public partial class Main
                 GD.PrintErr($"[claude] Hiring: {hire.Key}");
                 return hire;
             }
+            // Gearing up: the bars and leather for what he means to forge, then her forge (see ForgeWants).
+            var plan = ForgeWants();
+            if (plan.Count > 0)
+            {
+                var shortOf = MakingsShort(plan);
+                var shelf = options.Select(o => (Option: o, M: System.Text.RegularExpressions.Regex.Match(o.Key, @"^(.+?), (\d+) crowns"))).Where(x => x.M.Success).ToList();
+                if (shelf.Count > 0)
+                {
+                    foreach (var (o, m) in shelf)
+                    {
+                        var cost = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                        if (Items.All.FirstOrDefault(i => i.Name == m.Groups[1].Value) is { } it && shortOf.ContainsKey(it.Id) && Affords(cost) && P.Crowns - cost >= Reserve)
+                        {
+                            GD.PrintErr($"[claude] Buying {it.Name} for {cost}, to forge with.");
+                            return o;
+                        }
+                    }
+                    if (options.FirstOrDefault(o => o.Key == "That's all.") is { } done && (shortOf.Count == 0 || CanForgeSome(plan) || _makingsTried)) { _makingsTried = true; return done; }
+                }
+                if (shortOf.Count > 0 && !_makingsTried && options.FirstOrDefault(o => o.Key == "Let me see what you have.") is { } wares) { _makingsTried = true; return wares; }
+                if (CanForgeSome(plan) && !_forgeAsked && options.FirstOrDefault(o => o.Key == "Can I use your forge?") is { } forge)
+                {
+                    _forgeAsked = true;
+                    var list = string.Join(", ", plan.Select(w => $"{w.R.Item.Name} for {w.For?.Name ?? "himself"}"));
+                    GD.PrintErr($"[claude] To the forge: {list}.");
+                    Event("forging", $"{Me} is at the forge, kitting out the company: {list}.", false);
+                    return forge;
+                }
+            }
             var potions = P.Pack.Count("healing_draught") + P.Pack.Count("greater_healing");
             var beasts = Game.Bonds.Count(b => b.Eats && !PartyRules.IsApprentice(b)); // pets and mounts eat meat; apprentices feed themselves
             (Choice Option, Item Item, int Price)? bestGear = null;
@@ -2558,8 +2686,8 @@ public partial class Main
                 if (name == "Bread" && P.Pack.Count(item.Id) < 10) { GD.PrintErr($"[claude] Buying bread to heal with ({P.Pack.Count(item.Id)} in the pack)."); return o; }
                 if (item.Wearable && Better(item) && P.Pack.Count(item.Id) == 0 && !PackHasAsGood(item)
                     && (bestGear is null || Worth(item) > Worth(bestGear.Value.Item))) bestGear = (o, item, price);
-                // For an apprentice: cheap, out of what he isn't keeping back for anything, and only what one of them lacks.
-                if (item.Wearable && price <= KitBudget && P.Crowns - price >= KeepBack && ForApprentices(item, company) is > 0 and var good
+                // For an apprentice: bought only while he can't forge anything for them at all; forged is far better than bought.
+                if (item.Wearable && plan.Count == 0 && P.Pack.Level(Job.Smithing) < 1 && price <= KitBudget && P.Crowns - price >= KeepBack && ForApprentices(item, company) is > 0 and var good
                     && (kitBuy is null || good > kitBuy.Value.Good || good == kitBuy.Value.Good && price < kitBuy.Value.Price)) kitBuy = (o, item, price, good);
             }
             // Gear: only the best upgrade on the shelf, and one piece a visit (the next one's weighed once it's on).
