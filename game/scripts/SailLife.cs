@@ -46,6 +46,7 @@ public partial class Main
             else yield return (YardAt.X, YardAt.Z, "Your wagon (at the yard)", "wagon");
         }
         if (_sea.Skyboat && !AboardSkyboat) yield return (_sea.SkyX, _sea.SkyZ, "Your skyboat", "skyboat");
+        if (Isle.Found) yield return (Brasswake.X, Brasswake.Z, Brasswake.Name, "isle"); // seen out of her steam: she's on the map
     }
 
     /// <summary>For the self-test.</summary>
@@ -149,6 +150,7 @@ public partial class Main
     void LeaveVessel()
     {
         if (_vessel is not { } ship) return;
+        if (AlongsideIsle(ship)) { TieUpAtIsle(ship); return; }
         var dry = ShoreBeside(ship);
         if (ship.OnLand) dry = ship.GlobalPosition + ship.GlobalTransform.Basis.X * 4;
         if (dry is not { } step) { _hud.Toast(ship.GlobalPosition.Y > OwnVessel.Floor(ship.GlobalPosition) + 1 ? "Bring her down first (C)." : "No shore or pier close enough to step onto. Bring her in alongside.", 4); return; }
@@ -160,6 +162,26 @@ public partial class Main
         else { _player.GlobalPosition = ashore; _player.Velocity = Vector3.Zero; _player.ResetPhysicsInterpolation(); }
         CrewTo(ashore, null); // they come ashore with you
         ShipShopUnderWay(false);
+        Save();
+    }
+
+    /// <summary>Close in under Brasswake's Strangers' Dock, near enough to get her lines ashore.</summary>
+    bool AlongsideIsle(OwnVessel ship) => _isle is not null && Flat(ship.GlobalPosition, new Vector3((float)Brasswake.Berth.X, 0, (float)Brasswake.Berth.Z)) < 40;
+
+    /// <summary>Her lines ashore at the Strangers' Dock: she's warped in alongside it, and the hero's up onto the dock.</summary>
+    void TieUpAtIsle(OwnVessel ship)
+    {
+        ship.Aboard = false;
+        MoorAtIsle();
+        Isle.Berthed = true;
+        Isle.PacketBerthed = false;
+        if (_player.Seat is not null) _player.StandUp(TheIsle.Gangway);
+        else _player.GlobalPosition = TheIsle.Gangway;
+        _player.Velocity = Vector3.Zero;
+        _player.ResetPhysicsInterpolation();
+        CrewTo(TheIsle.Gangway, null);
+        ShipShopUnderWay(false);
+        _hud.Toast($"Lines ashore. The dockmaster's crew warp {_sea.ShipName} in alongside the Strangers' Dock, and she'll wait there for you.", 7);
         Save();
     }
 
@@ -472,7 +494,7 @@ public partial class OwnVessel(Main main) : Node3D
         var ahead = at - GlobalTransform.Basis.Z * Mathf.Sign(_speed) * 6.5f;
         var blocked = aloft || up
             ? Floor(ahead) > GlobalPosition.Y - 1.5f // a hillside in her way
-            : main.World.Height(ahead.X, ahead.Z) > WorldGen.WaterLevel - 1.2 || City.OnPier(ahead); // shoal water, or a pier
+            : main.World.Height(ahead.X, ahead.Z) > WorldGen.WaterLevel - 1.2 || City.OnPier(ahead) || Brasswake.Blocks(ahead.X, ahead.Z); // shoal water, a pier, or Brasswake's side
         if (blocked)
         {
             main.RanAground(this, Mathf.Abs(_speed)); // hard onto it at speed, and her timbers go

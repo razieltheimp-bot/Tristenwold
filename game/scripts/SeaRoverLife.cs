@@ -44,7 +44,8 @@ public partial class Main
         // Any other ship of the same lines: the fleet at their berths, another hero's tied up with a shop, a pirate's at anchor.
         foreach (var v in OwnVessel.Afloat)
             if (IsInstanceValid(v) && v.DeckUnder(at) is { } hers) return hers;
-        return Hulls.DeckUnder(at); // and the scanned ships: at anchor in the bay, at a quay, at Brasswake's dock
+        if (_isle is not null && TheIsle.RockAt(at) is { } rock) return rock; // Brasswake's rock and her dock, out where she lies
+        return Hulls.DeckUnder(at); // and the scanned ships: at anchor in the bay, at a quay
 
     }
 
@@ -66,7 +67,7 @@ public partial class Main
     bool OutAtSea(OwnVessel ship) => ship.GlobalPosition.Y < WorldGen.WaterLevel + 1 && Flat(ship.GlobalPosition, ShipBerth) > 250
         && new Vector2(ship.GlobalPosition.X, ship.GlobalPosition.Z).Length() > City.OuterRadius + 150;
 
-    bool DeepWater(Vector3 at) => _world.Height(at.X, at.Z) < WorldGen.WaterLevel - 4;
+    bool DeepWater(Vector3 at) => _world.Height(at.X, at.Z) < WorldGen.WaterLevel - 4 && !Brasswake.Blocks(at.X, at.Z);
 
     /// <summary>Once a second: the far ships let go, the lookouts' watch, and more ships put out while there's room.</summary>
     void WatchTheSea()

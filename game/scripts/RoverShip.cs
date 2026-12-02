@@ -172,7 +172,7 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
         bool Deep(float yaw, float reach)
         {
             var p = GlobalPosition + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * reach;
-            return _main.World.Height(p.X, p.Z) < WorldGen.WaterLevel - 2.5 && !City.OnPier(p);
+            return _main.World.Height(p.X, p.Z) < WorldGen.WaterLevel - 2.5 && !City.OnPier(p) && !Brasswake.Blocks(p.X, p.Z);
         }
         var yaw = Rotation.Y;
         if (!Deep(yaw, 18))

@@ -8,26 +8,47 @@ namespace Tristinwold.World.Tests;
 public class BrasswakeTests
 {
     [Fact]
-    public void The_island_never_stops_and_never_comes_near_the_land()
+    public void It_lies_out_in_the_open_sea_clear_of_the_land_and_every_island()
     {
-        var (last, far) = (Brasswake.Where(0), 0.0);
-        for (var t = 60.0; t < 400000; t += 60)
-        {
-            var now = Brasswake.Where(t);
-            var step = Math.Sqrt(Math.Pow(now.X - last.X, 2) + Math.Pow(now.Z - last.Z, 2));
-            Assert.InRange(step, 1, 200); // it's always under way, and a ship can catch it
-            far = Math.Max(far, Math.Sqrt(now.X * now.X + now.Z * now.Z));
-            last = now;
-        }
-        Assert.True(far > 4000);
+        // Her whole hull and a good way round it: deep open water, and no island anywhere near her.
+        for (var dx = -Brasswake.HullWide - 300; dx <= Brasswake.HullWide + 300; dx += 20)
+            for (var dz = -Brasswake.HullLong - 300; dz <= Brasswake.HullLong + 300; dz += 20)
+            {
+                var (x, z) = (Brasswake.X + dx, Brasswake.Z + dz);
+                Assert.True(Northwood.Sea(x, z) > 0.95, $"open sea at ({x}, {z})");
+                Assert.Equal(0, Northwood.Island(x, z));
+            }
+        Assert.Equal((Brasswake.X, Brasswake.Z), Brasswake.Where(12345));
+        Assert.True(Brasswake.OverHull(Brasswake.X, Brasswake.Z) && Brasswake.Blocks(Brasswake.X + 60, Brasswake.Z));
+        Assert.False(Brasswake.Blocks(Brasswake.X + 200, Brasswake.Z) || Brasswake.Blocks(Brasswake.Berth.X, Brasswake.Berth.Z));
     }
 
     [Fact]
-    public void How_far_out_it_is_changes_with_the_day()
+    public void How_far_out_it_is_is_how_far_it_lies_from_tristinwold()
     {
-        var days = Enumerable.Range(0, 400).Select(i => Brasswake.Leagues(i * 300.0)).Distinct().ToList();
-        Assert.True(days.Count > 1);
-        Assert.All(days, d => Assert.InRange(d, 1, Brasswake.MostLeagues));
+        var far = Math.Sqrt(Brasswake.X * Brasswake.X + Brasswake.Z * Brasswake.Z);
+        Assert.InRange(far, 2000, 4400); // out of sight of the harbour, and a few minutes' sailing
+        Assert.Equal(2, Brasswake.Leagues(0));
+        Assert.Equal(Brasswake.Leagues(0), Brasswake.Leagues(99999));
+    }
+
+    [Fact]
+    public void The_packet_sails_real_water_all_the_way_from_the_north_pier_to_the_strangers_dock()
+    {
+        var w = WorldGen.Default;
+        var length = Brasswake.CourseLength;
+        Assert.InRange(length, 3000, 4500);
+        for (var m = 0.0; m <= length; m += 5)
+        {
+            var (x, z, _) = Brasswake.Along(m, home: false);
+            Assert.True(w.Height(x, z) < WorldGen.WaterLevel - 2, $"deep enough at {m:0} m ({x:0}, {z:0}): {w.Height(x, z):0.0}");
+            Assert.False(Brasswake.Blocks(x, z), $"clear of her rock and her dock at {m:0} m ({x:0}, {z:0})");
+        }
+        Assert.Equal(Brasswake.Course[0], (Brasswake.Along(0, false).X, Brasswake.Along(0, false).Z));
+        Assert.Equal(Brasswake.Berth, (Brasswake.Along(length, false).X, Brasswake.Along(length, false).Z));
+        Assert.Equal(Brasswake.Berth, (Brasswake.Along(0, true).X, Brasswake.Along(0, true).Z));
+        var (hx, hz, heading) = Brasswake.Along(10, true);
+        Assert.True(hx > Brasswake.Berth.X && Math.Abs(heading - Math.PI / 2) < 0.01, "homeward she stands off east, away from the dock");
     }
 
     [Fact]

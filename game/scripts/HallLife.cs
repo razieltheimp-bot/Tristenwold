@@ -40,7 +40,7 @@ public partial class Main
     /// <summary>Why a colony can't be founded here, if it can't: too near a town, a city or another colony, or no dry land round it.</summary>
     string? NoRoomForColony(Vector3 at)
     {
-        if (_indoors is not null || _cave is not null || _atSea is not null || _isle is not null || City.Afloat is not null) return "Not here. A colony wants open land under it.";
+        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard || City.Afloat is not null) return "Not here. A colony wants open land under it.";
         for (var a = 0; a < 8; a++)
         {
             var probe = at + new Vector3(Mathf.Cos(a * Mathf.Tau / 8), 0, Mathf.Sin(a * Mathf.Tau / 8)) * HallYard;
@@ -57,7 +57,7 @@ public partial class Main
     string? NoRoomForHall(Vector3 at, bool colony = false)
     {
         if (colony) return NoRoomForColony(at);
-        if (_indoors is not null || _cave is not null || _atSea is not null || _isle is not null || City.Afloat is not null) return "Not here. A hall wants open land under it.";
+        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard || City.Afloat is not null) return "Not here. A hall wants open land under it.";
         if (new Vector2(at.X, at.Z).Length() < City.OuterRadius + 60 || TownHere(at) is not null || _world.SettlementAt(at.X, at.Z) is not null) return "Not in a town. Find open land of your own, out past the walls.";
         for (var a = 0; a < 8; a++)
         {
