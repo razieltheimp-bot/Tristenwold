@@ -99,6 +99,13 @@ public sealed class PlayerRecord
     public int TimesTheyBeatMe { get; set; }
 }
 
+/// <summary>
+/// A roaming deviant's walk through the wilds: from (<paramref name="X"/>, <paramref name="Z"/>), stop to stop as its
+/// <paramref name="Seed"/> picks them, from <paramref name="Since"/> on the server's clock, so every game works out the
+/// same spot at the same moment. <paramref name="RaidId"/>: the lair it walked out of, if it was a lair's boss.
+/// </summary>
+public sealed record RoamPath(double X, double Z, ulong Seed, double Since, string? RaidId = null);
+
 public sealed class Deviant
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -140,6 +147,14 @@ public sealed class Deviant
     public int Encounters { get; set; }
     public int Wins { get; set; }
     public int Losses { get; set; }
+
+    /// <summary>
+    /// How much fight is left in it, 0 to 1: the same in every game on a server, whoever's blows wore it down (each game
+    /// makes it as strong as its own hero needs, so it's kept as a share). A day heals it.
+    /// </summary>
+    public double Health { get; set; } = 1;
+    /// <summary>Where it walks the wilds, if it's out roaming with a body of its own (see <see cref="RoamPath"/>); null if it only turns up in fights.</summary>
+    public RoamPath? Roam { get; set; }
 
     [JsonIgnore]
     public string FullName => Epithet is null ? Name : $"{Name} {Epithet}";

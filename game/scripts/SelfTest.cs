@@ -42,7 +42,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--herofight-only")) { await HeroFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sounds-only")) { await SoundsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--chat-only")) { await ChatTest(); Finish(0); return; }
-            if (OS.GetCmdlineUserArgs().Contains("--shared-only")) { await SharedRidesTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--shared-only")) { await SharedRidesTest(); await SharedDeviantsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--quick-only")) { await QuickTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--store-only")) { await OtherStoreTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--stats-only")) { await StatsTest(); Finish(0); return; }

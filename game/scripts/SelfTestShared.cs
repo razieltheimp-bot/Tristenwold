@@ -1,4 +1,5 @@
 using Godot;
+using Tristinwold.Deviant;
 using Tristinwold.Gameplay;
 using Tristinwold.Shared;
 using Tristinwold.World;
@@ -86,6 +87,127 @@ public partial class SelfTest
         finally
         {
             main.ServerRidesForTest = false;
+            main.UseLinkForTest(null);
+        }
+    }
+
+    /// <summary>
+    /// The deviants every hero on a server shares: a roaming one the server walks is out in the wilds here, where the
+    /// server's clock puts it; harm done to it here goes to the server, harm done in other games comes off it here, and
+    /// when someone else brings it down it falls here too, with no bounty. One dropped into a fight is as hurt as the shared
+    /// world has it; the hero's own named one is handed to the server; Turlin's kind isn't shared; and against an older
+    /// server nothing is.
+    /// </summary>
+    async Task SharedDeviantsTest()
+    {
+        var (p, roamers) = (main.PlayerNode, main.RoamersNode);
+        var link = new TestLink { Status = ClientStatus.Connected };
+        main.UseLinkForTest(link);
+        main.ServerDeviantsForTest = true;
+        Enemy.DeathOdds = 0; // nothing gets up and runs in this test
+        var spawned = new List<Enemy>();
+        Roamer? mine = null;
+        try
+        {
+            var here = new Vector3(-150, 0, -120);
+            await Teleport(here + new Vector3(30, 0, 0));
+            var world = new DeviantWorld(11);
+            Tristinwold.Deviant.Deviant Born(string kind)
+            {
+                world.RecordBattle(new BattleReport("the wilds", BattleResult.Defeat, [new EnemyReport(0, kind, kind, 300, false, false, BaseForm: kind)], ["Mira"], 10, KillerSlot: 0));
+                return world.Living.Last();
+            }
+            void Tell() => main.HandleForTest(new DeviantSnapshot(world.ToJson()));
+            StrikeDeviant? Struck(Guid id) => link.Sent.OfType<StrikeDeviant>().LastOrDefault(s => s.Id == id);
+            double Left(Enemy e) => e.Stats.Health / e.Stats.MaxHealth;
+
+            // A wolf the server walks: out in the wilds here, where the server's clock puts it.
+            var wolf = Born("wolf");
+            main.ServerSecondsForTest(1000);
+            world.SetRoam(wolf.Id, new RoamPath(here.X, here.Z, 77, 1000));
+            Tell();
+            await Until(() => roamers.SharedRoamer(wolf.Id) is { } w && roamers.BodyOf(w) is not null, 6);
+            var r = roamers.SharedRoamer(wolf.Id);
+            var body = r is null ? null : roamers.BodyOf(r);
+            Check(body is not null && body.DeviantId == wolf.Id, $"a wolf the server walks is out in the wilds, the same one everyone meets ({body?.Stats.Name ?? "none"})");
+            if (body is null || r is null) return;
+            var (x, z) = r.Where(main.World, main.ServerSeconds);
+            Check(new Vector2(body.GlobalPosition.X - (float)x, body.GlobalPosition.Z - (float)z).Length() < 20, $"where the server's clock puts it ({x:0},{z:0})");
+            Check(!main.RaidLog.Roamers.Any(m => m.DeviantId == wolf.Id), "and it isn't the hero's own to keep in their save");
+
+            // Harm done here goes to the server, as a share of its health.
+            main.TendSharedDeviantsForTest();
+            body.Stats.Lose(body.Stats.MaxHealth * 0.3);
+            main.TendSharedDeviantsForTest();
+            Check(Struck(wolf.Id) is { } hit && Math.Abs(hit.Share - 0.3) < 0.01, $"harm done to it here goes to the server ({Struck(wolf.Id)?.Share:0.00} of it)");
+            main.HandleForTest(new DeviantHurt(wolf.Id, 0.4));
+            Check(Math.Abs(Left(body) - 0.4) < 0.01, $"harm done in another hero's game comes off it here ({Left(body):0.00} left)");
+            var crowns = p.Crowns;
+            main.HandleForTest(new DeviantHurt(wolf.Id, 0, "Mira"));
+            Check(body.State == EnemyState.Dead && p.Crowns == crowns, "brought down by another hero, it falls here too, and the bounty isn't this hero's");
+            world.Strike(wolf.Id, 1, "Mira", null, []);
+            Tell();
+            await Until(() => roamers.SharedRoamer(wolf.Id) is null, 3);
+            Check(roamers.SharedRoamer(wolf.Id) is null, "and once the roster has it dead, it walks nowhere");
+
+            // One dropped into a fight here is as hurt as the shared world has it, and its last blow here is told.
+            var boar = Born("boar");
+            boar.Health = 0.5;
+            Tell();
+            var e = Spawn("boar", p.GlobalPosition + new Vector3(6, 0, 0));
+            spawned.Add(e);
+            e.Rooted = 1e9;
+            await Frames(5);
+            e.MakeDeviant(boar.Id, world.ModifiersFor(boar), null);
+            main.TendSharedDeviantsForTest();
+            Check(Math.Abs(Left(e) - 0.5) < 0.02, $"a deviant dropped into a fight is as hurt as the shared world has it ({Left(e):0.00})");
+            e.TakeHit(1e9, DamageKind.Physical, AttackKind.Weapon, false, p);
+            main.TendSharedDeviantsForTest();
+            Check(e.State == EnemyState.Dead && Struck(boar.Id) is { } last && Math.Abs(last.Share - 0.5) < 0.02, $"cut down here, the last of it goes to the server ({Struck(boar.Id)?.Share:0.00})");
+
+            // A hero's own rival (Turlin) isn't the shared world's.
+            var rival = Spawn("bandit", p.GlobalPosition + new Vector3(-6, 0, 0));
+            spawned.Add(rival);
+            rival.HeroesRival = true;
+            var rivalId = Guid.NewGuid();
+            rival.MakeDeviant(rivalId, world.ModifiersFor(boar), null);
+            main.TendSharedDeviantsForTest();
+            rival.Stats.Lose(rival.Stats.MaxHealth * 0.5);
+            main.TendSharedDeviantsForTest();
+            Check(Struck(rivalId) is null, "a hero's own rival's wounds are nobody else's business");
+
+            // The hero's own named roamer is handed to the server, and then it's the server's.
+            var troll = Born("frost_troll");
+            Tell();
+            mine = main.RaidLog.Took("frost_troll", here.X + 250, here.Z, main.GuildBook.PlaySeconds, 99);
+            mine.DeviantId = troll.Id;
+            await Until(() => link.Sent.OfType<DeviantRoams>().Any(m => m.Id == troll.Id), 4);
+            var handed = link.Sent.OfType<DeviantRoams>().FirstOrDefault(m => m.Id == troll.Id);
+            Check(handed is not null && Math.Abs(handed.X - mine.StartX) < 0.01 && handed.Seed == 99, "the hero's own named deviant is handed to the server, to walk for everyone");
+            world.SetRoam(troll.Id, new RoamPath(mine.StartX, mine.StartZ, 99, 1000));
+            Tell();
+            await Until(() => roamers.SharedRoamer(troll.Id) is not null, 4);
+            Check(roamers.SharedRoamer(troll.Id) is not null && roamers.Spots.Count() == main.RaidLog.Roamers.Count(m => m.DeviantId != troll.Id) + 1,
+                "and from then on it's the server's that's out there, not a second one of the hero's");
+
+            // Against an older server, nothing's shared.
+            main.ServerDeviantsForTest = false;
+            var sent = link.Sent.OfType<StrikeDeviant>().Count();
+            var plain = Spawn("boar", p.GlobalPosition + new Vector3(0, 0, 6));
+            spawned.Add(plain);
+            plain.MakeDeviant(Guid.NewGuid(), world.ModifiersFor(boar), null);
+            main.TendSharedDeviantsForTest();
+            plain.Stats.Lose(plain.Stats.MaxHealth * 0.5);
+            main.TendSharedDeviantsForTest();
+            await Until(() => roamers.SharedRoamer(troll.Id) is null, 3);
+            Check(link.Sent.OfType<StrikeDeviant>().Count() == sent && roamers.SharedRoamer(troll.Id) is null, "an older server is told nothing, and the hero's deviants are their own again");
+        }
+        finally
+        {
+            Enemy.DeathOdds = null;
+            if (mine is not null) main.RaidLog.Slain(mine);
+            foreach (var e in spawned.Where(IsInstanceValid)) e.QueueFree();
+            main.ServerDeviantsForTest = false;
             main.UseLinkForTest(null);
         }
     }
