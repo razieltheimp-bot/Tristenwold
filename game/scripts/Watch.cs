@@ -10,8 +10,9 @@ namespace Tristinwold.Game;
 /// Barrel, the Warrens, the docks) and walks its beat; when a deviant comes into town after the hero, or something
 /// out of the wilds chases them through the streets, the Watch comes running. And the townsfolk don't just stand
 /// there, in Tristinwold or any village: whoever works with their hands or carries steel goes at it, most throw
-/// whatever's to hand, the priests and healers patch the hero up, and the young and the old take cover (see
-/// <see cref="TownDefence"/>). A fallen watchman's post is filled again in a couple of minutes.
+/// whatever's to hand, and the young and the old take cover (each of them sees to that, against any trouble in the
+/// street: see <see cref="Person"/> and <see cref="TownDefence"/>); and here, the priests and healers patch the hero
+/// up. A fallen watchman's post is filled again in a couple of minutes.
 /// </summary>
 public partial class TownWatch(Main main) : Node
 {
@@ -55,7 +56,8 @@ public partial class TownWatch(Main main) : Node
     }
 
     /// <summary>The townsfolk's blows, throws and poultices so far (for the self-test).</summary>
-    public int Helped { get; private set; }
+    public int Helped => _poultices + Person.Landed;
+    int _poultices;
 
     public IEnumerable<Enemy> Guards => _guards.OfType<Enemy>().Where(g => IsInstanceValid(g) && g.State != EnemyState.Dead);
 
@@ -114,49 +116,32 @@ public partial class TownWatch(Main main) : Node
         foreach (var threat in threats.Where(t => InTristinwold(t.GlobalPosition)))
             foreach (var g in Guards.Where(g => g.Rival is null && g.GlobalPosition.DistanceTo(threat.GlobalPosition) < 160))
                 g.Distract(threat);
-        // The townsfolk join in.
+        // The townsfolk join in: those who fight or throw see to that themselves (see Person); the healers patch the
+        // hero up, from wherever they are but indoors behind a shut door.
         foreach (var person in main.Locals.Concat(main.PlacesNode.People).Where(IsInstanceValid))
         {
+            if (person.Role != Defender.Heals || person.Hidden) continue;
             var threat = threats.MinBy(t => t.GlobalPosition.DistanceTo(person.GlobalPosition))!;
             var apart = person.GlobalPosition.DistanceTo(threat.GlobalPosition);
             if (apart > TownDefence.JoinRange || _ready.GetValueOrDefault(person.Npc.Id) > _clock) continue;
             _ready[person.Npc.Id] = _clock + TownDefence.Every * (0.8 + 0.4 * _rng.NextDouble());
-            Defend(person, TownDefence.Role(person.Npc, person.Captive), threat, apart);
+            Patch(person);
         }
+        // Now and then, word of who's laying into it.
+        if (_rng.Chance(0.08) && main.Locals.Concat(main.PlacesNode.People).FirstOrDefault(x => IsInstanceValid(x) && x.Foe is { } f && threats.Contains(f)) is { } brave)
+            main.HudNode.Log($"{brave.Npc.Name} {(brave.Role is Defender.Fights or Defender.Guards ? "lays into" : "pelts")} {brave.Foe!.Stats.Name}{(brave.Role is Defender.Fights or Defender.Guards ? "" : " with whatever's to hand")}.");
     }
 
-    void Defend(Person person, Defender role, Enemy threat, float apart)
+    /// <summary>A priest or a healer patches the hero up, if they're near and hurt.</summary>
+    void Patch(Person person)
     {
         var p = main.PlayerNode;
-        switch (role)
-        {
-            case Defender.Fights or Defender.Throws:
-            {
-                person.Face(threat.GlobalPosition);
-                var close = role == Defender.Fights && apart <= TownDefence.Reach;
-                if (close) person.Figure.Attack();
-                else
-                {
-                    person.Figure.Cast();
-                    Effects.Bolt(GetParent(), person.GlobalPosition + Vector3.Up * 1.5f, threat.GlobalPosition + Vector3.Up * 1.2f, DamageKind.Physical, 0.06f);
-                }
-                threat.Pelted(TownDefence.Blow(role, close));
-                Helped++;
-                if (_rng.Chance(0.15)) main.HudNode.Log($"{person.Npc.Name} {(close ? "lays into" : "pelts")} {threat.Stats.Name}{(close ? "" : " with whatever's to hand")}.");
-                break;
-            }
-            case Defender.Heals when !p.Downed && p.GlobalPosition.DistanceTo(person.GlobalPosition) < 20 && p.Stats.Health < p.Stats.MaxHealth * 0.9:
-                person.Face(p.GlobalPosition);
-                person.Figure.Cast();
-                p.Stats.Heal(p.Stats.MaxHealth * TownDefence.Poultice);
-                Effects.Rise(p, DamageKind.Sun, 0.8f);
-                Helped++;
-                if (_rng.Chance(0.3)) main.HudNode.Log($"{person.Npc.Name} patches you up.");
-                break;
-            case Defender.Cowers:
-                person.Face(threat.GlobalPosition);
-                person.Figure.Perform("Block", 1.6, 1);
-                break;
-        }
+        if (p.Downed || p.GlobalPosition.DistanceTo(person.GlobalPosition) >= 20 || p.Stats.Health >= p.Stats.MaxHealth * 0.9) return;
+        person.Face(p.GlobalPosition);
+        person.Figure.Cast();
+        p.Stats.Heal(p.Stats.MaxHealth * TownDefence.Poultice);
+        Effects.Rise(p, DamageKind.Sun, 0.8f);
+        _poultices++;
+        if (_rng.Chance(0.3)) main.HudNode.Log($"{person.Npc.Name} patches you up.");
     }
 }

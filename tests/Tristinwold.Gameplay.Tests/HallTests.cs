@@ -42,6 +42,59 @@ public class HallTests
     }
 
     [Fact]
+    public void A_hall_keeps_its_own_ground_with_fighters_of_its_own_kind()
+    {
+        var city = CityEconomy.Start(1);
+        var monastery = Found(city, HallKind.Monastery);
+        Assert.Equal(1, HallDefence.Fighters(monastery)); // its first disciple stands ready
+        monastery.Members = 4;
+        Assert.Equal(2, HallDefence.Fighters(monastery)); // one for every two
+        monastery.Members = 12;
+        Assert.Equal(HallDefence.MostFighters, HallDefence.Fighters(monastery));
+        // Each kind fights its own way, as something the bestiary knows; a spire's apprentices cast from a way off.
+        foreach (var kind in Enum.GetValues<HallKind>().Where(k => k != HallKind.Colony))
+            Assert.NotNull(Bestiary.All.FirstOrDefault(b => b.Id == HallDefence.Fighter(kind).Kind));
+        Assert.True(Bestiary.Get(HallDefence.Fighter(HallKind.Spire).Kind).Reach > 6);
+        Assert.Equal("Disciple", HallDefence.Fighter(HallKind.Monastery).Title);
+        Assert.NotEqual(HallDefence.Fighter(HallKind.Monastery).Look, HallDefence.Fighter(HallKind.ThievesGuild).Look);
+        // A colony has its guards and its settlers instead.
+        var colony = Found(city, HallKind.Colony, x: 2000, z: 2000);
+        Assert.Equal(0, HallDefence.Fighters(colony));
+        // Better taught, harder to beat; and as tough as the hero they fight beside.
+        var green = HallDefence.Danger(monastery, 10);
+        monastery.Prowess = 8;
+        Assert.True(HallDefence.Danger(monastery, 10) > green);
+        Assert.True(HallDefence.Danger(monastery, 20) > HallDefence.Danger(monastery, 10));
+    }
+
+    [Fact]
+    public void Its_founder_and_its_guild_can_take_one_of_its_fighters_along_but_not_its_last()
+    {
+        var city = CityEconomy.Start(1);
+        var spire = Found(city, HallKind.Spire, owner: "Mira");
+        spire.Guild.Add("Ana");
+        Assert.True(HallDefence.OneOfUs(spire, "mira"));
+        Assert.True(HallDefence.OneOfUs(spire, "Ana"));
+        Assert.False(HallDefence.OneOfUs(spire, "Joe"));
+        Assert.True(HallDefence.MayEscort(spire, "Ana", standing: 2, now: 1000, lastSent: double.NegativeInfinity));
+        Assert.False(HallDefence.MayEscort(spire, "Joe", standing: 3, now: 1000, lastSent: double.NegativeInfinity)); // not one of theirs
+        Assert.False(HallDefence.MayEscort(spire, "Mira", standing: 1, now: 1000, lastSent: double.NegativeInfinity)); // one has to stay
+        Assert.False(HallDefence.MayEscort(spire, "Mira", standing: 3, now: 1000, lastSent: 1000 - HallDefence.EscortRest / 2)); // not again so soon
+        Assert.True(HallDefence.MayEscort(spire, "Mira", standing: 3, now: 1000, lastSent: 1000 - HallDefence.EscortRest));
+    }
+
+    [Fact]
+    public void A_monastery_can_stand_out_past_its_founders_colony_but_not_inside_it()
+    {
+        var city = CityEconomy.Start(1);
+        var colony = Found(city, HallKind.Colony, owner: "Ana", x: 3000, z: 3000);
+        Assert.False(city.Apply(CityAction.HallFound(new Hall { Owner = "Ana", Hero = "Ana", Kind = HallKind.Monastery, Name = "In the yard", X = 3010, Z = 3005 })));
+        Assert.True(city.Apply(CityAction.HallFound(new Hall { Owner = "Ana", Hero = "Ana", Kind = HallKind.Monastery, Name = "Ana's Monastery", X = colony.X + Halls.Apart + 5, Z = 3000 })));
+        Assert.NotNull(city.HallOf("Ana", HallKind.Monastery));
+        Assert.NotNull(city.HallOf("Ana", HallKind.Colony)); // both hers, side by side
+    }
+
+    [Fact]
     public void Recruits_are_capped_by_the_founders_level()
     {
         var city = CityEconomy.Start(1);
