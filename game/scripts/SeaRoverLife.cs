@@ -41,7 +41,11 @@ public partial class Main
         if (_vessel is { } own && IsInstanceValid(own) && own.DeckUnder(at) is { } deck) return deck;
         foreach (var r in _rovers)
             if (IsInstanceValid(r) && r.DeckUnder(at) is { } theirs) return theirs;
-        return null;
+        // Any other ship of the same lines: the fleet at their berths, another hero's tied up with a shop, a pirate's at anchor.
+        foreach (var v in OwnVessel.Afloat)
+            if (IsInstanceValid(v) && v.DeckUnder(at) is { } hers) return hers;
+        return Hulls.DeckUnder(at); // and the scanned ships: at anchor in the bay, at a quay, at Brasswake's dock
+
     }
 
     void TendRovers(double delta)

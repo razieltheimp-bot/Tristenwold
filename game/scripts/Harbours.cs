@@ -59,9 +59,10 @@ public partial class Harbours(Main main) : Node3D
                 AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.22f, BottomRadius = 0.26f, Height = 6 }, MaterialOverride = timber, Position = start + way * (i * length / 7.5f) + side * s * 2.3f + Vector3.Up * (deck - 2) });
         if (Models.Scene("ph:ship.glb")?.Instantiate() is Node3D ship)
         {
-            ship.Position = start + way * (length - 8) + side * 10 + Vector3.Up * (float)WorldGen.WaterLevel;
-            ship.Rotation = new Vector3(0, Mathf.Atan2(way.X, way.Z), 0);
-            AddChild(ship);
+            var hold = new Node3D { Position = start + way * (length - 8) + side * 10 + Vector3.Up * (float)WorldGen.WaterLevel, Rotation = new Vector3(0, Mathf.Atan2(way.X, way.Z), 0) };
+            AddChild(hold);
+            hold.AddChild(ship);
+            Hulls.SolidHull(hold, ship); // tied up alongside: her decks are planks to walk on
         }
         AddChild(new OmniLight3D { Position = start + way * length + Vector3.Up * (deck + 3), LightColor = new Color("#ffc080"), LightEnergy = 1.4f, OmniRange = 16 });
         AddChild(new Label3D { Text = name, Position = start + Vector3.Up * (deck + 5), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, OutlineSize = 12, PixelSize = 0.02f, Modulate = new Color("#ffd27a") });

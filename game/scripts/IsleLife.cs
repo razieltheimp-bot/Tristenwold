@@ -959,8 +959,10 @@ void fragment() {
         Sign(new Vector3(Tiers[0].Wide + 8, deck + 7, dockZ), "The Strangers' Dock");
         if (main.Sea.Isle.Berthed && Models.Scene("ph:ship.glb")?.Instantiate() is Node3D ship)
         {
-            ship.Position = new Vector3(Tiers[0].Wide + 18, 0, dockZ + 14);
-            AddChild(ship);
+            var hold = new Node3D { Position = new Vector3(Tiers[0].Wide + 18, 0, dockZ + 14) };
+            AddChild(hold);
+            hold.AddChild(ship);
+            Hulls.SolidHull(hold, ship);
         }
         // The Sky Dock, right at the top: a stone pier out over everything, with a mast and a skiff on it.
         var top = Tiers[DockTier];

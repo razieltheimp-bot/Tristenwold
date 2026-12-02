@@ -728,15 +728,8 @@ public partial class AtSea(Main main, Voyage voyage) : Node3D
         if (Models.Scene(file)?.Instantiate() is Node3D model)
         {
             hold.AddChild(model);
-            if (solid)
-            {
-                // Walk her real deck, her cabin and her hold, and fetch up against her real sides: her own shape, made solid.
-                // Her small gear (the boat on its chocks, casks, coils of rope) isn't: nobody gets wedged on a lifeboat.
-                var body = new StaticBody3D();
-                hold.AddChild(body);
-                foreach (var m in model.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Where(m => !m.Name.ToString().Contains("rigging") && !m.Name.ToString().Contains("sails") && !m.Name.ToString().Contains("details")))
-                    body.AddChild(new CollisionShape3D { Shape = m.Mesh.CreateTrimeshShape(), Transform = hold.GlobalTransform.AffineInverse() * m.GlobalTransform });
-            }
+            // Walk her real deck, her cabin and her hold, and fetch up against her real sides: her own shape, made solid.
+            if (solid) Hulls.SolidHull(hold, model);
             var t = model.CreateTween().SetLoops();
             t.TweenProperty(model, "rotation", new Vector3(0.006f, 0, 0.012f), 4.5).SetTrans(Tween.TransitionType.Sine);
             t.TweenProperty(model, "rotation", new Vector3(-0.006f, 0, -0.012f), 4.5).SetTrans(Tween.TransitionType.Sine);
@@ -1097,7 +1090,7 @@ public partial class AtSea(Main main, Voyage voyage) : Node3D
         voyage.Sprung++;
         var side = main.LootRng.Chance(0.5) ? 1 : -1;
         var to = new Vector3(Stage.X + side * 12.5f, Stage.Y - 1.6f, Stage.Z);
-        _raider = Ship("ph:ship_large.glb", to + new Vector3(side * 160, 0, -120), Mathf.Pi / 2, solid: false);
+        _raider = Ship("ph:ship_large.glb", to + new Vector3(side * 160, 0, -120), Mathf.Pi / 2, solid: true); // over her rail and onto her deck, if you like
         _closing = true;
         var tween = _raider.CreateTween();
         tween.TweenProperty(_raider, "position", to, 9).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
@@ -1151,10 +1144,15 @@ public partial class AtSea(Main main, Voyage voyage) : Node3D
         _port = new Node3D { Position = new Vector3(Stage.X + 14, Stage.Y, Stage.Z) };
         AddChild(_port);
         var stone = new StandardMaterial3D { AlbedoColor = new Color("#8a8478"), Roughness = 0.95f };
-        _port.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(16, 2.4f, 70) }, MaterialOverride = stone, Position = new Vector3(4, 0.2f, 0) });
+        // The quay's stone, level with her deck: a jump across from her rail and you're ashore, and back again.
+        var top = DeckY - Stage.Y;
+        var quay = new StaticBody3D { Position = new Vector3(4, top - 2.5f, 0) };
+        quay.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(16, 5, 70) }, MaterialOverride = stone });
+        quay.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(16, 5, 70) } });
+        _port.AddChild(quay);
         for (var i = 0; i < 6; i++)
-            Buildings.Place(_port, i % 3 == 2 ? "smithy" : "house", new Vector3(8 + i % 2 * 9, 1.4f, -24 + i * 9), -Mathf.Pi / 2, port.Id.GetHashCode() + i);
-        _port.AddChild(new Label3D { Text = port.Name, Position = new Vector3(0, 9, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 72, OutlineSize = 12, PixelSize = 0.02f, Modulate = new Color("#ffd27a") });
+            Buildings.Place(_port, i % 3 == 2 ? "smithy" : "house", new Vector3(8 + i % 2 * 9, top, -24 + i * 9), -Mathf.Pi / 2, port.Id.GetHashCode() + i);
+        _port.AddChild(new Label3D { Text = port.Name, Position = new Vector3(0, top + 7.5f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 72, OutlineSize = 12, PixelSize = 0.02f, Modulate = new Color("#ffd27a") });
         Agent = main.MeetAt(new Npc($"{port.Id}/harbour", $"the harbour master of {port.Name}", Sex.Other, 50, $"harbour master of {port.Name}", port.Id, port.Name,
             $"Keeps the quays of {port.Name} and takes the dues of every ship that ties up.", ["the sea"], "brisk", "Dues paid? Then welcome.",
             Stage.X + 2, Stage.Z + 4), "guard", DeckY);

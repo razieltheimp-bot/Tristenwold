@@ -48,6 +48,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--companyfight-only")) { await CompanyFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sleepers-only")) { await SleeperTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--shipvisit-only")) { await ShipVisitTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--decks-only")) { await DecksTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--summoner-only")) { await SummonerTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--pets-only")) { await PetDeathTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--forfeit-only")) { await ForfeitTest(); Finish(0); return; }
@@ -3199,6 +3200,7 @@ public partial class SelfTest(Main main) : Node
         await PlatesTest();
         await CameraWallTest();
         await FleetTest();
+        await DecksTest();
         await HeroFightTest();
         await SleeperTest();
     }
@@ -4760,6 +4762,89 @@ public partial class SelfTest(Main main) : Node
         Check(ship is not null && !ship.OnDeck(p.GlobalPosition) && main.MooredVerbForTest?.StartsWith("go aboard") == true, "and you're back on the pier");
         city.Stores.Remove(owner);
         main.TendStoresForTest();
+    }
+
+    /// <summary>
+    /// Every ship you can walk holds you up: one at anchor in the bay (a scanned ship, her own shape made solid), one of
+    /// the fleet at her berth, another hero's tied up with a shop aboard, out to the corners of her bow. The hero and a
+    /// fox along with them are put on each deck, and two seconds on they're both still on it, not down through it and
+    /// standing on the harbour floor.
+    /// </summary>
+    async Task DecksTest()
+    {
+        var (p, sea, city) = (main.PlayerNode, main.Sea, main.Economy);
+        var water = (float)WorldGen.WaterLevel;
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        await Teleport(new Vector3(130, 0, 5));
+        main.AdoptForTest("fox");
+        await Frames(10);
+        var fox = p.Companions().FirstOrDefault();
+        Check(fox is not null, "a fox along for it");
+        if (fox is null) return;
+
+        async Task Stays(Vector3 hero, Vector3 small, string ship)
+        {
+            await Teleport(hero);
+            fox.GlobalPosition = small with { Y = City.FloorAt(small) + 0.4f };
+            fox.Velocity = Vector3.Zero;
+            fox.ResetPhysicsInterpolation();
+            var (deck, foxDeck) = (main.DeckAt(p.GlobalPosition), main.DeckAt(fox.GlobalPosition));
+            Check(deck > water + 0.3f && foxDeck > water + 0.3f, $"{ship}: her planks are found under the hero and the fox ({deck:0.0}, {foxDeck:0.0}; the water's at {water:0.0})");
+            await Frames(120);
+            var (y, foxY) = (p.GlobalPosition.Y, fox.GlobalPosition.Y);
+            Check(y > deck!.Value - 0.6f && y < deck.Value + 2 && !p.Swimming && main.DeckAt(p.GlobalPosition) is not null,
+                $"{ship}: two seconds on, the hero's still on her deck (at {y:0.0}, her deck {deck:0.0}, the seabed {main.World.Height(hero.X, hero.Z):0.0})");
+            Check(foxY > foxDeck!.Value - 0.6f && foxY < foxDeck.Value + 2 && !fox.Swimming,
+                $"{ship}: and so's the fox (at {foxY:0.0}, her deck {foxDeck:0.0})");
+        }
+
+        // A ship at anchor in the bay: her main deck, found from above at a few spots along her.
+        main.TendBayForTest();
+        Check(main.BayShipsShownForTest > 0 && Hulls.Count > 0, $"ships ride at anchor in the bay, solid ({main.BayShipsShownForTest} of them, {Hulls.Count} solid hulls about)");
+        var hold = main.BayHoldsForTest[0];
+        var planks = new List<Vector3>();
+        for (var z = -12f; z <= 12; z += 1)
+            foreach (var x in new[] { -1f, 0, 1f })
+            {
+                var at = hold.GlobalTransform * new Vector3(x, 0, z);
+                if (Hulls.DeckUnder(at with { Y = water + 40 }) is { } top && top > water + 0.3f && top < water + 8) planks.Add(at with { Y = top });
+            }
+        Check(planks.Count > 0, $"her deck is found from above her ({hold.GlobalPosition})");
+        var spot = planks.MinBy(q => q.Y); // her main deck, under her cabins' roofs
+        var near = planks.FirstOrDefault(q => Math.Abs(q.Y - spot.Y) < 0.2f && q.DistanceTo(spot) is > 0.8f and < 3.5f, spot);
+        await Stays(spot, near, "a ship at anchor in the bay");
+
+        // One of the fleet at her berth, the fox out in the corner of her bow.
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage) = (true, "Wren", ShipSize.Medium, 100, null);
+        sea.Fleet.Clear();
+        var f = main.BuyForFleetForTest(ShipSize.Small);
+        Check(f is not null, "a ship bought for the fleet");
+        if (f is null) return;
+        await Teleport(new Vector3(130, 0, 5));
+        main.TendFleetForTest();
+        var fleet = main.FleetVesselForTest(f);
+        Check(fleet is not null, "she's drawn at her berth");
+        if (fleet is null) return;
+        await Stays(fleet.DeckSpot, fleet.GlobalTransform * new Vector3(1.35f, OwnVessel.DeckTop + 0.3f, -6.7f), $"{f.Name} of your fleet");
+        sea.Fleet.Clear();
+        main.TendFleetForTest();
+
+        // Another hero's ship tied up with a shop aboard.
+        sea.OwnShip = false;
+        const string owner = "Dee" + PlayerStore.ShipMark;
+        var house = new House { Owned = true, Built = Housing.Stages.Count, IsHome = true, Furniture = ["shop_counter"], ForSale = ["iron_ingot"], Till = 50 };
+        city.Stores[owner] = new PlayerStore { Owner = owner, Name = "Tern, Dee's ship", X = Main.ShipBerth.X, Z = Main.ShipBerth.Z, Workers = 1, Ship = true, House = house };
+        await Teleport(new Vector3(138, 0, 0));
+        main.TendStoresForTest();
+        await Frames(10);
+        var shop = main.MooredShipForTest(owner);
+        Check(shop is not null, "another hero's ship tied up with a shop aboard");
+        if (shop is not null)
+            await Stays(shop.GlobalTransform * new Vector3(-1.0f, OwnVessel.DeckTop + 0.3f, -2.0f), shop.GlobalTransform * new Vector3(-1.3f, OwnVessel.DeckTop + 0.3f, -6.6f), "Tern, Dee's ship");
+        city.Stores.Remove(owner);
+        main.TendStoresForTest();
+        foreach (var c in p.Companions().ToList()) c.QueueFree();
+        await Teleport(new Vector3(130, 0, 5));
     }
 
     /// <summary>An apprentice set to keep shop aboard the hero's ship: goods put out sell a little at a time, the till's the hero's, the shop shuts while she sails and opens where she ties up.</summary>

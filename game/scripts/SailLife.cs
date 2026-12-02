@@ -265,6 +265,11 @@ public partial class OwnVessel(Main main) : Node3D
 
     StaticBody3D? _solid;
 
+    /// <summary>Every ship of these lines about the world (the hero's own, her fleet, a shop tied up, a pirate's at anchor, a rover's).</summary>
+    public static readonly HashSet<OwnVessel> Afloat = [];
+    public override void _EnterTree() => Afloat.Add(this);
+    public override void _ExitTree() => Afloat.Remove(this);
+
     public override void _Ready()
     {
         var hull = Mat("#5e3e24");
@@ -322,7 +327,14 @@ public partial class OwnVessel(Main main) : Node3D
         Box(this, new Vector3(0, DeckTop + 0.08f, -3.2f), new Vector3(1.4f, 0.14f, 1.4f), seam); // the hatch
         for (var i = -2; i <= 2; i++) Box(this, new Vector3(i * 0.28f, DeckTop + 0.16f, -3.2f), new Vector3(0.06f, 0.03f, 1.4f), rail);
         Solid(new Vector3(0, DeckTop - 0.25f, -0.6f), new Vector3(3.9f, 0.5f, 11.4f));
-        Solid(new Vector3(0, DeckTop - 0.25f, -7.2f), new Vector3(2.2f, 0.5f, 1.8f));
+        // Her bow deck out to its point, all of it, so not even a cat goes down through the corners of it; and her hull
+        // and her bow below it, so a swimmer fetches up against her sides rather than swimming through her.
+        var point = new ConvexPolygonShape3D
+        {
+            Points = [new(-1.95f, -0.5f, -6.1f), new(1.95f, -0.5f, -6.1f), new(0, -0.5f, -8.55f), new(-1.95f, DeckTop, -6.1f), new(1.95f, DeckTop, -6.1f), new(0, DeckTop, -8.55f)],
+        };
+        _solid.AddChild(new CollisionShape3D { Shape = point });
+        Solid(new Vector3(0, 0.6f, 0), new Vector3(4, 2.2f, 12));
 
         // ---- the bulwarks: plank sides, posts, and a cap rail all round ----
         foreach (var side in new[] { -1f, 1f })

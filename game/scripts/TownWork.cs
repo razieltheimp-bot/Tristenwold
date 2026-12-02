@@ -184,15 +184,17 @@ public partial class Main
             _bay.Add(hold);
             if (OS.HasFeature("mobile") || Models.Scene(file)?.Instantiate() is not Node3D ship) continue;
             hold.AddChild(ship);
-            // Riding the swell: a slow roll and pitch, each ship its own.
+            Hulls.SolidHull(hold, ship); // her decks to walk: row out, swim out, or jump down onto her, and stand on her
+            // Riding the swell: a slow roll and pitch, each ship its own, gentle enough that her planks stay under your feet.
             var t = hold.CreateTween().SetLoops();
-            var (roll, pitch, period) = (0.025f + at.X % 3 * 0.005f, 0.012f, 4.5f + at.Z % 2);
+            var (roll, pitch, period) = (0.01f + at.X % 3 * 0.002f, 0.005f, 4.5f + at.Z % 2);
             t.TweenProperty(ship, "rotation", new Vector3(pitch, 0, roll), period).SetTrans(Tween.TransitionType.Sine);
             t.TweenProperty(ship, "rotation", new Vector3(-pitch, 0, -roll), period).SetTrans(Tween.TransitionType.Sine);
         }
     }
 
     public int BayShipsShownForTest => _bay.Count;
+    public IReadOnlyList<Node3D> BayHoldsForTest => _bay;
     public void TendBayForTest() => TendBay();
 
     /// <summary>The Exchange's market board: a notice board on two posts, papered with prices and contracts.</summary>
