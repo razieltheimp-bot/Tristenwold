@@ -1041,6 +1041,44 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             GetTree().Quit();
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--sins"))
+        {
+            // The Seven: each Sin as it first comes out of the Rift and unbound, then Pride (Ronacse) and Duragon, Lord of the Seven.
+            var stand = new Vector3(-700, 0, -300);
+            main.TerrainNode.EnsureAround(stand, 1);
+            p.GlobalPosition = stand + new Vector3(0, 1, 30);
+            await Frames(60);
+            main.HudNode.Visible = false;
+            var ground = City.FloorAt(stand);
+            async Task Portrait(Enemy e, string name)
+            {
+                await Frames(40);
+                e.Rotation = Vector3.Zero;
+                e.GlobalPosition = stand with { Y = ground + 0.05f };
+                await Frames(6);
+                var tall = Math.Max(1.8f, Models.Bounds(e.Figure).Size.Y * e.Scale.Y);
+                cam.GlobalPosition = new Vector3(stand.X + tall * 0.35f, ground + tall * 0.6f, stand.Z - tall * 1.55f);
+                cam.LookAt(new Vector3(stand.X, ground + tall * 0.5f, stand.Z), Vector3.Up);
+                cam.MakeCurrent();
+                await Shot(name);
+                e.QueueFree();
+                await Frames(4);
+            }
+            var n = 1;
+            foreach (var sin in Tristinwold.Gameplay.Sins.All)
+                foreach (var unbound in new[] { false, true })
+                    await Portrait(main.PoseSin(sin.Id, stand, unbound), $"sin-{n++:00}-{sin.Id}{(unbound ? "-unbound" : "")}");
+            foreach (var kind in new[] { "ronacse", "ronacse_pride", "duragon" })
+            {
+                var e = Enemy.Create(Bestiary.Get(kind), stand with { Y = ground + 0.5f }, 10, look: kind);
+                main.AddEnemy(e);
+                e.Roam = 0;
+                e.Stunned = 1e6;
+                await Portrait(e, $"sin-{n++:00}-{kind}");
+            }
+            GetTree().Quit();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--turlin"))
         {
             // Turlin in every shape he comes back in, one at a time, then side by side.

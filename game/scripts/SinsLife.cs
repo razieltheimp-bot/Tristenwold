@@ -776,6 +776,16 @@ public partial class Main
     public Enemy? SinBodyForTest(string id) => _sins.TryGetValue(id, out var f) && IsInstanceValid(f.Body) ? f.Body : null;
     public bool SinUnboundForTest(string id) => _sins.TryGetValue(id, out var f) && f.Unbound;
     public Enemy RaiseSinForTest(string id, Vector3 at) => RaiseSin(Sins.Get(id)!, at, false, provoke: true).Body;
+
+    /// <summary>A Sin stood still for its portrait (the picture tour): raised and dressed as in the Depths, not coming for anyone.</summary>
+    public Enemy PoseSin(string id, Vector3 at, bool unbound)
+    {
+        var e = RaiseSin(Sins.Get(id)!, at, unbound, provoke: false).Body;
+        _sins.Remove(id); // not one of the Sins the world is keeping track of
+        e.Roam = 0;
+        e.Stunned = 1e6;
+        return e;
+    }
     public void SinSignatureForTest(string id) { if (_sins.TryGetValue(id, out var f)) Signature(f); }
     public void TendSinsForTest(double delta = 0.05) { _sinTick = 0; TendSins(delta); }
     public void TendSinFightsForTest(double delta) => TendSinFights(delta);
