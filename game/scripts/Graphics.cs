@@ -29,7 +29,7 @@ public static class Graphics
         terrain.GrassDensity = q switch { Quality.High => 2.5f, Quality.Ultra => 3.5f, Quality.Cinematic => 5, _ => 1 };
         terrain.Fancy = q >= Quality.Medium;
         terrain.Scans = q >= Quality.High && !mobile; // photo-scanned trees, rock faces and undergrowth
-        Humans.Enabled = Humans.WantedAt(q); // the realistic bodies above High, the figures at High and below
+        Humans.Enabled = Humans.Wanted; // the realistic bodies only if the player asked for them: Ultra and Cinematic keep the cartoon figures
         terrain.ScanReach = q switch { Quality.High => 140, Quality.Ultra => 200, _ => 320 };
 
         env.TonemapMode = q >= Quality.Medium || !mobile ? Godot.Environment.ToneMapper.Agx : Godot.Environment.ToneMapper.Filmic; // AgX costs nothing: richer colour, softer highlights
@@ -121,8 +121,10 @@ public static class Graphics
         };
         viewport.Scaling3DScale = q switch { Quality.Low => mobile ? 0.7f : 0.85f, Quality.Medium when mobile => 0.85f, _ => 1f };
         viewport.FsrSharpness = 0.25f;
-        // Smooth edges at every setting: FXAA (nearly free) on Low, real multisampling on a computer from Medium.
-        viewport.Msaa3D = q == Quality.High || q == Quality.Medium && !mobile ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        // Smooth edges at every setting: FXAA (nearly free) on Low, real multisampling on a computer from Medium. Ultra
+        // and Cinematic keep it alongside FSR 2, so the figures' outlines and the cartoon edges stay crisp, and ink the figures.
+        viewport.Msaa3D = q >= Quality.High || q == Quality.Medium && !mobile ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        Styled.Outline = q >= Quality.Ultra;
         viewport.UseTaa = q == Quality.High && Full; // smooths the shimmer of grass and needles
         viewport.ScreenSpaceAA = q == Quality.Low || q == Quality.Medium && mobile ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
     }
@@ -132,11 +134,16 @@ public static class Graphics
     /// <summary>
     /// Trees and grass that move in the wind: taller parts sway more, neighbours sway together.
     /// Given a model's texture it draws the model; each copy's custom data can dust it with snow.
-    /// A cut-out texture (branch and leaf cards) is see-through where its alpha is low.
+    /// A cut-out texture (branch and leaf cards) is see-through where its alpha is low. A <paramref name="tree"/> of
+    /// Foliage's is painted rather than photographed (its paint_a and paint_b colours, each tree its own mix of them,
+    /// the texture giving only shape and grain), lit in soft bands like the cartoon figures, and its leaves flutter.
     /// </summary>
-    public static ShaderMaterial Swaying(float strength, Texture2D? texture = null, float heightScale = 1, bool cutout = false, Texture2D? normal = null, float uvScale = 1)
+    public static ShaderMaterial Swaying(float strength, Texture2D? texture = null, float heightScale = 1, bool cutout = false, Texture2D? normal = null, float uvScale = 1, bool tree = false)
     {
-        var m = new ShaderMaterial { Shader = cutout ? CutoutSwayShader : normal is not null ? NormalSwayShader : SwayShader };
+        var m = new ShaderMaterial
+        {
+            Shader = tree ? cutout ? TreeLeafShader : TreeBarkShader : cutout ? CutoutSwayShader : normal is not null ? NormalSwayShader : SwayShader,
+        };
         m.SetShaderParameter("strength", strength);
         m.SetShaderParameter("height_scale", heightScale);
         m.SetShaderParameter("textured", texture is not null);
@@ -149,6 +156,11 @@ public static class Graphics
     static readonly Shader SwayShader = new() { Code = SwayCode("") };
     static readonly Shader NormalSwayShader = new() { Code = SwayCode("#define NORMALS\n") };
     static readonly Shader CutoutSwayShader = new() { Code = SwayCode("#define CUTOUT\n") };
+    static readonly Shader TreeLeafShader = new() { Code = SwayCode("#define CUTOUT\n#define TREE\n") };
+    static readonly Shader TreeBarkShader = new() { Code = SwayCode("#define NORMALS\n#define TREE\n") };
+
+    /// <summary>The leaves' and bark's shader code (for tests: that the painted trees flutter and are lit in bands).</summary>
+    public static string TreeLeafCode => TreeLeafShader.Code;
 
     static string SwayCode(string defines) => "shader_type spatial;\n" + defines + """
         render_mode cull_disabled;
@@ -160,7 +172,10 @@ public static class Graphics
         uniform float strength = 1.0;
         uniform float height_scale = 1.0;
         uniform float uv_scale = 1.0;
+        uniform vec3 paint_a : source_color = vec3(1.0);
+        uniform vec3 paint_b : source_color = vec3(1.0);
         varying float snow;
+        varying float tree_hue;
         varying vec3 world_normal;
         varying vec3 world_pos;
         vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
@@ -172,6 +187,15 @@ public static class Graphics
             float gust = 0.6 + 0.4 * sin(TIME * 0.35 + world.x * 0.01);
             VERTEX.x += sin(t) * 0.012 * h * h * strength * gust / height_scale;
             VERTEX.z += cos(t * 0.83) * 0.009 * h * h * strength * gust / height_scale;
+        #ifdef TREE
+            // Each tree its own shade of its kind's colour, from where it stands.
+            tree_hue = fract(sin(dot(world.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        #ifdef CUTOUT
+            // The leaves flutter: each card shivers along its facing, quicker than the boughs sway, and not near the ground.
+            float flutter = sin(TIME * 6.3 + dot(VERTEX, vec3(2.3, 1.7, 2.9)) + world.x * 0.3) + 0.5 * sin(TIME * 10.7 + dot(VERTEX, vec3(3.1, 2.2, 1.4)));
+            VERTEX += (NORMAL * 0.045 + vec3(0.02, 0.0, 0.02)) * flutter * strength * gust * smoothstep(1.5, 4.0, VERTEX.y);
+        #endif
+        #endif
             snow = INSTANCE_CUSTOM.r;
             world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
             world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -190,11 +214,25 @@ public static class Graphics
         #ifdef NORMALS
             NORMAL_MAP = texture(normal_tex, UV * uv_scale).rgb;
         #endif
+        #ifdef TREE
+            // Painted: the scan gives the leaf its outline and a little grain; the colour is the tree's own.
+            float grain = clamp(dot(tex.rgb, vec3(0.3, 0.59, 0.11)) * 2.2, 0.62, 1.22);
+            base = mix(paint_a, paint_b, tree_hue) * grain * to_linear(COLOR.rgb);
+        #endif
             float cover = max(snow, season_snow) * smoothstep(0.15, 0.6, world_normal.y);
             ALBEDO = mix(base * season_tint, vec3(0.9, 0.93, 0.98), cover);
             ROUGHNESS = 0.85;
             BACKLIGHT = base * 0.35;
         }
+        #ifdef TREE
+        // Lit in soft bands, as the cartoon figures read: a sunlit side, a shaded side that the light still glows through
+        // a little (leaves are thin), and a soft step between, rather than a photograph's every shade.
+        void light() {
+            float ndl = dot(NORMAL, LIGHT);
+            float lit = mix(0.3, 1.0, smoothstep(-0.1, 0.15, ndl)) * mix(0.85, 1.0, smoothstep(0.4, 0.65, ndl));
+            DIFFUSE_LIGHT += lit * ATTENUATION * LIGHT_COLOR / PI;
+        }
+        #endif
         """;
 
     /// <summary>

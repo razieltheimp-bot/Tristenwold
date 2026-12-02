@@ -41,7 +41,7 @@ public partial class Person : StaticBody3D
     public override void _Ready()
     {
         var look = Look ?? LookFor(Npc, Captive);
-        Figure = (Main.DrifterAvatar(look) is { } drifter ? Tristinwold.Game.Figure.Human(look, drifter) : null)
+        Figure = (Humans.BuiltOn(look) is { } drifter ? Tristinwold.Game.Figure.Human(look, drifter) : null)
             ?? (Humans.Enabled ? Tristinwold.Game.Figure.Human(look, Npc.Race, Npc.Sex, Ageing.Stage(Npc.Race, Math.Max(1, Npc.Age)), (ulong)WorldGen.StableHash(Npc.Id)) : null)
             ?? Tristinwold.Game.Body.For(look);
         AddChild(Figure);

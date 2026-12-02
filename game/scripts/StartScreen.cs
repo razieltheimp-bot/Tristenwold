@@ -41,6 +41,7 @@ public partial class StartScreen : CanvasLayer
     readonly LineEdit _newName = Field("New character's name");
     readonly OptionButton _element = new() { CustomMinimumSize = new Vector2(150, 48) };
     readonly OptionButton _quality = new() { CustomMinimumSize = new Vector2(0, 44) };
+    readonly CheckButton _realistic = new() { Text = "Realistic people", TooltipText = "Real bodies for the heroes and townsfolk instead of the cartoon figures (any graphics setting)" };
     readonly Label _status = new() { AutowrapMode = TextServer.AutowrapMode.Word, Modulate = new Color("#ffb08a") };
     readonly Label _who = new() { Modulate = new Color("#e8dcc4") };
     readonly VBoxContainer _login = new(), _characters = new(), _list = new();
@@ -90,9 +91,12 @@ public partial class StartScreen : CanvasLayer
         quality.AddChild(new Label { Text = "Graphics", CustomMinimumSize = new Vector2(110, 0) });
         foreach (var q in Enum.GetNames<Graphics.Quality>()) _quality.AddItem(q);
         _quality.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        _quality.ItemSelected += i => { Humans.Enabled = Humans.WantedAt((Graphics.Quality)i); RebuildAppearance(); }; // the look follows the setting
         quality.AddChild(_quality);
         _login.AddChild(quality);
+        // The cartoon figures at every setting; real bodies only if asked for (a PC with the files: phones haven't them).
+        _realistic.Visible = Humans.Available && !OS.HasFeature("mobile");
+        _realistic.Toggled += on => { Humans.Realistic = on; Relook(); };
+        _login.AddChild(_realistic);
         _login.AddChild(Sound.Sliders());
         _login.AddChild(new Label
         {
@@ -190,11 +194,22 @@ public partial class StartScreen : CanvasLayer
     /// The appearance editor: the hero turning on a little stage, and beside them a row for each part (head, body,
     /// arms, legs from any of the nine figures; a hat; clothes and skin colours; height), each stepped with arrows.
     /// </summary>
-    /// <summary>Picks a graphics setting as the player would (the look follows it).</summary>
+    /// <summary>Picks a graphics setting as the player would.</summary>
     public void SelectQuality(Graphics.Quality q)
     {
         _quality.Selected = (int)q;
         _quality.EmitSignal(OptionButton.SignalName.ItemSelected, (long)q);
+    }
+
+    /// <summary>Ticks or clears "Realistic people" as the player would (the look follows it).</summary>
+    public void SelectRealistic(bool on) => _realistic.ButtonPressed = on;
+
+    /// <summary>The look follows the "Realistic people" setting: real bodies or the cartoon figures.</summary>
+    void Relook()
+    {
+        if (Humans.Enabled == Humans.Wanted) return;
+        Humans.Enabled = Humans.Wanted;
+        RebuildAppearance();
     }
 
     /// <summary>Builds the appearance editor again (the rows differ between the figures and the real bodies), keeping the look picked.</summary>
@@ -388,7 +403,8 @@ public partial class StartScreen : CanvasLayer
         _serverPassword.Text = _settings.GetValueOrDefault("serverPassword", "");
         _account.Text = _settings.GetValueOrDefault("account", "");
         _quality.Selected = (int)(Enum.TryParse<Graphics.Quality>(_settings.GetValueOrDefault("quality", ""), out var q) ? q : Graphics.Default);
-        if (Humans.Enabled != Humans.WantedAt((Graphics.Quality)_quality.Selected)) { Humans.Enabled = Humans.WantedAt((Graphics.Quality)_quality.Selected); RebuildAppearance(); }
+        _realistic.SetPressedNoSignal(Humans.Realistic = _settings.GetValueOrDefault("realisticPeople") == "true");
+        Relook();
         _token = _settings.GetValueOrDefault("token");
         CheckForUpdate();
         if (_token is not null && _server.Text.Length > 0 && _account.Text.Length > 0) _ = LogIn("login", useToken: true);
@@ -400,6 +416,7 @@ public partial class StartScreen : CanvasLayer
         _settings["serverPassword"] = _serverPassword.Text;
         _settings["account"] = _account.Text.Trim();
         _settings["quality"] = ((Graphics.Quality)_quality.Selected).ToString();
+        _settings["realisticPeople"] = Humans.Realistic ? "true" : "false";
         if (_token is null) _settings.Remove("token"); else _settings["token"] = _token;
         using var file = Godot.FileAccess.Open(SettingsPath, Godot.FileAccess.ModeFlags.Write);
         file?.StoreString(JsonSerializer.Serialize(_settings));

@@ -42,12 +42,55 @@ public static class Styled
         m.SetShaderParameter("grain_tex", Grain);
         m.SetShaderParameter("force", 0f);
         m.SetShaderParameter("force_metal", 0f);
+        if (_outline) m.NextPass = Ink;
         // Kept for sharing only when the original is one of the game's own (from a model file): a figure's own copy
         // (tinted, say) is styled for that figure alone and goes with it. Keeping those too held every tinted figure
         // ever made on the graphics card, till it ran out of room and the game fell over.
         if (original is not null && !string.IsNullOrEmpty(original.ResourcePath)) Done[original] = m;
         return m;
     }
+
+    static bool _outline;
+    static ShaderMaterial? _ink;
+
+    /// <summary>
+    /// A thin dark line round every figure, as a cartoon is inked (Ultra and Cinematic: see Graphics.Apply). It's the
+    /// figure drawn once more, a hair larger and turned inside out, so only the rim of it shows past the figure.
+    /// The line is a pixel or so wide up close and thins away with distance, so a crowd far off isn't a smudge.
+    /// </summary>
+    public static bool Outline
+    {
+        get => _outline;
+        set
+        {
+            if (_outline == value) return;
+            _outline = value;
+            foreach (var m in Done.Values) m.NextPass = value ? Ink : null;
+        }
+    }
+
+    static ShaderMaterial Ink => _ink ??= new ShaderMaterial { Shader = new Shader { Code = InkCode } };
+
+    const string InkCode = """
+        shader_type spatial;
+        render_mode cull_front, unshaded, shadows_disabled, fog_disabled;
+        uniform vec3 ink : source_color = vec3(0.13, 0.09, 0.07);
+        uniform float width = 1.3; // pixels, up close
+
+        void vertex() {
+            vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+            vec3 n = normalize(mat3(MODELVIEW_MATRIX) * NORMAL);
+            vec2 dir = (PROJECTION_MATRIX * vec4(n, 0.0)).xy;
+            dir = dir / max(length(dir), 0.0001);
+            float near = clamp(14.0 / max(clip.w, 0.01), 0.0, 1.0);
+            clip.xy += dir * width * near * 2.0 / VIEWPORT_SIZE * clip.w;
+            POSITION = clip;
+        }
+
+        void fragment() {
+            ALBEDO = ink;
+        }
+        """;
 
     static Texture2D? _white;
     static Texture2D White => _white ??= ImageTexture.CreateFromImage(Image.CreateFromData(2, 2, false, Image.Format.Rgba8, [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]));
