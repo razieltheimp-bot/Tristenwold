@@ -1066,6 +1066,11 @@ public partial class Main
                 if (CourtClick(clicked) is { } courtly) { clicked.Add(courtly.Key); return Of(_menu.IndexOf(courtly)); }
                 var deal = Deal();
                 if (deal != null) { clicked.Add(deal.Key); return Of(_menu.IndexOf(deal)); }
+                // Turlin stepping out of the trees: talk him down, never "Fight." (the court's shy list lets fights through,
+                // and the court took him up on it all night on 2026-12-01). If talk fails, he fights anyway, and the retreat
+                // rules decide how long to stand.
+                if (Hud.TalkTitle == "Turlin" && _menu.FirstOrDefault(m => m.Kind == "click" && m.Key.Contains("no need", StringComparison.OrdinalIgnoreCase)) is { } calm)
+                    return Of(_menu.IndexOf(calm));
                 string[] keen = [.. _orders.Keen, .. main._journal.Open.Select(e => e.Quest.Item).OfType<string>().Where(i => i.Length > 2), "deliver", "brought", "here's", "done", "finished", "reward",
                     "work", "job", "help", "yes", "i'll", "accept", "take", "quest", "who are you", "news", "what"];
                 string[] shy = Court is not null ? CourtShy : ["buy", "sell", "rob", "steal", "pick", "pocket", "attack", "kill", "fight", "duel", "spar", "pay", "bribe", "join", "leave the", "release", "pull the lever", "squire", "apprentice", "hire", "crowns", "off the council", " free."];
@@ -1110,7 +1115,7 @@ public partial class Main
             }
             // A deviant: one it dreads it runs from (a drink on the way if it's hurt); others it fights, but runs sooner.
             var deviants = Foes(45).Where(e => e.DeviantId is not null).ToList();
-            if (deviants.Any(e => e.FightingCompany && Dread(e)) || deviants.Any(e => e.FightingCompany) && health < Math.Max(FleeAt(), _orders.FleeBelow + 0.2))
+            if (deviants.Any(e => e.FightingCompany && Dread(e)) || deviants.Any(e => e.FightingCompany) && (health < Math.Max(FleeAt(), _orders.FleeBelow + 0.2) || CompanyBreaking()))
             {
                 var gulp = Pick(m => m.Kind == "heal");
                 if (gulp < 0) gulp = Pick(m => m.Kind == "drink");
@@ -1118,7 +1123,7 @@ public partial class Main
                 foreach (var kind in new[] { "hide", "flee" })
                     if (Pick(m => m.Kind == kind) is >= 0 and var i) return Of(i);
             }
-            bool Wary(Choice f) => f.Label.Contains("deviant", StringComparison.OrdinalIgnoreCase) && (health < 0.9 || deviants.Any(Dread))
+            bool Wary(Choice f) => f.Label.Contains("deviant", StringComparison.OrdinalIgnoreCase) && (health < 0.9 || deviants.Any(Dread) || CompanyBreaking())
                 || _orders.Avoid.Any(a => a.Length > 2 && f.Label.Contains(a, StringComparison.OrdinalIgnoreCase));
             if (foes.FirstOrDefault(f => f.Key.EndsWith(" after me", StringComparison.Ordinal)) is { } after) return Of(_menu.IndexOf(after));
             // The main job overdue: straight to it, past anything that isn't coming for him.
@@ -3210,6 +3215,17 @@ public partial class Main
         }
 
         /// <summary>In a fight with a foe noted "bail-early", and it's going badly: a third of his health gone since it started.</summary>
+        /// <summary>His living apprentices at his heels.</summary>
+        int PrenticesAlong() => Game.Bonds.Count(b => PartyRules.Living(b) && b.Following);
+        int _fightPrentices;
+
+        /// <summary>
+        /// The company's breaking in this fight: an apprentice has fallen since it began, or there's one left of two or
+        /// more. Against a deviant that's the time to go and rebuild, not fight on: Vann-Uno fought Turlin and the
+        /// deviants of the north woods from 1:45 to 5:09 on 2026-12-01 and lost every apprentice he had.
+        /// </summary>
+        bool CompanyBreaking() => _inTracked && _fightPrentices > 0 && (PrenticesAlong() < _fightPrentices || _fightPrentices >= 2 && PrenticesAlong() <= 1);
+
         bool BailNow() => _inTracked && _fightFoes.Keys.Any(k => NoteOn(k) is { Counter: "bail-early" })
             && _fightStartH - P.Stats.Health / Math.Max(1, P.Stats.MaxHealth) > 0.33;
 
@@ -3219,7 +3235,7 @@ public partial class Main
             var h = P.Stats.Health / Math.Max(1, P.Stats.MaxHealth);
             if (fighting && h > 0)
             {
-                if (!_inTracked) { _inTracked = true; _fightFoes.Clear(); _fightStartH = h; _fightLow = h; _fightAt = _clock; _fightFled = false; }
+                if (!_inTracked) { _inTracked = true; _fightFoes.Clear(); _fightStartH = h; _fightLow = h; _fightAt = _clock; _fightFled = false; _fightPrentices = PrenticesAlong(); }
                 foreach (var e in P.Attackers()) _fightFoes[e.Stats.Name] = (e.Hero is not null, e.Stats.MaxHealth, e.DeviantId is not null);
                 _fightLow = Math.Min(_fightLow, h);
             }
@@ -4222,6 +4238,7 @@ public partial class Main
             // brain finishes it). Otherwise a new question only in a quiet moment, and not more often than every_seconds.
             var talking = Hud.Talking && _myTalk;
             if (talking && (TalkSig == _talkAsked || _talkQuestions >= 8)) return;
+            if (talking && Hud.TalkTitle == "Turlin") return; // his challenge: the simple brain tries to talk him down, it never takes him up on it
             if (tier == Tier.Combat || Hud.Talking && !talking || _paused || _clock < _handsOffUntil || !talking && _clock < _localNext || _clock < _localDownUntil
                 || !talking && P.Stats.Health < P.Stats.MaxHealth * FleeAt()) return;
             var menu = Menu();
@@ -5288,7 +5305,40 @@ public partial class Main
             return _backupCounts.GetValueOrDefault(name);
         }
 
-        bool Usable(BackupService b) => UsedToday(b.Name) < b.Cap && _clock >= _backupRest.GetValueOrDefault(b.Name);
+        bool Usable(BackupService b) => UsedToday(b.Name) < b.Cap && _clock >= _backupRest.GetValueOrDefault(b.Name) && !Refused(b.Name);
+
+        /// <summary>
+        /// Backup brains that refused their key, and until when (UTC), kept in the court's folder: the court starts a new
+        /// game every hour or so, and one that only remembered in memory tried the dead key again each time and told
+        /// Telegram so every hour (Cerebras, all of 2026-12-01). Kept a day, so it's tried, and told, at most once a day.
+        /// </summary>
+        Dictionary<string, DateTime>? _refusedUntil;
+        string RefusedFile => System.IO.Path.Combine(CourtOrHome, "backup-refused.json");
+
+        bool Refused(string name)
+        {
+            if (_refusedUntil is null)
+            {
+                _refusedUntil = [];
+                try
+                {
+                    if (System.IO.File.Exists(RefusedFile))
+                        foreach (var (k, v) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTime>>(System.IO.File.ReadAllText(RefusedFile)) ?? [])
+                            _refusedUntil[k] = v.ToUniversalTime();
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+            }
+            return _refusedUntil.TryGetValue(name, out var until) && DateTime.UtcNow < until;
+        }
+
+        /// <summary>A backup brain refused its key: left out for a day, here and in the file. True if that's news (not already out).</summary>
+        bool Refuse(string name)
+        {
+            var news = !Refused(name);
+            _refusedUntil![name] = DateTime.UtcNow.AddDays(1);
+            try { System.IO.File.WriteAllText(RefusedFile, System.Text.Json.JsonSerializer.Serialize(_refusedUntil)); } catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+            return news;
+        }
 
         bool BackupReady => _clock >= _backupNext && Backups.Any(Usable);
 
@@ -5325,7 +5375,7 @@ public partial class Main
                         {
                             _backupRest[svc.Name] = _clock + 86400;
                             GD.PrintErr($"[claude] Backup brain {svc.Name} refused the key ({code}): left out for a day, the next one takes over.");
-                            Event("problem-backup-" + svc.Name, $"The backup brain {svc.Name} refused its key ({code}); it's left out for a day.", true);
+                            if (Refuse(svc.Name)) Event("problem-backup-" + svc.Name, $"The backup brain {svc.Name} refused its key ({code}); it's left out for a day.", true);
                             break;
                         }
                         if (!response.IsSuccessStatusCode) { GD.PrintErr($"[claude] Backup brain {svc.Name} {model} failed: {code}"); continue; }
