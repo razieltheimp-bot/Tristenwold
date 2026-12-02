@@ -53,4 +53,47 @@ public partial class SelfTest
         Humans.Realistic = wasRealistic;
         Humans.Enabled = wasEnabled;
     }
+
+    /// <summary>
+    /// The Seven as cartoon figures (--sinlooks-only): each built on its own look, not one glowing colour; Sloth's moth
+    /// wings and Lust's bat wings shaped and beating; and every Sin's light behind and above it, never inside it.
+    /// </summary>
+    async Task SinLooksTest()
+    {
+        var wasEnabled = Humans.Enabled;
+        Humans.Enabled = false;
+        var stand = main.PlayerNode.GlobalPosition + new Vector3(12, 0, 12);
+        foreach (var sin in Tristinwold.Gameplay.Sins.All)
+            foreach (var unbound in new[] { false, true })
+            {
+                var e = main.PoseSin(sin.Id, stand, unbound);
+                await Frames(3);
+                var name = $"{sin.Id}{(unbound ? " unbound" : "")}";
+                Check(e.Figure is Figure { IsHuman: false }, $"{name} stands as a cartoon figure");
+                var flat = e.Figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                    .Any(m => Enumerable.Range(0, m.GetSurfaceOverrideMaterialCount()).Any(i => m.GetSurfaceOverrideMaterial(i) is BaseMaterial3D { EmissionEnabled: true }));
+                Check(!flat, $"{name} isn't dipped in one glowing colour: its body shows its own skin and clothes");
+                var box = Models.Bounds(e.Figure);
+                foreach (var light in e.FindChildren("*", "OmniLight3D", true, false).OfType<OmniLight3D>())
+                    Check(light.Position.Y > box.End.Y && light.Position.Z > 0.5f, $"{name}'s light is above and behind it ({light.Position}), not inside its body ({box})");
+                if (sin.Id is "sloth" or "lust")
+                {
+                    var wings = e.GetNodeOrNull<WingBeat>("SinWings");
+                    Check(wings is { Wings.Count: 2 }, $"{name} has a pair of wings");
+                    Check(wings!.Wings.All(w => w.Wing.Position.Z > 0), $"{name}'s wings grow from its back (it faces -Z), not its chest");
+                    var shapes = e.FindChildren("SinWing", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
+                    Check(shapes.Count >= 2 && shapes.All(m => m.Mesh is ArrayMesh { } a && a.GetFaces().Length >= 3 * 8), $"{name}'s wings are shaped ({shapes.Count} pieces), not flat panels");
+                    var was = wings!.OpenForTest;
+                    await Frames(20);
+                    Check(Mathf.Abs(wings.OpenForTest - was) > 0.01f, $"{name}'s wings beat ({was:0.0} to {wings.OpenForTest:0.0} degrees)");
+                    var wingBox = shapes.Select(m => m.GlobalTransform * m.GetAabb()).Aggregate((a, b) => a.Merge(b));
+                    Check(wingBox.Size.Y < 3.5f * e.Scale.Y, $"{name}'s wings are a size for its body ({wingBox.Size.Y:0.0} m tall)");
+                }
+                if (sin.Id == "greed") Check(e.GetNodeOrNull("CoinCrown") is not null, $"{name} wears a crown of coins");
+                if (sin.Id == "envy" && !unbound) Check(e.GetNodeOrNull<Node3D>("MirrorFace") is { Position.Z: < 0 }, $"{name}'s mirror is over her face, at the front");
+                if (sin.Id == "gluttony") Check(e.GetNodeOrNull<Node3D>("BellyMaw") is { Position.Z: < 0 }, $"{name} has a mouth in his belly");
+                e.QueueFree();
+            }
+        Humans.Enabled = wasEnabled;
+    }
 }

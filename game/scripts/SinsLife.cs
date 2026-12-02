@@ -100,59 +100,88 @@ public partial class Main
         _ => null,
     };
 
-    /// <summary>What a Sin wears beyond its body: Wrath's glowing seams, Envy's mirror face, Greed's gilt, Sloth's moth wings, Gluttony's belly-mouth, Lust's thorned wings; and in their second forms, worse.</summary>
+    /// <summary>
+    /// What a Sin wears beyond its body: Wrath's burning hands, Envy's mirror face, Greed's crown of coins, Sloth's moth
+    /// wings, Gluttony's belly-mouth, Lust's bat wings; and in their second forms, worse. Each gives off its own light
+    /// from behind, so the figure stays readable against it.
+    /// </summary>
     void DressSin(SinOf s, Enemy e, bool unbound)
     {
         var colour = new Color(s.Colour);
+        var f = FrameOf(e);
+        Vector3 Hand(float side) => new(side * f.Reach, f.Belly, -0.05f);
         switch (s.Id)
         {
             case "wrath":
-                if (!unbound) { Gild(e, new Color("#1a1414")); Aura(e, colour, 2.5f); }
-                else { Aura(e, new Color("#ff6a20"), 4f); e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.45f, 0.1f, 0.95f), 0.08f, 60, new Vector3(0.6f, 1.2f, 0.6f), 2f), new Vector3(0, 1.2f, 0))); }
+                Gild(e, new Color(unbound ? "#2a0c08" : "#1a1414"));
+                foreach (var side in new[] { -1f, 1f }) // fists on fire
+                    e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.45f, 0.1f, 0.95f), 0.13f, unbound ? 34 : 22, new Vector3(0.08f, 0.08f, 0.08f), 1.6f, 0.7f), Hand(side)));
+                if (unbound) // and then all of him: flames off the shoulders and head
+                {
+                    e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.5f, 0.12f, 0.9f), 0.2f, 60, new Vector3(f.Reach * 0.8f, 0.1f, 0.15f), 2.2f, 0.9f), new Vector3(0, f.Chest + 0.15f, 0)));
+                }
+                SinAura(e, f, unbound ? new Color("#ff6a20") : colour, unbound ? 4 : 2.5f, unbound ? 0 : 16);
                 break;
             case "envy":
                 if (!unbound)
                 {
                     var mirror = new StandardMaterial3D { AlbedoColor = new Color("#d8e8e0"), Metallic = 1, Roughness = 0.05f, EmissionEnabled = true, Emission = new Color("#4fb06a"), EmissionEnergyMultiplier = 0.3f };
-                    e.AddChild(new MeshInstance3D { Name = "MirrorFace", Mesh = new CylinderMesh { TopRadius = 0.16f, BottomRadius = 0.16f, Height = 0.02f }, MaterialOverride = mirror, Position = new Vector3(0, 2.05f, 0.16f), RotationDegrees = new Vector3(90, 0, 0) });
-                    Aura(e, colour, 2.5f);
+                    e.AddChild(new MeshInstance3D { Name = "MirrorFace", Mesh = new CylinderMesh { TopRadius = 0.14f, BottomRadius = 0.14f, Height = 0.02f }, MaterialOverride = mirror, Position = new Vector3(0, f.Head, f.Face), RotationDegrees = new Vector3(90, 0, 0) });
+                    SinAura(e, f, colour, 2.5f);
                 }
-                else { Gild(e, new Color("#c8e0d8")); Aura(e, new Color("#a8e8c0"), 4f); e.AddChild(Placed(Lairfolk.Motes(new Color(0.85f, 1f, 0.95f, 0.9f), 0.09f, 60, new Vector3(1f, 1.4f, 1f), 0.6f), new Vector3(0, 1.2f, 0))); }
+                else
+                {
+                    Gild(e, new Color("#c8e0d8"));
+                    // shards of mirror turning about her, each with a green light in it
+                    var glass = new StandardMaterial3D { AlbedoColor = new Color("#e0f4ec"), Metallic = 1, Roughness = 0.05f, EmissionEnabled = true, Emission = new Color("#6ad890"), EmissionEnergyMultiplier = 0.6f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+                    var ring = new Spinner { Name = "MirrorShards", Turn = 0.6f, Position = new Vector3(0, f.Chest, 0) };
+                    e.AddChild(ring);
+                    for (var k = 0; k < 7; k++)
+                    {
+                        var a = k * Mathf.Tau / 7;
+                        ring.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(0.18f, 0.32f, 0.02f) }, MaterialOverride = glass, Position = new Vector3(Mathf.Cos(a) * 0.75f, (k % 3 - 1) * 0.25f, Mathf.Sin(a) * 0.75f), RotationDegrees = new Vector3(0, -Mathf.RadToDeg(a), k * 25) });
+                    }
+                    SinAura(e, f, new Color("#a8e8c0"), 4);
+                }
                 break;
             case "greed":
                 Gild(e, new Color(unbound ? "#ffc840" : "#d9a93a"));
-                if (unbound) { Aura(e, new Color("#ffd060"), 4f); e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.85f, 0.3f, 0.95f), 0.1f, 50, new Vector3(0.8f, 0.4f, 0.8f), -0.8f), new Vector3(0, 1.6f, 0))); }
-                else e.AddChild(new MeshInstance3D { Name = "CoinCrown", Mesh = new TorusMesh { InnerRadius = 0.13f, OuterRadius = 0.2f }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#e8c050"), Metallic = 0.9f, Roughness = 0.3f }, Position = new Vector3(0, 1.85f, 0) });
+                var coins = new StandardMaterial3D { AlbedoColor = new Color("#e8c050"), Metallic = 0.9f, Roughness = 0.3f, EmissionEnabled = unbound, Emission = new Color("#ffd060"), EmissionEnergyMultiplier = 0.4f };
+                var crown = new Node3D { Name = "CoinCrown", Position = new Vector3(0, f.Top - 0.04f, 0) };
+                e.AddChild(crown);
+                crown.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.15f, OuterRadius = 0.19f }, MaterialOverride = coins });
+                for (var k = 0; k < 8; k++) // coins stood on edge round the band
+                {
+                    var a = k * Mathf.Tau / 8;
+                    crown.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.06f, BottomRadius = 0.06f, Height = 0.015f, RadialSegments = 12 }, MaterialOverride = coins, Position = new Vector3(Mathf.Cos(a) * 0.17f, 0.07f, Mathf.Sin(a) * 0.17f), RotationDegrees = new Vector3(90, -Mathf.RadToDeg(a) + 90, 0) });
+                }
+                if (unbound) e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.85f, 0.3f, 0.95f), 0.08f, 40, new Vector3(0.6f, 0.2f, 0.6f), -1.2f), new Vector3(0, f.Top + 0.3f, 0))); // coins raining off him
+                SinAura(e, f, new Color(unbound ? "#ffd060" : "#e8c050"), unbound ? 4 : 2, unbound ? 0 : 12);
                 break;
             case "sloth":
-                SinWings(e, new Color(0.75f, 0.76f, 0.8f, 0.7f), 1.4f, 0.4f);
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.8f, 0.82f, 0.88f, 0.45f), unbound ? 0.6f : 0.35f, unbound ? 70 : 40, new Vector3(1.6f, 0.4f, 1.6f), 0.3f, 3f, add: false), new Vector3(0, 0.3f, 0)));
-                if (unbound) Aura(e, colour, 5f);
+                MothWings(e, f, unbound ? 1.25f : 1f, new Color(unbound ? "#c8ccd8" : "#8a8478"), new Color(unbound ? "#3a4a70" : "#2a2420"), unbound);
+                e.AddChild(Placed(Lairfolk.Motes(new Color(0.8f, 0.82f, 0.88f, 0.4f), unbound ? 0.6f : 0.35f, unbound ? 60 : 36, new Vector3(1.6f, 0.3f, 1.6f), 0.2f, 3f, add: false), new Vector3(0, 0.25f, 0))); // the drowsy mist round his feet
+                if (unbound) SinAura(e, f, colour, 3, 0);
                 break;
             case "gluttony":
                 var maw = new StandardMaterial3D { AlbedoColor = new Color("#2a0808"), Roughness = 1 };
                 var teeth = new StandardMaterial3D { AlbedoColor = new Color("#e8e0c8") };
-                var belly = new Node3D { Name = "BellyMaw", Position = new Vector3(0, 1.05f, 0.32f) };
+                var belly = new Node3D { Name = "BellyMaw", Position = new Vector3(0, f.Belly, f.Front) };
                 e.AddChild(belly);
-                belly.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = unbound ? 0.42f : 0.28f, Height = unbound ? 0.5f : 0.22f }, MaterialOverride = maw, Scale = new Vector3(1.4f, 1, 0.3f) });
+                belly.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = unbound ? 0.32f : 0.22f, Height = unbound ? 0.4f : 0.2f }, MaterialOverride = maw, Scale = new Vector3(1.4f, 1, 0.3f), Position = new Vector3(0, 0, -0.02f) });
                 for (var k = 0; k < 7; k++)
-                    belly.AddChild(Spike(new Vector3(-0.3f + k * 0.1f, unbound ? 0.2f : 0.1f, 0.06f), Vector3.Down, 0.09f, 0.025f, teeth));
-                if (unbound) Aura(e, new Color("#6a8a2a"), 3f);
+                {
+                    belly.AddChild(Spike(new Vector3(-0.24f + k * 0.08f, unbound ? 0.16f : 0.09f, -0.05f), Vector3.Down, 0.08f, 0.022f, teeth));
+                    if (k % 2 == 1) belly.AddChild(Spike(new Vector3(-0.24f + k * 0.08f, unbound ? -0.16f : -0.09f, -0.05f), Vector3.Up, 0.07f, 0.02f, teeth));
+                }
+                if (unbound) SinAura(e, f, new Color("#8aaa3a"), 3, 0);
                 break;
             case "lust":
-                SinWings(e, new Color(0.08f, 0.04f, 0.08f, 0.95f), unbound ? 1.8f : 1.1f, 0.25f);
-                if (unbound) { Aura(e, colour, 4f); e.AddChild(Placed(Lairfolk.Motes(new Color(0.85f, 0.35f, 0.9f, 0.95f), 0.08f, 80, new Vector3(2.2f, 1.2f, 2.2f), 0.4f), new Vector3(0, 1.2f, 0))); }
-                else Aura(e, colour, 2.2f);
+                BatWings(e, f, unbound ? 1.2f : 0.85f, new Color(unbound ? "#1a0c1e" : "#24141f"), new Color(unbound ? "#d060f0" : "#9a4ab8"), unbound);
+                if (unbound) e.AddChild(Placed(Lairfolk.Motes(new Color(0.85f, 0.35f, 0.9f, 0.9f), 0.07f, 50, new Vector3(1.8f, 1f, 1.8f), 0.4f), new Vector3(0, f.Chest, 0))); // petals of light
+                SinAura(e, f, colour, unbound ? 4 : 2.2f, unbound ? 0 : 14);
                 break;
         }
-    }
-
-    /// <summary>Wings at a Sin's back: Sloth's grey moth wings, Lust's black thorned leather.</summary>
-    static void SinWings(Node3D who, Color colour, float size, float glow)
-    {
-        var m = new StandardMaterial3D { AlbedoColor = colour, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, EmissionEnabled = glow > 0, Emission = colour, EmissionEnergyMultiplier = glow };
-        foreach (var side in new[] { -1f, 1f })
-            who.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = new QuadMesh { Size = new Vector2(size * 1.2f, size * 1.6f) }, MaterialOverride = m, Position = new Vector3(side * size * 0.6f, 1.9f, -0.35f), RotationDegrees = new Vector3(0, side * 30, side * -15) });
     }
 
     // ---- where they live --------------------------------------------------------------------------------------------

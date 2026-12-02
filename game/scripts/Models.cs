@@ -513,6 +513,9 @@ public partial class Figure : Body
     {
         // A drifter is always a real body, built from their own look (the Sins only with realistic people on: see Humans.BuiltOn).
         if (Humans.BuiltOn(look) is { } drifter && Human(look, drifter) is { } d) return d;
+        // Without realistic people the Sins are cartoon figures built on their own looks (skin, horns, hair, clothes),
+        // as a hero is: not a model dipped in one glowing colour.
+        if (avatar is null && look.StartsWith("sin_")) avatar = Main.DrifterAvatar(look);
         // Turlin's always a real body, at any setting: he's built on one.
         if (look == "turlin" && Human(look, Tristinwold.Gameplay.Avatar.For("Barbarian") with { Race = "human", Sex = "Male", Skin = "Deep", Face = "Dark", Headwear = "none", Style = "None", Sleeves = "Long" }) is { } rival) return rival;
         if (look == "giant_ape" && Human(look, "human", Tristinwold.World.Sex.Male, Tristinwold.World.LifeStage.Adult, 7, new Color("#4a2e22")) is { } ape) return ape;
