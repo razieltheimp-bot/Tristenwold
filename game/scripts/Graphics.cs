@@ -29,7 +29,7 @@ public static class Graphics
         terrain.GrassDensity = q switch { Quality.High => 2.5f, Quality.Ultra => 3.5f, Quality.Cinematic => 5, _ => 1 };
         terrain.Fancy = q >= Quality.Medium;
         terrain.Scans = q >= Quality.High && !mobile; // photo-scanned trees, rock faces and undergrowth
-        Humans.Enabled = Humans.WantedAt(q); // the realistic bodies above High, the figures at High and below
+        Humans.Enabled = Humans.Wanted; // the realistic bodies only if the player asked for them: Ultra and Cinematic keep the cartoon figures
         terrain.ScanReach = q switch { Quality.High => 140, Quality.Ultra => 200, _ => 320 };
 
         env.TonemapMode = q >= Quality.Medium || !mobile ? Godot.Environment.ToneMapper.Agx : Godot.Environment.ToneMapper.Filmic; // AgX costs nothing: richer colour, softer highlights
@@ -121,8 +121,10 @@ public static class Graphics
         };
         viewport.Scaling3DScale = q switch { Quality.Low => mobile ? 0.7f : 0.85f, Quality.Medium when mobile => 0.85f, _ => 1f };
         viewport.FsrSharpness = 0.25f;
-        // Smooth edges at every setting: FXAA (nearly free) on Low, real multisampling on a computer from Medium.
-        viewport.Msaa3D = q == Quality.High || q == Quality.Medium && !mobile ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        // Smooth edges at every setting: FXAA (nearly free) on Low, real multisampling on a computer from Medium. Ultra
+        // and Cinematic keep it alongside FSR 2, so the figures' outlines and the cartoon edges stay crisp, and ink the figures.
+        viewport.Msaa3D = q >= Quality.High || q == Quality.Medium && !mobile ? Viewport.Msaa.Msaa2X : Viewport.Msaa.Disabled;
+        Styled.Outline = q >= Quality.Ultra;
         viewport.UseTaa = q == Quality.High && Full; // smooths the shimmer of grass and needles
         viewport.ScreenSpaceAA = q == Quality.Low || q == Quality.Medium && mobile ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
     }

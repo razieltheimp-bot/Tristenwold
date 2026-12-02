@@ -21,14 +21,33 @@ public static class Humans
 {
     const string Folder = "res://assets/humans/";
 
-    /// <summary>Whether the bodies are in use: the graphics setting decides (<see cref="WantedAt"/>).</summary>
-    public static bool Enabled { get; set; } = WantedAt(Graphics.Default);
+    /// <summary>
+    /// Whether the bodies are in use: the "Realistic people" setting decides (<see cref="Wanted"/>). The gear pictures
+    /// in the pack are photographed on whichever look is in use, so a change of look takes them afresh.
+    /// </summary>
+    public static bool Enabled
+    {
+        get => _enabled;
+        set { if (_enabled != value) GearIcons.Forget(); _enabled = value; }
+    }
+    static bool _enabled = Wanted;
 
     /// <summary>
-    /// Both looks, by the graphics setting: above High (Ultra, Cinematic) the people are the realistic bodies; High
-    /// and below, the cartoon figures. Never on a phone, which hasn't the files; --humans asks for the bodies anyway.
+    /// The player's own choice, in the start screen's settings: realistic people, or the cartoon figures (the default,
+    /// at every graphics setting: Ultra and Cinematic only light and shade the figures more finely).
     /// </summary>
-    public static bool WantedAt(Graphics.Quality q) => Available && !OS.HasFeature("mobile") && (q > Graphics.Quality.High || OS.GetCmdlineUserArgs().Contains("--humans"));
+    public static bool Realistic { get; set; }
+
+    /// <summary>
+    /// The bodies, if the player asked for them (or --humans did), never on a phone, which hasn't the files.
+    /// </summary>
+    public static bool Wanted => Available && !OS.HasFeature("mobile") && (Realistic || OS.GetCmdlineUserArgs().Contains("--humans"));
+
+    /// <summary>
+    /// What a drifter, one of the Undying or a demon is built on (see <see cref="Main.DrifterAvatar"/>). The Sins have
+    /// cartoon figures of their own, and wear them unless realistic people are on.
+    /// </summary>
+    public static Tristinwold.Gameplay.Avatar? BuiltOn(string look) => look.StartsWith("sin_") && !Enabled ? null : Main.DrifterAvatar(look);
     public static bool Available => ResourceLoader.Exists(Folder + "moves.glb") && ResourceLoader.Exists(Folder + "human_male_adult.glb");
 
     /// <summary>The peoples in the order the bodies were baked (tools/humans/bake_humans.gd), which decided each one's hair.</summary>

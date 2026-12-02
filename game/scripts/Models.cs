@@ -511,8 +511,8 @@ public partial class Figure : Body
     /// worn instead of the class's. The class still decides what they carry.</param>
     public static Figure Create(string look, Tristinwold.Gameplay.Avatar? avatar = null)
     {
-        // A drifter is always a real body, built from their own look.
-        if (Main.DrifterAvatar(look) is { } drifter && Human(look, drifter) is { } d) return d;
+        // A drifter is always a real body, built from their own look (the Sins only with realistic people on: see Humans.BuiltOn).
+        if (Humans.BuiltOn(look) is { } drifter && Human(look, drifter) is { } d) return d;
         // Turlin's always a real body, at any setting: he's built on one.
         if (look == "turlin" && Human(look, Tristinwold.Gameplay.Avatar.For("Barbarian") with { Race = "human", Sex = "Male", Skin = "Deep", Face = "Dark", Headwear = "none", Style = "None", Sleeves = "Long" }) is { } rival) return rival;
         if (look == "giant_ape" && Human(look, "human", Tristinwold.World.Sex.Male, Tristinwold.World.LifeStage.Adult, 7, new Color("#4a2e22")) is { } ape) return ape;
@@ -520,7 +520,7 @@ public partial class Figure : Body
         if (look.StartsWith("lu_") && Human(look, "human", Tristinwold.World.Sex.Male, Tristinwold.World.LifeStage.Adult, 7, Humans.LuFur(look)) is { } lu) return lu;
         // The Apekin of Hollowheart: fur-covered people on a real body, an ape's muzzle, ears and tail, grey with age for the elder.
         if (look is "ape_elder" or "ape_warrior" && Human(look, "human", Tristinwold.World.Sex.Male, look == "ape_elder" ? Tristinwold.World.LifeStage.Elder : Tristinwold.World.LifeStage.Adult, 7, new Color(look == "ape_elder" ? "#6e6660" : "#3e2c20")) is { } apekin) return apekin;
-        // On a PC, people are real bodies (see Humans): a hero as they made themselves, anyone else cast for the part.
+        // With realistic people on (see Humans), people are real bodies: a hero as they made themselves, anyone else cast for the part.
         if (Humans.Enabled && Humans.IsPerson(look))
         {
             if (avatar is not null) { if (Human(look, avatar) is { } hero) return hero; }

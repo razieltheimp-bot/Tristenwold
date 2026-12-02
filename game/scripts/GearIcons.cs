@@ -19,6 +19,20 @@ public static class GearIcons
     static SubViewport? _studio;
     static Camera3D? _camera;
     static bool _working;
+    static int _sitting; // which sitting the photographs are of: a change of look (see Humans.Enabled) starts a new one
+
+    /// <summary>How many photographs are kept (for tests).</summary>
+    public static int Photographed => Shot.Count;
+
+    /// <summary>
+    /// Throws the photographs away, to be taken again: weapons are forged to real size for the realistic people and
+    /// drawn as KayKit's for the cartoon figures, so a change of look changes the pictures.
+    /// </summary>
+    public static void Forget()
+    {
+        Shot.Clear();
+        _sitting++;
+    }
 
     /// <summary>The best picture of it there is now; <paramref name="ready"/> is handed a better one once it's been photographed.</summary>
     public static Texture2D For(Item item, Action<Texture2D>? ready = null) =>
@@ -58,9 +72,10 @@ public static class GearIcons
             {
                 var (key, model, drawn) = Queue.Dequeue();
                 Texture2D picture;
+                var sitting = _sitting;
                 try { picture = await Photograph(tree, model()) ?? drawn(); }
                 catch (Exception e) { GD.PushWarning($"icon for {key}: {e.Message}"); picture = drawn(); }
-                Shot[key] = picture;
+                if (sitting == _sitting) Shot[key] = picture; // a picture of the old look isn't kept
                 if (Waiting.Remove(key, out var waiting)) foreach (var ready in waiting) ready(picture);
             }
         }
