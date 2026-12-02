@@ -449,7 +449,57 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         await Frames(1);
         GetViewport().GetTexture().GetImage().SavePng($"{dir}/hit-crit.png");
         Engine.TimeScale = 1;
+        await MoveLooks(cam, origin);
         GetTree().Quit();
+    }
+
+    /// <summary>
+    /// Every special move's own look (<see cref="MoveFx"/>), each played from the hero at three foes ahead and
+    /// photographed twice: as it goes off, and at its height (fx-KEY-a.png, fx-KEY-b.png). The elemental ones once per
+    /// element, Elemental Form once per form.
+    /// </summary>
+    async Task MoveLooks(Camera3D cam, Vector3 origin)
+    {
+        var p = main.PlayerNode;
+        p.GlobalPosition = origin;
+        p.Rotation = Vector3.Zero;
+        var mark = origin + new Vector3(0, 0, -8);
+        var spots = new[] { mark, mark + new Vector3(3, 0, 1.5f), mark + new Vector3(-3, 0, 2) };
+        var dummies = spots.Select(at => { var e = Enemy.Create(Bestiary.Get("bandit"), at); main.AddEnemy(e); e.Carried = true; return e; }).ToList();
+        cam.GlobalPosition = origin + new Vector3(12, 6, 0);
+        cam.LookAt(origin + new Vector3(0, 1.6f, -4.5f), Vector3.Up);
+        await Frames(10);
+        string Owner(string id) => Classes.All.FirstOrDefault(d => d.Skills.Any(s => s.Id == id) || Advances.Of(d.Id).Any(x => x.Move.Id == id))?.Id ?? "Wizard";
+        var plays = new List<(string Key, string Owner, DamageKind Kind, string? Variant, string Name)>();
+        foreach (var key in MoveFx.Keys.OrderBy(k => k))
+        {
+            var slash = key.IndexOf('/');
+            var id = slash < 0 ? key : key[(slash + 1)..];
+            var owner = slash < 0 ? Owner(id) : key[..slash];
+            var kind = Classes.Move(id)?.Kind ?? DamageKind.Physical;
+            if (key is "Wizard/blast" or "Stormdruid/blast")
+                foreach (var k in new[] { DamageKind.Fire, DamageKind.Frost, DamageKind.Shock }) plays.Add((key, owner, k, null, $"{key}-{k}"));
+            else if (key == "heart_of_the_storm")
+                foreach (var form in Player.Elementals) plays.Add((key, owner, form.Kind, form.Id, $"{key}-{form.Id}"));
+            else plays.Add((key, owner, kind == DamageKind.Physical && Classes.Get(owner).Elemental ? DamageKind.Fire : kind, null, key));
+        }
+        foreach (var (key, owner, kind, variant, name) in plays)
+        {
+            foreach (var e in dummies.Where(IsInstanceValid)) e.Stats.Heal(1e9);
+            p.Stats.Heal(1e9);
+            var colour = variant is not null ? new Color(Player.Elementals.First(x => x.Id == variant).Colour) : MoveFx.ClassColour(owner);
+            var radius = (float)(Classes.Move(key.Contains('/') ? key[(key.IndexOf('/') + 1)..] : key)?.Range ?? 8);
+            var c = new FxCast(main, p, origin, origin + new Vector3(0.4f, 1.3f, -0.6f), Vector3.Forward, mark, spots, Math.Max(6, radius), kind, colour, variant);
+            MoveFx.PlayKey(key, c);
+            var file = name.Replace('/', '_');
+            await ToSignal(GetTree().CreateTimer(0.2), SceneTreeTimer.SignalName.Timeout);
+            GetViewport().GetTexture().GetImage().SavePng($"{dir}/fx-{file}-a.png");
+            var peak = Math.Max(0.45, MoveFx.Lasts(key) * 0.38);
+            await ToSignal(GetTree().CreateTimer(peak - 0.2), SceneTreeTimer.SignalName.Timeout);
+            GetViewport().GetTexture().GetImage().SavePng($"{dir}/fx-{file}-b.png");
+            await ToSignal(GetTree().CreateTimer(MoveFx.Lasts(key) - peak + 0.6), SceneTreeTimer.SignalName.Timeout);
+        }
+        foreach (var e in dummies.Where(IsInstanceValid)) e.QueueFree();
     }
 
     // ---- the prop audit -------------------------------------------------------------------------

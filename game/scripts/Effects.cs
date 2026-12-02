@@ -10,7 +10,7 @@ namespace Tristinwold.Game;
 /// a column of light when someone is healed; arcs and sparks where a weapon lands. Each lights up its surroundings
 /// briefly and cleans itself up.
 /// </summary>
-public static class Effects
+public static partial class Effects
 {
     public static Color Of(DamageKind kind) => kind switch
     {
@@ -392,9 +392,9 @@ public static class Effects
 
     /// <summary>A soft glow rising around someone (healing, a blessing): a ring of light at their feet, motes rising,
     /// a column of warm light that fades.</summary>
-    public static void Rise(Node3D who, DamageKind kind = DamageKind.Sun, float height = 1.8f)
+    public static void Rise(Node3D who, DamageKind kind = DamageKind.Sun, float height = 1.8f, Color? colour = null)
     {
-        var c = Of(kind);
+        var c = colour ?? Of(kind);
         var n = new Node3D();
         who.AddChild(n);
         who.GetTree().CreateTimer(2.2).Timeout += n.QueueFree;
@@ -513,12 +513,12 @@ public static class Effects
         Flash(n, c, 9, 26, 1.2);
     }
 
-    /// <summary>A puff of grey smoke (a thief's smoke bomb).</summary>
-    public static void Smoke(Node world, Vector3 at, float radius)
+    /// <summary>A puff of grey smoke (a thief's smoke bomb), or of another colour (an assassin's shadow).</summary>
+    public static void Smoke(Node world, Vector3 at, float radius, Color? colour = null)
     {
         var n = Holder(world, at, 4);
         Sound.At("magic/cast", at, -2, 0.55f);
-        var c = new Color(0.62f, 0.62f, 0.65f, 0.75f);
+        var c = colour ?? new Color(0.62f, 0.62f, 0.65f, 0.75f);
         var puffs = Puffs(c, 40, radius * 0.9f, 3);
         (puffs.Explosiveness, puffs.Direction, puffs.Spread, puffs.InitialVelocityMin, puffs.InitialVelocityMax) = (0.8f, Vector3.Up, 180, radius * 0.4f, radius);
         (puffs.DampingMin, puffs.DampingMax, puffs.Gravity, puffs.ScaleAmountMin, puffs.ScaleAmountMax) = (radius * 0.5f, radius * 0.8f, new Vector3(0, 0.3f, 0), 1, 2.2f);

@@ -40,7 +40,6 @@ public partial class Player
         _elementWas = Element;
         if (element != DamageKind.Physical) Element = element;
         Fit();
-        Effects.Limit(GetParent(), GlobalPosition, new Color(colour));
         Possess(() => Adorned(kind, Body.For($"elemental_{kind}")), 2.1f, seconds, () =>
         {
             if (kind == "water") Stats.Statuses.Remove(AutoStatus.Regen);
@@ -137,7 +136,6 @@ public partial class Player
         Resize(1.8f * own * 1.5f, 0.55f);
         _pivot.Position = new Vector3(0, 1.6f * own * 1.5f, 0);
         Figure.Perform("Cheer", 0.9);
-        Effects.Limit(GetParent(), GlobalPosition, new Color("#e03a1a"));
         Said?.Invoke($"LIMIT BREAK: Berserker Rage! Nothing that cuts or strikes can hurt you for {seconds:0} seconds.");
     }
 

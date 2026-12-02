@@ -78,6 +78,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--towns-only")) { await LivingTownsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--marks-only")) { await ClassMarksTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--limits-only")) { await NewLimitsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--movefx-only")) { await MoveFxTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--drifters-only")) { await DriftersTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--undying-only")) { await UndyingTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--deeps-only")) { await DeepsTest(); Finish(0); return; }
