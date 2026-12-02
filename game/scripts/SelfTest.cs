@@ -99,7 +99,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--sea-only")) { await SeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--opensea-only")) { await OpenSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--seacrews-only")) { await SeaCrewsTest(); Finish(0); return; }
-            if (OS.GetCmdlineUserArgs().Contains("--colony-only")) { await ColonyGuardTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--colony-only")) { await ColonyGuardTest(); await ColonyKeptTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--colony-keep-only")) { await ColonyKeptTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--council-only")) { await CouncilAboutTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--keepers-only")) { await KeeperTest(); await FleetTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--rumours-only")) { await RumourTest(); Finish(0); return; }
@@ -4142,6 +4143,43 @@ public partial class SelfTest(Main main) : Node
         foreach (var slot in pack.Worn.Keys.ToList()) pack.Unequip(slot);
         foreach (var id in ids) pack.Take(id, pack.Count(id));
         main.PlayerNode.Dress();
+        ForgedCrossbowTest();
+    }
+
+    /// <summary>A forged heavy crossbow on the cartoon figures is a crossbow, not a blob (it was taken for a blade, and given a pommel a metre and a half across); a dragonbone one on a real body is pale.</summary>
+    void ForgedCrossbowTest()
+    {
+        static Aabb Bounds(Node3D root)
+        {
+            Aabb? box = null;
+            void Walk(Node3D n, Transform3D t)
+            {
+                if (n is MeshInstance3D { Mesh: { } mesh }) box = box is { } k ? k.Merge(t * mesh.GetAabb()) : t * mesh.GetAabb();
+                foreach (var c in n.GetChildren().OfType<Node3D>()) Walk(c, t * c.Transform);
+            }
+            Walk(root, Transform3D.Identity); // in the piece's own frame: where it sits on the figure (and the figure's scale) apart
+            return box ?? new Aabb();
+        }
+        var was = Humans.Enabled;
+        Humans.Enabled = false; // the cartoon figures' piece
+        foreach (var plain in new[] { "heavy_crossbow", "hunting_crossbow" })
+        {
+            var id = Forging.Serial(plain, 77001, "city:tristinwold", "The Anvil Gate", 6, 10, "Test");
+            var forged = Items.Get(id)!;
+            var (piece, usual) = (Wardrobe.Model(forged), Wardrobe.Model(Items.Get(plain)!));
+            var (size, plainSize) = (piece is null ? Vector3.Zero : Bounds(piece).Size, usual is null ? Vector3.Zero : Bounds(usual).Size);
+            // KayKit's heavy crossbow is itself 1.44 m stock to string, so it's held to the plain one's size, and nothing of it to more than 1.5 m.
+            Check(forged.Forged && piece is not null && size.Length() > 0.3f && Math.Max(size.X, Math.Max(size.Y, size.Z)) <= 1.5f
+                && size.X <= plainSize.X * 1.1f + 0.02f && size.Y <= plainSize.Y * 1.1f + 0.02f && size.Z <= plainSize.Z * 1.1f + 0.02f,
+                $"a forged {Items.Get(plain)!.Name.ToLowerInvariant()} is crossbow-sized on the figures ({size.X:0.00} x {size.Y:0.00} x {size.Z:0.00} m; the plain one {plainSize.X:0.00} x {plainSize.Y:0.00} x {plainSize.Z:0.00})");
+            piece?.Free();
+            usual?.Free();
+        }
+        Humans.Enabled = was;
+        var bone = Armoury.Crossbow(true, new Color(Items.Get("dragonbone_crossbow")!.Tint!), false, null);
+        var stock = bone.GetChildren().OfType<MeshInstance3D>().First().MaterialOverride as StandardMaterial3D;
+        Check(stock?.AlbedoColor.Luminance > 0.7f, $"and a dragonbone crossbow in a real hand is pale ({stock?.AlbedoColor.Luminance:0.00})");
+        bone.Free();
     }
 
     /// <summary>Townsfolk stand on Tristinwold's raised paving (the inner ring and the Crown), not sunk to the ground under it.</summary>
@@ -5653,6 +5691,69 @@ public partial class SelfTest(Main main) : Node
     }
 
     /// <summary>A colony keeps itself: its settlers fight till there's a barracks, then guards are hired and stand their posts, then the wall goes up.</summary>
+    /// <summary>
+    /// A colony founded on the shared world stays: founded before the server's first word is in, it goes with that word,
+    /// and a city that comes in without it (made before the server had it, or after the server lost it) doesn't take it
+    /// away; it's sent again, and the server has it after.
+    /// </summary>
+    async Task ColonyKeptTest()
+    {
+        var p = main.PlayerNode;
+        Vector3? open = null;
+        for (var x = -5400; x <= 5400 && open is null; x += 600)
+            for (var z = -5400; z <= 5400 && open is null; z += 600)
+                if (main.NoRoomForColonyForTest(new Vector3(x, 0, z)) is null) open = new Vector3(x, 0, z);
+        if (open is not { } site) { Check(false, "open country for a colony"); return; }
+        p.StandUp(site);
+        await Teleport(site);
+        await Frames(10);
+        while (p.Hero.Level < 9) main.GainXp(Hero.XpToNext(p.Hero.Level));
+        p.Crowns += 5000;
+
+        // The server as the game would find it: everything sent to it done to its city, and its city sent back.
+        var server = (CitySnapshot)Wire.Decode(Wire.Encode(new CitySnapshot(main.Economy, 0)));
+        foreach (var mine in server.City.Halls.Values.Where(h => h.Owner == p.Company).ToList()) server.City.Halls.Remove(mine.Key);
+        var link = new TestLink { Status = ClientStatus.Connected };
+        var done = 0;
+        CitySnapshot ServerWord()
+        {
+            foreach (var t in link.Sent.Skip(done).OfType<CityTrade>()) server.City.Apply(t.Action);
+            done = link.Sent.Count;
+            return (CitySnapshot)Wire.Decode(Wire.Encode(server));
+        }
+        main.UseLinkForTest(link);
+        main.ServerHallsForTest(true);
+        main.UnsharedForTest(); // connected, the server's city not in yet
+
+        main.FoundColonyForTest();
+        var colony = main.Economy.ColoniesOf(p.Company).LastOrDefault();
+        Check(colony is not null && main.OwnHallsForTest.Of(colony.Key) is not null, "a colony founded before the server's first word stands, and is in the hero's own book");
+        var key = colony!.Key;
+        Check(!link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "hall_found"), "it waits for the server's word rather than going nowhere");
+
+        var stale = (CitySnapshot)Wire.Decode(Wire.Encode(server)); // the server's first word, without it
+        main.TakeCityForTest(stale);
+        Check(main.Economy.Halls.ContainsKey(key), "the server's first word, without it, doesn't take it away");
+        Check(link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "hall_found" && t.Action.Contract == key), "and it goes to the server with that word");
+        main.TakeCityForTest(stale); // a word made before the server had it
+        Check(main.Economy.Halls.ContainsKey(key), "a city made before the server had it leaves it standing");
+        main.TakeCityForTest(ServerWord());
+        Check(server.City.Halls.ContainsKey(key) && main.Economy.Halls.ContainsKey(key) && main.OwnHallsForTest.Of(key)!.Seen, "the server has it, and the game sees the server has it");
+
+        // The server loses it (back from an older save, say): it's put back up, as it stood.
+        server.City.Halls[key].Members = 4;
+        main.TakeCityForTest(ServerWord());
+        server.City.Halls.Remove(key);
+        main.OverdueHallsForTest();
+        main.TakeCityForTest(ServerWord());
+        Check(main.Economy.Halls.ContainsKey(key), "a city that's lost it doesn't take it from the hero");
+        Check(link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "hall_restore" && t.Action.Contract == key), "it's sent to be put back as it stood");
+        for (var i = 0; i < 3; i++) main.TakeCityForTest(ServerWord());
+        Check(server.City.Halls.TryGetValue(key, out var back) && back.Members == 4 && main.Economy.Halls.ContainsKey(key), $"and the server has it again, its people and all ({server.City.Halls.GetValueOrDefault(key)?.Members})");
+        main.UseLinkForTest(null);
+        main.ServerHallsForTest(false);
+    }
+
     async Task ColonyGuardTest()
     {
         var (p, hud, city) = (main.PlayerNode, main.HudNode, main.Economy);
@@ -7609,10 +7710,10 @@ public partial class SelfTest(Main main) : Node
             $"F5 saves where you stand ({saved.Where})");
         Check(hud.LastLine == said, $"and says so: {hud.LastLine}");
 
-        main.StandAtForTest(new Spot(320, 0, 410, 2f));
+        main.StandAtForTest(new Spot(-190, 0, -160, 2f)); // open ground west of the walls (320, 410 lies under water: its ground is 18 m down)
         await Until(() => p.IsOnFloor(), 4);
         var floor = City.FloorAt(p.GlobalPosition);
-        Check(p.GlobalPosition.DistanceTo(new Vector3(320, floor, 410)) < 1.5f && Math.Abs(p.Rotation.Y - 2f) < 0.05f,
+        Check(p.GlobalPosition.DistanceTo(new Vector3(-190, floor, -160)) < 1.5f && Math.Abs(p.Rotation.Y - 2f) < 0.05f,
             $"a saved spot puts you back there, on the ground ({p.GlobalPosition.X:0}, {p.GlobalPosition.Y:0.0}, {p.GlobalPosition.Z:0}; ground {floor:0.0})");
     }
 

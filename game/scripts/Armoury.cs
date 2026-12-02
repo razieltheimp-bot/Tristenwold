@@ -200,17 +200,28 @@ public static class Armoury
         return piece;
     }
 
-    public static Node3D Crossbow(bool heavy)
+    /// <summary>
+    /// A crossbow, its stock along +Y from the grip. A tint is what it's made of: steel paints the stock and the prod
+    /// metal, a pale tint (dragonbone) makes them bone; a glow is in the prod.
+    /// </summary>
+    public static Node3D Crossbow(bool heavy, Color? tint = null, bool metal = false, string? glow = null)
     {
         var piece = new Node3D { Name = heavy ? "2H_Crossbow" : "1H_Crossbow" };
         var length = heavy ? 0.62f : 0.42f;
         var span = heavy ? 0.6f : 0.4f;
+        var bone = tint is { } pale && !metal && pale.Luminance > 0.75f;
+        StandardMaterial3D Made(string wood) => tint is not { } t ? Wood(wood)
+            : metal ? Metal(t, 0.4f)
+            : bone ? new StandardMaterial3D { AlbedoColor = t, Roughness = 0.6f, MetallicSpecular = 0.3f, RimEnabled = true, Rim = 0.2f, RimTint = 0.5f }
+            : Wood("#" + t.ToHtml(false));
+        var prod = bone ? Made("#5a3e26") : Metal(tint is { } p && metal ? p : new Color("#6a6c70"), 0.5f);
+        if (glow is not null) (prod.EmissionEnabled, prod.Emission, prod.EmissionEnergyMultiplier) = (true, new Color(glow), 0.8f);
         // The tiller (the stock) lies along +Y from the grip; the bow across it at the far end, in the X direction.
-        piece.AddChild(Part(new BoxMesh { Size = new Vector3(0.035f, length, 0.045f) }, Wood("#5a3e26"), new Vector3(0, length / 2 - 0.08f, 0)));
-        piece.AddChild(Part(new BoxMesh { Size = new Vector3(0.03f, 0.12f, 0.06f) }, Wood("#4a3220"), new Vector3(0, -0.06f, -0.02f), new Vector3(20, 0, 0))); // the grip and butt
+        piece.AddChild(Part(new BoxMesh { Size = new Vector3(0.035f, length, 0.045f) }, Made("#5a3e26"), new Vector3(0, length / 2 - 0.08f, 0)));
+        piece.AddChild(Part(new BoxMesh { Size = new Vector3(0.03f, 0.12f, 0.06f) }, Made("#4a3220"), new Vector3(0, -0.06f, -0.02f), new Vector3(20, 0, 0))); // the grip and butt
         piece.AddChild(Part(new BoxMesh { Size = new Vector3(0.012f, length * 0.6f, 0.01f) }, Iron, new Vector3(0, length * 0.5f - 0.02f, 0.028f))); // the groove's iron rail
         foreach (var side in new[] { -1f, 1f })
-            piece.AddChild(Part(new CylinderMesh { TopRadius = 0.008f, BottomRadius = 0.014f, Height = span / 2, RadialSegments = 8 }, Metal(new Color("#6a6c70"), 0.5f), new Vector3(side * span / 4, length - 0.1f, 0.01f), new Vector3(0, 0, side * 84)));
+            piece.AddChild(Part(new CylinderMesh { TopRadius = 0.008f, BottomRadius = 0.014f, Height = span / 2, RadialSegments = 8 }, prod, new Vector3(side * span / 4, length - 0.1f, 0.01f), new Vector3(0, 0, side * 84)));
         piece.AddChild(Part(new CylinderMesh { TopRadius = 0.003f, BottomRadius = 0.003f, Height = span * 0.96f, RadialSegments = 5 }, Cloth("#e8e0c8"), new Vector3(0, length - 0.14f, 0.012f), new Vector3(0, 0, 90))); // the string
         piece.AddChild(Part(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.01f, Height = 0.06f, RadialSegments = 8 }, Iron, new Vector3(0, length * 0.3f, 0.005f), new Vector3(0, 0, 90))); // the nut's pin
         return piece;
@@ -302,8 +313,8 @@ public static class Armoury
         "2H_Axe" => Axe(true, tint, glow),
         "2H_Staff" => Staff(glow),
         "1H_Wand" => Wand(glow),
-        "1H_Crossbow" => Crossbow(false),
-        "2H_Crossbow" => Crossbow(true),
+        "1H_Crossbow" => Crossbow(false, tint, metal, glow),
+        "2H_Crossbow" => Crossbow(true, tint, metal, glow),
         "Round_Shield" or "Skeleton_Shield_Small_A" => RoundShield(tint, metal),
         "Badge_Shield" or "Spike_Shield" or "Rectangle_Shield" or "Skeleton_Shield_Large_A" => HeaterShield(tint, metal || tint is null),
         "Mug" => Mug(),

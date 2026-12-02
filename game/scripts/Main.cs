@@ -480,7 +480,7 @@ public partial class Main : Node3D
 
         if (TouchMode) EnableTouch();
         Connect();
-        if (_args.ContainsKey("selftest")) { GD.PrintErr("[selftest] world begun; adding the self-test"); AddChild(new SelfTest(this)); }
+        if (_args.ContainsKey("selftest") && !LeftToStart) { GD.PrintErr("[selftest] world begun; adding the self-test"); AddChild(new SelfTest(this)); } // after a logout, the second character only has to get here
         else if (_args.TryGetValue("shots", out var shots)) AddChild(new Shots(this, shots, quick: _args.ContainsKey("quick"), dragon: _args.GetValueOrDefault("dragon"), skirmish: _args.ContainsKey("skirmish"), raid: _args.ContainsKey("raid"), lairs: _args.TryGetValue("lairs", out var lairs) ? lairs : null, wild: _args.ContainsKey("wild"), limit: _args.ContainsKey("limit"), market: _args.ContainsKey("market"), audit: _args.ContainsKey("audit"), spells: _args.ContainsKey("spells"), town: _args.ContainsKey("town")));
         else _hud.Toast($"Tristinwold. You are a {_player.Class.Name}. Esc: menu (save, log out)   M: map   J: journal   E: talk   K: skills   P: party   F10: the shared world");
     }
@@ -735,7 +735,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;

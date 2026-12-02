@@ -46,6 +46,8 @@ public sealed class PursuitBook
     public HashSet<string> ColonyShopsOpen { get; set; } = [];
     /// <summary>The hero's own chests out in the world, by place (see HeroChests): the shared world has them, and this is the hero's copy, for a world that hasn't.</summary>
     public Dictionary<string, Dictionary<string, int>> Chests { get; set; } = [];
+    /// <summary>The halls and colonies the hero founded on the shared world: the hero's own copy, kept apart from the city the server sends, to put back whatever it's missing.</summary>
+    public HallBook Halls { get; set; } = new();
     public List<Snare> Snares { get; set; } = [];
     public TreasureHunt? Hunt { get; set; }
     public Dictionary<string, double> WaryUntil { get; set; } = [];

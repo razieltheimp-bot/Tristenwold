@@ -32,8 +32,14 @@ public sealed partial class ServerCore
         // A guild's rolls are its founder's to keep: anyone joins, asks or leaves only for themselves.
         var guild = t.Action.Kind.StartsWith("guild_", StringComparison.Ordinal);
         if (guild && !City.GuildActionAllowed(player, t.Action)) return [Refused(player, "Only the hall's founder can do that.")];
+        // A hall goes back up as it stood only for its own founder.
+        if (t.Action is { Kind: "hall_restore", Hall: { } restored } && !restored.Owner.Equals(player, StringComparison.OrdinalIgnoreCase)) return [Refused(player, "That isn't yours.")];
+        // A hall that won't stand where it was founded: its founder hears why, rather than seeing it simply vanish.
+        var founding = t.Action.Kind is "hall_found" or "hall_restore" ? City.WhyNoHall(t.Action) : null;
         City.Apply(t.Action);
         _cityChanged = true;
+        if (founding is not null && t.Action.Hall is { } unbuilt && (t.Action.Contract is not { } key || !City.Halls.ContainsKey(key)))
+            return [Refused(player, $"{unbuilt.Name} couldn't be founded there. {founding}")];
         // A gift that finishes the works is news for everybody else (the giver's game has already said so).
         var outgoing = City.News.Skip(news).Select(n => new Outgoing(null, new Notice(NoticeKind.World, $"In Tristinwold: {n}"), Except: player)).ToList();
         if (guild) outgoing.AddRange(GuildWord(player, t.Action));

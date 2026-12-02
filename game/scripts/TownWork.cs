@@ -44,12 +44,17 @@ public partial class Main
         _trade.Roads = _city.Roads; // the roads are the city's: everyone's
         var first = !_sharedCity;
         _sharedCity = true;
-        if (first) RestoreShops(); // the server's had a restart, or never had them: our wagon, ship and stalls go back up at once
+        KeepOwnHalls(); // the hero's own halls and colonies, looked for in the server's city as it came, and kept up whatever it said
+        if (first)
+        {
+            SendHeld(); // what was done before the server's first word goes to it now
+            RestoreShops(); // the server's had a restart, or never had them: our wagon, ship and stalls go back up at once
+        }
         CheckBuilds(); // anything handed over to be built that never reached the server is given back
     }
 
     /// <summary>For the self-test: a server link of its own making, and the server's city as if it had just come in.</summary>
-    public void UseLinkForTest(IGameLink? link) { _client = link; _sharedCity = link is { Status: ClientStatus.Connected }; }
+    public void UseLinkForTest(IGameLink? link) { _client = link; _sharedCity = link is { Status: ClientStatus.Connected }; _unshared.Clear(); }
     public void TakeCityForTest(CitySnapshot s) => TakeCity(s);
 
     /// <summary>Does something to the city here and now, and on the server too.</summary>
@@ -65,11 +70,13 @@ public partial class Main
     /// <summary>
     /// What we just did to our copy of the city, done to the server's too (on a server). Out of touch for a moment, it
     /// waits with the link and goes as soon as we're back, rather than being lost (a seat taken at a council, say, that
-    /// the server's next word would otherwise wipe).
+    /// the server's next word would otherwise wipe); and before the server's first word is in, it waits for that.
     /// </summary>
     void Share(CityAction a)
     {
-        if (_sharedCity && _client is { Status: not ClientStatus.Rejected }) _client.Send(new CityTrade(a));
+        if (_client is not { Status: not ClientStatus.Rejected }) return;
+        if (_sharedCity) SendCity(a);
+        else HoldForServer(a);
     }
     public Workings WorkingsNode => _workings;
 

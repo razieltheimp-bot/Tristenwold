@@ -45,11 +45,12 @@ public static class KitDesigns
 
     /// <summary>
     /// An item's own piece, built and painted, placed as KayKit's would be (<paramref name="placed"/>), or null if it
-    /// has no design (then KayKit's own is worn, as before).
+    /// has no design (then KayKit's own is worn, as before). A forged piece is built as the item it was forged from, in
+    /// its own colour (a forged blade is drawn out on KayKit's instead: see Wardrobe).
     /// </summary>
     public static Node3D? Build(Item item, Transform3D placed)
     {
-        if (item.Forged || !Designs.TryGetValue(item.Id, out var d)) return null;
+        if (!Designs.TryGetValue(item.Forged ? Forging.BaseOf(item.Id) : item.Id, out var d)) return null; // a forged piece is made as what it was forged from
         var root = new MeshInstance3D { Name = $"Worn_{item.Id}", Transform = placed };
         if (d.Piece is { } piece)
         {

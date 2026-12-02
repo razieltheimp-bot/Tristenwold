@@ -129,14 +129,43 @@ public partial class Main
     /// <summary>For the self-test: logs out the way the menu does; the reloaded game reports back and quits.</summary>
     public void LeaveForTest() => _ = Leave("Leave", () => Restart(forget: false));
 
-    /// <summary>After a self-test's logout: the start screen is up again, so the reload worked.</summary>
+    /// <summary>How long a second character, started after a logout in the same run, may take to reach the world.</summary>
+    const int SecondWorldSeconds = 300;
+
+    /// <summary>
+    /// After a self-test's logout: the start screen is up again, so the reload worked; and another character started from
+    /// it reaches the world, as it would changing character, without the game having to be closed and opened again.
+    /// </summary>
     async void ReportBackAtStart()
     {
         for (var i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        var back = GetChildren().OfType<StartScreen>().Any();
-        GD.Print(back ? "ok   logging out goes back to the start screen" : "FAIL logging out didn't bring back the start screen");
-        GD.Print(back ? "SELFTEST PASSED" : "SELFTEST FAILED");
-        GetTree().Quit(back ? 0 : 1);
+        var start = GetChildren().OfType<StartScreen>().FirstOrDefault();
+        GD.Print(start is not null ? "ok   logging out goes back to the start screen" : "FAIL logging out didn't bring back the start screen");
+        if (start is null) { GD.Print("SELFTEST FAILED"); GetTree().Quit(1); return; }
+
+        // Building the world can't be waited on from inside: if it never finishes, this says so from outside and ends the run.
+        var began = Time.GetTicksMsec();
+        using var stuck = new System.Threading.Timer(_ =>
+        {
+            GD.Print($"FAIL a second character never reached the world ({SecondWorldSeconds} s and still building it)");
+            GD.Print("SELFTEST FAILED");
+            System.Environment.Exit(1);
+        }, null, SecondWorldSeconds * 1000, System.Threading.Timeout.Infinite);
+        var choice = ChoiceFromArgs();
+        RemoveChild(start);
+        start.QueueFree();
+        Begin(choice with { Character = choice.Character with { Name = "Second Company" } });
+        for (var i = 0; i < 60; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var seconds = (Time.GetTicksMsec() - began) / 1000.0;
+        var floor = City.FloorAt(_player.GlobalPosition);
+        var there = _player.IsInsideTree() && _player.Company == "Second Company" && _terrain.HasGround(_player.GlobalPosition) && _player.GlobalPosition.Y > floor - 2;
+        var twice = City.Zones.GroupBy(z => z.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        GD.Print(there ? $"ok   a second character reaches the world in the same run ({seconds:0.0} s)"
+            : $"FAIL a second character didn't reach the world (in tree {_player.IsInsideTree()}, {_player.Company}, ground {_terrain.HasGround(_player.GlobalPosition)}, at {_player.GlobalPosition.Y:0.0} over {floor:0.0})");
+        GD.Print(twice.Count == 0 ? "ok   and the city's places aren't doubled by building it again" : $"FAIL the city's places doubled: {string.Join(", ", twice)}");
+        var passed = there && twice.Count == 0;
+        GD.Print(passed ? "SELFTEST PASSED" : "SELFTEST FAILED");
+        GetTree().Quit(passed ? 0 : 1);
     }
 
     public override void _Notification(int what)

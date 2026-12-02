@@ -243,6 +243,12 @@ public static class Wire
     public const string ChestFeature = "chests1";
 
     /// <summary>
+    /// A server that can put a hero's lost hall back up as it stood (a <c>hall_restore</c> city action) says so in its
+    /// <see cref="Welcome"/>'s flags. Against an older one, a game founds it again instead.
+    /// </summary>
+    public const string HallFeature = "halls1";
+
+    /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks
     /// 7, you sent 10. Update the mod.", worded from long ago) is read here and told the right way round.
     /// </summary>

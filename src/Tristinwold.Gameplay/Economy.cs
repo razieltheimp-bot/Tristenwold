@@ -108,6 +108,8 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction StoreSell(string owner, string item, int crowns) => new("store_sell", item, crowns, owner);
     // The halls heroes found (see Hall): founded, a recruit taken on, the till emptied or paid into, a thing bought from its stores, lying low, a hero served, shut.
     public static CityAction HallFound(Hall hall) => new("hall_found", Contract: hall.Key, Hall: hall);
+    /// <summary>A hero's own hall put back up as they last saw it, when the shared world has lost it (a server that doesn't know this does nothing with it).</summary>
+    public static CityAction HallRestore(Hall hall) => new("hall_restore", Contract: hall.Key, Hall: hall);
     public static CityAction HallRecruit(string key, int level) => new("hall_recruit", Contract: key, N: level);
     public static CityAction HallTill(string key, int crowns) => new("hall_till", Crowns: crowns, Contract: key);
     public static CityAction HallPay(string key, int crowns) => new("hall_pay", Crowns: crowns, Contract: key);

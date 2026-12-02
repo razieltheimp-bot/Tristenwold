@@ -39,7 +39,8 @@ public static class City
         return at + inward * 7 + new Vector3(-inward.Z, 0, inward.X) * 3.5f;
     }
 
-    public static List<Zone> Zones { get; } =
+    /// <summary>The places the city has from the start; the rest of <see cref="Zones"/> are added as the world's put up (see <see cref="Build"/>).</summary>
+    static readonly Zone[] Founding =
     [
         new("The Crown", Vector3.Zero, CrownRadius, 3),
         new("The Exchange", Vector3.Zero, InnerRadius, 2),
@@ -63,6 +64,8 @@ public static class City
         new("The Needle", Needle, 16, 10),
         new("The Tong Sea-Caves", new(150, 0, -110), 14, 10),
     ];
+
+    public static List<Zone> Zones { get; } = [.. Founding];
 
     public static List<Lair> Lairs { get; } =
     [
@@ -179,6 +182,7 @@ public static class City
 
     public static void Build(Node3D root, float fog = 0.0035f)
     {
+        Forget();
         var rng = new Rng(1337);
 
         // A photographed sky (Poly Haven, CC0): real clouds, and the light they give. The land, the water and every
@@ -362,6 +366,20 @@ public static class City
     }
 
     static readonly List<Vector3> Placed = [];
+
+    /// <summary>
+    /// Everything the last world built here left behind, cleared for a new one (changing character builds the city again
+    /// in the same run): the houses already placed (else every spot looks taken and the streets are never finished), the
+    /// places added since the start, and what the last hero stood on (a ship, the island, a mine, a roof over them).
+    /// </summary>
+    static void Forget()
+    {
+        Placed.Clear();
+        Zones.Clear();
+        Zones.AddRange(Founding);
+        (Afloat, Decks, Below, BelowName, GroundBuilt) = (null, null, null, null, null);
+        _letIn = null;
+    }
 
     /// <summary>
     /// Takes down any house on the streets that runs into something put up besides them (a landmark, a shop, a guild's

@@ -106,11 +106,22 @@ public static class Wardrobe
         if (!Sources.TryGetValue(parts[0], out var source))
             Sources[parts[0]] = source = Models.Scene($"characters/{parts[0]}.glb")?.Instantiate() as Node3D;
         if (source?.FindChild(parts[1], true, false) is not MeshInstance3D original) return null;
-        if (KitDesigns.Build(item, original.Transform) is { } designed) return designed; // the game's own make of it
+        // A forged blade is drawn out and given parts of its own (see Parted). Anything else forged (a crossbow, a staff: whatever
+        // isn't a blade standing up +Y from its grip) is the game's make of what it was forged from, in its own colour.
+        var parted = item.Forged && item.Slot == Slot.Weapon && Bladed(item, original.Mesh);
+        if (!parted && KitDesigns.Build(item, original.Transform) is { } designed) return designed; // the game's own make of it
         var copy = new MeshInstance3D { Mesh = original.Mesh, Transform = original.Transform, Name = $"Worn_{item.Id}" };
         Styled.Apply(copy);
         if ((item.Tint ?? (item.Forged ? "#c8ccd4" : null)) is { } tint) Paint(copy, new Color(tint), item.Metal, item.Glow, item.Forged ? 0.22f : 0.9f);
-        return item.Forged && item.Slot == Slot.Weapon ? Parted(copy, item) : copy;
+        return parted ? Parted(copy, item) : copy;
+    }
+
+    /// <summary>Whether a weapon is a blade (or a haft) standing up its piece's +Y from the grip, that a guard, a grip and a pommel can go on: not a crossbow, or a bow, lying along +Z.</summary>
+    static bool Bladed(Item item, Mesh mesh)
+    {
+        if (item.Grip == Grip.Ranged) return false;
+        var size = mesh.GetAabb().Size;
+        return size.Y >= size.X && size.Y >= size.Z;
     }
 
     /// <summary>A forged weapon's own shape: its blade drawn out or broadened, and a guard, a wrapped grip and a pommel of its own put on, measured off the piece.</summary>

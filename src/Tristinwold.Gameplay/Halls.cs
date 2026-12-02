@@ -231,14 +231,35 @@ public sealed partial class CityEconomy
     /// <summary>Whether a new hall may stand here: clear of the others.</summary>
     public bool HallRoom(double x, double z) => Halls.Values.All(h => Math.Sqrt((h.X - x) * (h.X - x) + (h.Z - z) * (h.Z - z)) >= Gameplay.Halls.Apart);
 
+    /// <summary>Why a hall can't be founded (or put back up) as a game sent it, or null if it can.</summary>
+    public string? WhyNoHall(CityAction a)
+    {
+        if (a.Hall is not { } h || a.Contract is not { } key) return "Nothing was sent to found.";
+        if (h.Owner.Length is 0 or > 60 || h.Name.Length is 0 or > 80) return "Its name won't do.";
+        if (h.Key != key) return "It came garbled.";
+        if (Halls.TryGetValue(key, out var there)) return $"{there.Name} already stands.";
+        if (!HallRoom(h.X, h.Z)) return $"Someone's settled there already: {Halls.Values.MinBy(o => (o.X - h.X) * (o.X - h.X) + (o.Z - h.Z) * (o.Z - h.Z))!.Name} is too near.";
+        return null;
+    }
+
     bool HallAct(CityAction a)
     {
-        if (a.Contract is not { } key || (a.Kind != "hall_found" && !Halls.ContainsKey(key))) return false;
+        if (a.Contract is not { } key || (a.Kind is not ("hall_found" or "hall_restore") && !Halls.ContainsKey(key))) return false;
         var crowns = Math.Clamp(a.Crowns, 0, 5000);
         switch (a.Kind)
         {
-            case "hall_found" when a.Hall is { Owner.Length: > 0 and <= 60, Name.Length: > 0 and <= 80 } h && h.Key == key && !Halls.ContainsKey(key) && HallRoom(h.X, h.Z):
+            case "hall_found" or "hall_restore" when WhyNoHall(a) is null && a.Hall is { } h:
                 Halls[key] = new Hall { Owner = h.Owner, Hero = h.Hero.Length <= 60 ? h.Hero : "", Kind = h.Kind, Name = h.Name, X = h.X, Z = h.Z, Members = 1, Founded = Day, Number = h.Kind == HallKind.Colony ? Math.Clamp(h.Number, 0, 99) : 0 };
+                if (a.Kind == "hall_restore") // put back as its founder last saw it: its people, its guards, its guild (what was in the till and the stores went with it)
+                {
+                    var back = Halls[key];
+                    back.Members = Math.Clamp(h.Members, 1, Gameplay.Halls.MostMembers(60));
+                    back.Prowess = Math.Clamp(h.Prowess, 0, 10);
+                    back.Founded = Math.Clamp(h.Founded, 0, Day);
+                    back.Guards = h.Kind == HallKind.Colony ? Math.Clamp(h.Guards, 0, ColonyDefence.MostGuards(back)) : 0;
+                    back.Guild = [.. h.Guild.Where(g => g.Length is > 0 and <= 60 && g != h.Owner).Distinct().Take(60)];
+                    back.Open = h.Open;
+                }
                 if (h.Kind == HallKind.Colony) // its founder sits on its council from the first day
                 {
                     var council = CouncilOf(Halls[key].Town);
@@ -247,7 +268,7 @@ public sealed partial class CityEconomy
                     if (!council.Heroes.Contains(h.Owner)) council.Heroes.Add(h.Owner);
                 }
                 if (h.Kind != HallKind.Colony) LeaveGuilds(h.Owner, but: key); // a founder leads their own guild, and is on nobody else's rolls
-                News.Add($"{h.Hero} has founded {h.Name}.");
+                if (a.Kind == "hall_found") News.Add($"{h.Hero} has founded {h.Name}.");
                 return true;
             case "hall_recruit" when Halls[key] is var r && r.Members < Gameplay.Halls.MostMembers(Math.Clamp(a.N, 1, 60)): r.Members++; return true;
             case "hall_till" when Halls[key] is var t && t.Till >= crowns: t.Till -= crowns; return true;

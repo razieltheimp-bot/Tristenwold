@@ -77,6 +77,7 @@ public partial class Main
         _player.Crowns -= plan.FoundCost;
         var number = plan.Kind == HallKind.Colony ? _city.NextColony(_player.Company) : 0; // as many colonies as a hero can find room for
         var hall = new Hall { Owner = _player.Company, Hero = _player.Company, Kind = plan.Kind, Name = plan.Kind == HallKind.Colony ? Halls.ColonyName(_player.Company, number) : $"{_player.Company}'s {plan.Word}", X = at.X, Z = at.Z, Number = number };
+        if (_client is not null) _pursuits.Halls.Founded(hall, plan.FoundCost); // the hero's own copy, kept whatever the server's next word
         DoCity(CityAction.HallFound(hall));
         Spread($"hall|{hall.Key}", plan.Kind == HallKind.Colony ? $"has founded a colony out here and called it {hall.Name}" : $"has set up a {plan.Word.ToLowerInvariant()} here", false, at: at);
         Sound.Ui("quest");
@@ -333,7 +334,7 @@ public partial class Main
                 Say(person, "Doors shut, hoods down. The Watch will have forgotten us by tomorrow.");
             });
             yield return ($"Shut {h.Name} down for good", () => _hud.Talk(h.Name, $"Close it for good? The {plan.Members} go their own ways, and whatever's in the till goes with them.",
-                ("Yes, shut it down.", () => { DoCity(CityAction.HallClose(h.Key)); Save(); _hud.EndTalk(); _hud.Toast($"{h.Name} is no more.", 6); TendHallFronts(); }),
+                ("Yes, shut it down.", () => { _pursuits.Halls.Closed(h.Key); DoCity(CityAction.HallClose(h.Key)); Save(); _hud.EndTalk(); _hud.Toast($"{h.Name} is no more.", 6); TendHallFronts(); }),
                 ("No.", () => Say(person, "Thought not."))));
         }
         foreach (var o in GuildTalk(person, h)) yield return o; // its guild: join, leave, or (its founder) the rolls
