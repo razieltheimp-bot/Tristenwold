@@ -569,11 +569,12 @@ public partial class Player : Fighter
         _ => Effects.Of(Limit.Kind),
     };
 
-    /// <summary>The moment a limit break goes off: light, a shockwave, the world slowing for a heartbeat, the camera shaking.</summary>
+    /// <summary>The moment a limit break goes off: a flourish of light (the limit's own look follows), the world slowing for a heartbeat, the camera shaking.</summary>
     void LimitMoment(Ability a)
     {
         var c = LimitColour;
-        Effects.Limit(GetParent(), GlobalPosition, c);
+        if (MoveFx.Has(Hero.UltimateOf, a.Id)) Effects.LimitFlourish(GetParent(), GlobalPosition, c);
+        else Effects.Limit(GetParent(), GlobalPosition, c);
         LimitUsed?.Invoke(a, c);
         Engine.TimeScale = 0.35;
         GetTree().CreateTimer(0.45, processAlways: true, processInPhysics: false, ignoreTimeScale: true).Timeout += () => Engine.TimeScale = 1;
@@ -613,6 +614,7 @@ public partial class Player : Fighter
         if (a.Pays == AttackKind.Weapon && a.Range < 6 && a.Power > 1 && Class.Id != "Ranger") // a blade, an axe, a fist through the air
             Sound.At(Class.Id == "MartialArtist" ? "melee/punch" : "melee/swing", GlobalPosition + Vector3.Up, -6);
         if (Class.Calling == Calling.Bard) Play(a);
+        if (a.Id is "half_form" or "heart_of_the_storm") Fx(a);
         if (a.Id == "half_form") return HalfForm(a.Seconds * Hero.MovePower(a.Id), dmg);
         if (a.Id == "heart_of_the_storm") return ElementalForm(a.Seconds * Hero.MovePower(a.Id) * Hero.LevelPower(true), dmg);
         if (Advances.For(a.Id) is { } advance) return Advanced(advance, a, dmg, power, near);
@@ -627,17 +629,15 @@ public partial class Player : Fighter
             case "hazard_flask":
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Throw", 0.6, 1.2f);
-                Effects.Bolt(GetParent(), Hand, near.GlobalPosition + Vector3.Up * 0.5f, Element, 0.2f);
+                Fx(a, near);
                 Hazard(near.GlobalPosition, 3.5, dmg, Element, a.Seconds * power);
                 break;
             case "reagent_storm":
                 Figure.Perform("Spellcast_Raise", 1.0, 1);
                 Said?.Invoke("LIMIT BREAK: Reagent Storm!");
-                foreach (var e in Around(a.Range).ToList())
-                {
-                    Effects.Bolt(GetParent(), Hand, e.GlobalPosition + Vector3.Up, Element, 0.2f);
-                    Strike(e, dmg, Element, AttackKind.Spell);
-                }
+                var storm = Around(a.Range).ToList();
+                Fx(a, near, storm);
+                foreach (var e in storm) Strike(e, dmg, Element, AttackKind.Spell);
                 Hazard(GlobalPosition, a.Range * 0.6, dmg * 0.2, Element, a.Seconds);
                 break;
 
@@ -654,7 +654,7 @@ public partial class Player : Fighter
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Spellcast_Shoot", 0.6, 1.3f); // a charged shot from the wrist launcher
                 Harpoon(near.GlobalPosition + Vector3.Up * 0.6f, 1.2f);
-                Effects.Bolt(GetParent(), Wrist, near.GlobalPosition + Vector3.Up, DamageKind.Shock, 0.16f);
+                Fx(a, near);
                 Strike(near, dmg, a.Kind, AttackKind.Weapon);
                 near.Rooted = a.Seconds * power;
                 Said?.Invoke("Pinned!");
@@ -670,7 +670,7 @@ public partial class Player : Fighter
             case "overdrive":
                 Figure.Perform("Spellcast_Raise", 0.8);
                 Said?.Invoke("LIMIT BREAK: Overdrive!");
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Shock, 3);
+                Fx(a);
                 For(a.Seconds, AutoStatus.Haste);
                 _overdrive = Now + a.Seconds;
                 Overdriven?.Invoke(a.Seconds);
@@ -687,7 +687,7 @@ public partial class Player : Fighter
                 break;
             case "caltrops":
                 Figure.Perform("Throw", 0.5, 1.5f);
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up * 0.3f, DamageKind.Physical, 3f);
+                Fx(a);
                 foreach (var e in Around(a.Range).ToList())
                 {
                     Strike(e, dmg, a.Kind, AttackKind.Weapon);
@@ -703,7 +703,7 @@ public partial class Player : Fighter
             case "demolition":
                 Figure.Perform("Spellcast_Long", 1.0, 1);
                 Said?.Invoke("LIMIT BREAK: Demolition!");
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Fire, 4f);
+                Fx(a);
                 foreach (var e in Around(a.Range).ToList())
                 {
                     Strike(e, dmg, a.Kind, AttackKind.Weapon);
@@ -724,6 +724,7 @@ public partial class Player : Fighter
                 break;
             case "flying_kick":
                 if (near is null) { Refund(a); return false; }
+                Fx(a, near);
                 Lunge(near, 0.25);
                 Figure.Perform("Unarmed_Melee_Attack_Kick", 0.5, 1.4f);
                 Strike(near, dmg, a.Kind, AttackKind.Weapon);
@@ -735,6 +736,7 @@ public partial class Player : Fighter
                 break;
             case "hundred_fists":
                 if (near is null) break;
+                Fx(a, near);
                 GuardianSpirit(near, dmg, a.Kind);
                 break;
 
@@ -745,11 +747,11 @@ public partial class Player : Fighter
                 break;
             case "leap_slam":
                 if (near is null) { Refund(a); return false; }
+                Fx(a, near);
                 Lunge(near, 0.45, arc: 3);
                 Figure.Perform("2H_Melee_Attack_Chop", 0.8, 1.2f);
                 GetTree().CreateTimer(0.45).Timeout += () =>
                 {
-                    Effects.Burst(GetParent(), GlobalPosition, DamageKind.Physical, 3);
                     foreach (var e in Around(4).ToList()) Strike(e, dmg, a.Kind, AttackKind.Weapon);
                 };
                 break;
@@ -760,6 +762,7 @@ public partial class Player : Fighter
                 Said?.Invoke("RAGE!");
                 break;
             case "whirlwind":
+                Fx(a);
                 Berserk(a.Seconds * Hero.MovePower(a.Id) * Hero.LevelPower(true), dmg);
                 break;
 
@@ -772,7 +775,7 @@ public partial class Player : Fighter
                 Figure.Perform("Spellcast_Raise", 0.8);
                 Heal(a.Power * power);
                 foreach (var c in Companions()) { c.Stats.Heal(c.Stats.MaxHealth * a.Power * power * AbilityScores.Healing(Hero)); c.Soothe(0.5 * power); c.RefreshPlate(); Effects.Rise(c); }
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, 4);
+                Fx(a);
                 foreach (var e in Around(a.Range).ToList()) Strike(e, 25 * power, DamageKind.Sun, AttackKind.Spell);
                 break;
             case "shield_wall":
@@ -783,8 +786,9 @@ public partial class Player : Fighter
             case "judgement":
                 Figure.Perform("Spellcast_Long", 1.2, 1.2f);
                 Said?.Invoke("LIMIT BREAK: Divine Judgement!");
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, (float)a.Range);
-                foreach (var e in Around(a.Range).ToList()) Strike(e, dmg, a.Kind, AttackKind.Spell);
+                var judged = Around(a.Range).ToList();
+                Fx(a, near, judged);
+                foreach (var e in judged) Strike(e, dmg, a.Kind, AttackKind.Spell);
                 Heal(0.5);
                 foreach (var c in Companions()) { c.Revive(); c.Stats.Heal(1e9); c.Soothe(1); c.RefreshPlate(); }
                 break;
@@ -796,7 +800,9 @@ public partial class Player : Fighter
                 break;
             case "volley":
                 Figure.Perform("2H_Ranged_Shoot", 0.6, 1.2f);
-                foreach (var e in InFront(a.Range, 45).Take(4).ToList()) { Shot(e, DamageKind.Physical); Strike(e, dmg, a.Kind, AttackKind.Weapon); }
+                var volley = InFront(a.Range, 45).Take(4).ToList();
+                Fx(a, near, volley);
+                foreach (var e in volley) Strike(e, dmg, a.Kind, AttackKind.Weapon);
                 break;
             case "call_wild":
                 Figure.Perform("Cheer", 0.8);
@@ -807,12 +813,9 @@ public partial class Player : Fighter
                 if (near is null) break;
                 Figure.Perform("2H_Ranged_Shoot", 0.8, 1);
                 Said?.Invoke("LIMIT BREAK: Rain of Bolts!");
-                for (var i = 0; i < 10; i++)
-                {
-                    var spot = near.GlobalPosition + new Vector3((float)GD.RandRange(-5, 5), 0, (float)GD.RandRange(-5, 5));
-                    Effects.Bolt(GetParent(), spot + new Vector3(0, 25, 0), spot, DamageKind.Physical, 0.12f);
-                }
-                foreach (var e in Around(6, near.GlobalPosition).ToList()) Strike(e, dmg, a.Kind, AttackKind.Weapon);
+                var rained = Around(6, near.GlobalPosition).ToList();
+                Fx(a, near, rained);
+                foreach (var e in rained) Strike(e, dmg, a.Kind, AttackKind.Weapon);
                 break;
 
             // ---- the thief ----
@@ -822,7 +825,7 @@ public partial class Player : Fighter
                 break;
             case "pilfer":
                 Figure.Perform("Dualwield_Melee_Attack_Chop", 0.5, 1.5f);
-                if (near is not null) { Strike(near, dmg, a.Kind, AttackKind.Weapon); Steal(near, power); }
+                if (near is not null) { Fx(a, near); Strike(near, dmg, a.Kind, AttackKind.Weapon); Steal(near, power); }
                 break;
             case "smoke_bomb":
                 Figure.Perform("Throw", 0.5, 1.5f);
@@ -834,7 +837,9 @@ public partial class Player : Fighter
             case "grand_heist":
                 Figure.Perform("2H_Melee_Attack_Spin", 1, 1.2f);
                 Said?.Invoke("LIMIT BREAK: Grand Heist!");
-                foreach (var e in Around(a.Range).ToList()) { Strike(e, dmg, a.Kind, AttackKind.Weapon); Steal(e, power * 2); }
+                var robbed = Around(a.Range).ToList();
+                Fx(a, near, robbed);
+                foreach (var e in robbed) { Strike(e, dmg, a.Kind, AttackKind.Weapon); Steal(e, power * 2); }
                 break;
 
             // ---- the assassin ----
@@ -844,7 +849,7 @@ public partial class Player : Fighter
                 break;
             case "shadowstep":
                 if (near is null) { Refund(a); return false; }
-                Effects.Smoke(GetParent(), GlobalPosition + Vector3.Up, 1.5f);
+                Fx(a, near);
                 var behind = near.GlobalPosition + near.GlobalTransform.Basis.Z * 1.4f;
                 GlobalPosition = behind with { Y = Math.Max(behind.Y, City.FloorAt(behind)) };
                 Face(near.GlobalPosition);
@@ -860,6 +865,7 @@ public partial class Player : Fighter
                 if (near is null) break;
                 Figure.Perform("Dualwield_Melee_Attack_Stab", 0.8, 1);
                 Said?.Invoke("LIMIT BREAK: Death Mark.");
+                Fx(a, near);
                 Strike(near, dmg, a.Kind, AttackKind.Weapon, sureCrit: true);
                 break;
 
@@ -871,8 +877,7 @@ public partial class Player : Fighter
             case "blast":
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Spellcast_Shoot", 0.7, 1.2f);
-                Effects.Bolt(GetParent(), Hand, near.GlobalPosition + Vector3.Up, Element, 0.4f);
-                Effects.Burst(GetParent(), near.GlobalPosition + Vector3.Up, Element, 5);
+                Fx(a, near);
                 foreach (var e in Around(5, near.GlobalPosition).ToList()) Strike(e, dmg, Element, AttackKind.Spell);
                 break;
             case "attune":
@@ -883,9 +888,13 @@ public partial class Player : Fighter
                 if (near is null) break;
                 Figure.Perform("Spellcast_Raise", 1, 1);
                 Said?.Invoke("LIMIT BREAK: Meteor!");
-                Effects.Bolt(GetParent(), near.GlobalPosition + new Vector3(8, 40, 8), near.GlobalPosition, DamageKind.Fire, 1.4f);
-                Effects.Burst(GetParent(), near.GlobalPosition + Vector3.Up, DamageKind.Fire, 7);
-                foreach (var e in Around(7, near.GlobalPosition).ToList()) Strike(e, dmg, a.Kind, AttackKind.Spell);
+                Fx(a, near);
+                var struckAt = near.GlobalPosition;
+                GetTree().CreateTimer(0.9).Timeout += () => // it lands, and only then burns
+                {
+                    if (!IsInstanceValid(this)) return;
+                    foreach (var e in Around(7, struckAt).ToList()) Strike(e, dmg, a.Kind, AttackKind.Spell);
+                };
                 break;
 
             // ---- the warlock or witch ----
@@ -896,39 +905,28 @@ public partial class Player : Fighter
             case "drain_life":
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Spellcast_Long", 0.8, 1.4f);
-                Effects.Bolt(GetParent(), near.GlobalPosition + Vector3.Up, Hand, DamageKind.Poison, 0.3f);
+                Fx(a, near);
                 Heal(Strike(near, dmg, a.Kind, AttackKind.Spell) / Stats.MaxHealth);
                 break;
             case "familiar":
                 Figure.Perform("Spellcast_Raise", 0.8);
                 Summoned?.Invoke(a.Seconds * power);
                 break;
-            case "heart_of_the_storm":
-                Figure.Perform("Spellcast_Raise", 1, 1);
-                Said?.Invoke("LIMIT BREAK: Heart of the Storm!");
-                foreach (var e in Around(a.Range).ToList())
-                {
-                    Effects.Bolt(GetParent(), e.GlobalPosition + new Vector3(2, 30, 2), e.GlobalPosition, DamageKind.Shock, 0.5f);
-                    Strike(e, dmg, a.Kind, AttackKind.Spell);
-                }
-                Hazard(GlobalPosition, a.Range * 0.5, dmg * 0.2, DamageKind.Shock, a.Seconds);
-                break;
             case "pack_returns":
                 Figure.Perform("Spellcast_Long", 1.2, 1);
                 Said?.Invoke("LIMIT BREAK: The Pack Returns!");
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Frost, (float)a.Range * 0.6f);
-                foreach (var e in Around(a.Range).ToList()) Strike(e, dmg, a.Kind, AttackKind.Spell);
+                var pack = Around(a.Range).ToList();
+                Fx(a, near, pack);
+                foreach (var e in pack) Strike(e, dmg, a.Kind, AttackKind.Spell);
                 for (var i = 0; i < 3; i++) Summoned?.Invoke(a.Seconds);
                 break;
             case "soul_harvest":
                 Figure.Perform("Spellcast_Long", 1.2, 1);
                 Said?.Invoke("LIMIT BREAK: Soul Harvest!");
                 var drunk = 0.0;
-                foreach (var e in Around(a.Range).ToList())
-                {
-                    Effects.Bolt(GetParent(), e.GlobalPosition + Vector3.Up, Hand, DamageKind.Poison, 0.25f);
-                    drunk += Strike(e, dmg, a.Kind, AttackKind.Spell);
-                }
+                var harvested = Around(a.Range).ToList();
+                Fx(a, near, harvested);
+                foreach (var e in harvested) drunk += Strike(e, dmg, a.Kind, AttackKind.Spell);
                 Heal(drunk * 0.5 / Stats.MaxHealth);
                 break;
 
@@ -940,23 +938,21 @@ public partial class Player : Fighter
             case "chain_lightning":
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Spellcast_Shoot", 0.6, 1.4f);
-                var from = Hand;
-                var struck = new HashSet<Enemy>();
+                var struck = new List<Enemy>();
                 var link = near;
                 for (var jump = 0; jump < 5 && link is not null; jump++)
                 {
-                    Effects.Bolt(GetParent(), from, link.GlobalPosition + Vector3.Up, DamageKind.Shock, 0.18f);
                     Strike(link, dmg * Math.Pow(0.85, jump), a.Kind, AttackKind.Spell);
                     struck.Add(link);
-                    from = link.GlobalPosition + Vector3.Up;
                     var here = link.GlobalPosition;
                     link = Foes().Where(e => !struck.Contains(e) && e.GlobalPosition.DistanceTo(here) < 9).MinBy(e => e.GlobalPosition.DistanceTo(here));
                 }
+                if (!Fx(a, near, struck)) for (var i = 0; i < struck.Count; i++) Effects.Bolt(GetParent(), i == 0 ? Hand : struck[i - 1].GlobalPosition + Vector3.Up, struck[i].GlobalPosition + Vector3.Up, DamageKind.Shock, 0.18f);
                 break;
             case "dragonfire":
                 Figure.Perform("Spellcast_Long", 1, 1.2f);
                 Said?.Invoke("LIMIT BREAK: Dragonfire!");
-                Effects.Cone(GetParent(), Hand, -GlobalTransform.Basis.Z, DamageKind.Fire, (float)a.Range);
+                Fx(a);
                 foreach (var e in InFront(a.Range, 40).ToList()) Strike(e, dmg, a.Kind, AttackKind.Spell);
                 break;
 
@@ -967,7 +963,7 @@ public partial class Player : Fighter
                 break;
             case "rousing_ode":
                 Figure.Perform("Cheer", 0.9);
-                Effects.Song(GetParent(), GlobalPosition, Effects.Of(DamageKind.Sun), 6, 10);
+                Fx(a);
                 Heal(a.Power * power);
                 For(a.Seconds * power, AutoStatus.Haste);
                 foreach (var c in Companions()) c.Empower(a.Seconds * power, a.Power * power);
@@ -982,9 +978,9 @@ public partial class Player : Fighter
             case "epic_of_ages":
                 Figure.Perform("Spellcast_Long", 1.2, 1.1f);
                 Said?.Invoke("LIMIT BREAK: Epic of Ages!");
-                Effects.Song(GetParent(), GlobalPosition, LimitColour, (float)a.Range, 16);
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, (float)a.Range);
-                foreach (var e in Around(a.Range).ToList())
+                var listening = Around(a.Range).ToList();
+                Fx(a, near, listening);
+                foreach (var e in listening)
                 {
                     Strike(e, dmg, a.Kind, AttackKind.Spell);
                     if (e.State != EnemyState.Dead) e.Stunned = 3; // nobody moves till the verse is done
@@ -1004,7 +1000,7 @@ public partial class Player : Fighter
                 if (near is null) { Refund(a); return false; }
                 Figure.Perform("Spellcast_Shoot", 0.7, 1.2f);
                 var spot = near.GlobalPosition;
-                Effects.Glyph(GetParent(), spot, Effects.Of(a.Kind), 4, 0.8, a.Kind);
+                if (!Fx(a, near)) Effects.Glyph(GetParent(), spot, Effects.Of(a.Kind), 4, 0.8, a.Kind);
                 GetTree().CreateTimer(0.8).Timeout += () =>
                 {
                     if (!IsInstanceValid(this)) return;
@@ -1023,7 +1019,7 @@ public partial class Player : Fighter
                 Figure.Perform("Spellcast_Long", 1.2, 1.1f);
                 Said?.Invoke("LIMIT BREAK: Words of Unmaking!");
                 var spot = GlobalPosition;
-                Effects.Glyph(GetParent(), spot, LimitColour, (float)a.Range, 0.5, a.Kind);
+                Fx(a, near, Around(a.Range).ToList());
                 GetTree().CreateTimer(0.5).Timeout += () =>
                 {
                     if (!IsInstanceValid(this)) return;
@@ -1043,7 +1039,7 @@ public partial class Player : Fighter
             }
             case "thunder_chord":
                 Figure.Perform("Spellcast_Shoot", 0.6, 1.3f);
-                Effects.Wave(GetParent(), Hand, -GlobalTransform.Basis.Z, LimitColour, (float)a.Range);
+                Fx(a);
                 foreach (var e in InFront(a.Range, 45).ToList()) { Strike(e, dmg, a.Kind, AttackKind.Spell); Push(e, 3.5f); }
                 break;
             case "battle_hymn":
@@ -1056,13 +1052,13 @@ public partial class Player : Fighter
             case "crescendo":
                 Figure.Perform("Spellcast_Long", 1.4, 1);
                 Said?.Invoke("LIMIT BREAK: Crescendo!");
+                Fx(a);
                 for (var beat = 0; beat < 3; beat++)
                 {
                     var b = beat;
                     GetTree().CreateTimer(b * 0.45).Timeout += () =>
                     {
                         if (!IsInstanceValid(this)) return;
-                        Effects.Song(GetParent(), GlobalPosition, LimitColour, (float)a.Range * (0.5f + b * 0.25f), 6 + b * 4);
                         foreach (var e in Around(a.Range).ToList()) Strike(e, dmg * (1 + b * 0.25), a.Kind, AttackKind.Spell);
                     };
                 }
@@ -1146,29 +1142,32 @@ public partial class Player : Fighter
         {
             case MoveStyle.Strike:
                 if (near is null) { Refund(a); return false; }
-                if (spell) { Figure.Cast(); Spell(near, dmg, a.Kind, 0.16f); }
-                else { Figure.Attack(); Strike(near, dmg, a.Kind, AttackKind.Weapon); }
+                if (spell) { Figure.Cast(); if (Fx(a, near)) Strike(near, dmg, a.Kind, AttackKind.Spell); else Spell(near, dmg, a.Kind, 0.16f); }
+                else { Figure.Attack(); Fx(a, near); Strike(near, dmg, a.Kind, AttackKind.Weapon); }
                 return true;
             case MoveStyle.Burst:
                 var around = Foes().Where(e => e.GlobalPosition.DistanceTo(GlobalPosition) < a.Range).ToList();
                 if (around.Count == 0) { Refund(a); return false; }
                 if (spell) Figure.Cast(); else Figure.Attack();
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, a.Kind, (float)a.Range * 0.5f);
+                var shown = Fx(a, near, around);
+                if (!shown) Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, a.Kind, (float)a.Range * 0.5f);
                 foreach (var e in around)
-                    if (spell) Spell(e, dmg, a.Kind, 0.1f);
-                    else Strike(e, dmg, a.Kind, AttackKind.Weapon);
+                    if (spell && !shown) Spell(e, dmg, a.Kind, 0.1f);
+                    else Strike(e, dmg, a.Kind, spell ? AttackKind.Spell : AttackKind.Weapon);
                 return true;
             case MoveStyle.Mend:
                 Figure.Cast();
-                Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, 1.4f);
+                if (!Fx(a)) Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, DamageKind.Sun, 1.4f);
                 Stats.Heal(Stats.MaxHealth * a.Power);
                 return true;
             case MoveStyle.Ward:
                 Figure.Cast();
+                Fx(a);
                 For(a.Seconds * power, AutoStatus.Protect, AutoStatus.Shell);
                 return true;
             case MoveStyle.Haste:
                 Figure.Cast();
+                Fx(a);
                 For(a.Seconds * power, AutoStatus.Haste);
                 return true;
             default:
