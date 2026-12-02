@@ -365,8 +365,9 @@ public partial class Terrain(WorldGen world) : Node3D
     /// <param name="Part">Which of a scan set's meshes (a set lays its plants or rocks out side by side).</param>
     /// <param name="Outcrop">A face of rock, scanned from the front only: set into a slope, facing downhill.</param>
     /// <param name="StandIn">Too heavy to draw far off: drawn within <see cref="ScanReach"/>, this one beyond it.</param>
+    /// <param name="Lite">One of Foliage's trees with half its leaves, drawn far off in the full one's place.</param>
     sealed record Plant(string Path, float MinScale, float MaxScale, float HeightScale, bool Sways = true, Foliage.Kind? Tree = null, int Variant = 0,
-        int Part = 0, bool Outcrop = false, Plant? StandIn = null);
+        int Part = 0, bool Outcrop = false, Plant? StandIn = null, bool Lite = false);
 
     static readonly Plant PineA = new("medieval/nature/tree_single_A.gltf", 5.5f, 8.5f, 6.5f);
     static readonly Plant PineB = new("medieval/nature/tree_single_B.gltf", 5.5f, 8.5f, 6.5f);
@@ -376,8 +377,10 @@ public partial class Terrain(WorldGen world) : Node3D
     static readonly Plant DeadM = new("halloween/tree_dead_medium.gltf", 1f, 1.5f, 1);
     static readonly Plant[] KayKitRocks = [.. "ABCDE".Select(c => new Plant($"medieval/nature/rock_single_{c}.gltf", 6, 16, 1, Sways: false))];
 
+    /// <summary>Each shape of one of Foliage's trees, drawn in full near at hand and with half its leaves beyond <see cref="ScanReach"/>.</summary>
     static Plant[] Grown(Foliage.Kind kind, float min, float max) =>
-        [.. Enumerable.Range(0, Foliage.Variants).Select(v => new Plant($"tree:{kind}:{v}", min, max, Foliage.HeightScale, Tree: kind, Variant: v))];
+        [.. Enumerable.Range(0, Foliage.Variants).Select(v => new Plant($"tree:{kind}:{v}", min, max, Foliage.HeightScale, Tree: kind, Variant: v,
+            StandIn: new Plant($"tree:{kind}:{v}:lite", min, max, Foliage.HeightScale, Tree: kind, Variant: v, Lite: true)))];
 
     static readonly Plant[] Firs = Grown(Foliage.Kind.Fir, 0.75f, 1.25f);
     static readonly Plant[] Autumns = Grown(Foliage.Kind.Autumn, 0.8f, 1.2f);
@@ -421,7 +424,7 @@ public partial class Terrain(WorldGen world) : Node3D
     (Mesh Mesh, Material? Material)? Look(Plant p)
     {
         if (_plants.TryGetValue(p, out var known)) return known;
-        if (p.Tree is { } kind) return _plants[p] = (Foliage.Tree(kind, p.Variant, Fancy), null);
+        if (p.Tree is { } kind) return _plants[p] = (Foliage.Tree(kind, p.Variant, Fancy, p.Lite), null);
         if (Models.MeshOf(p.Path, p.Part) is not { } mesh) return null;
         if (p.Path.StartsWith("ph:")) return _plants[p] = (mesh, null);
         var texture = (mesh.SurfaceGetMaterial(0) as BaseMaterial3D)?.AlbedoTexture;
@@ -495,10 +498,27 @@ public partial class Terrain(WorldGen world) : Node3D
         var groups = new Dictionary<(Plant, Band), List<(Transform3D, Color, float)>>();
         void Add(Plant plant, Band band, Transform3D t, Color c, float snow) =>
             (groups.TryGetValue((plant, band), out var list) ? list : groups[(plant, band)] = []).Add((t, c, snow));
-        for (var i = 0; i < count + rocks; i++)
+        var trunks = new List<(Vector3 At, float Radius)>();
+        // Woods grow in groves with clearings between: half as many places again are tried for trees, and each is kept
+        // or not by how thick the wood is there (see Grove).
+        var tries = count + count / 2;
+        for (var i = 0; i < tries + rocks; i++)
         {
             var (lx, lz) = (rng.NextDouble() * (ChunkSize - 1), rng.NextDouble() * (ChunkSize - 1));
             var (wx, wz) = (x0 + lx, z0 + lz);
+            var isTree = i < tries;
+            var grow = 1f;
+            if (isTree)
+            {
+                // Big old trees in the middle of a grove, young ones and saplings at its edges, nothing in a clearing
+                // but the odd sapling. The Northwood is thick throughout, under the giants.
+                var thick = wood ? Math.Max(0.6, Grove(wx, wz)) : Grove(wx, wz);
+                var keep = thick < 0.12 ? 0.12 : thick < 0.45 ? 0.5 : 1;
+                if (rng.NextDouble() > keep) continue;
+                grow = thick < 0.12 ? Roll(rng, 0.3f, 0.5f)
+                    : thick < 0.45 ? Roll(rng, 0.42f, 0.8f)
+                    : Mathf.Lerp(0.85f, 1.45f, (float)((thick - 0.45) / 0.55)) * Roll(rng, 0.88f, 1.12f);
+            }
             if (wx * wx + wz * wz < 140 * 140) continue; // not inside Tristinwold
             if (clear.Any(s => s.DistanceTo(wx, wz) < s.Radius + (s.IsCity ? 30 : 8))) continue;
             if (lairs.Any(r => r.DistanceTo(wx, wz) < 26)) continue; // a lair stands in a clearing
@@ -510,8 +530,10 @@ public partial class Terrain(WorldGen world) : Node3D
             var y = At(ix, iz);
             if (y < WorldGen.WaterLevel + 0.5) continue;
             var biome = world.BiomeAt(wx, wz, y);
-            var plant = rng.PickWeighted(i >= count ? Stones(biome) : Woods(biome));
-            var scale = plant.MinScale + (float)rng.NextDouble() * (plant.MaxScale - plant.MinScale);
+            var plant = rng.PickWeighted(isTree ? Woods(biome) : Stones(biome));
+            // At a grove's edge, a bush now and then where there are any, rather than a young tree.
+            if (isTree && grow < 0.8f && Scans && Real && biome is not (Biome.Tundra or Biome.Snowfield) && rng.NextDouble() < 0.3) (plant, grow) = (rng.Pick(Shrubs), 1);
+            var scale = (plant.MinScale + (float)rng.NextDouble() * (plant.MaxScale - plant.MinScale)) * (plant.Tree is not null || plant == ScanPine || ScanFirs.Contains(plant) ? grow : 1);
             var yaw = (float)rng.NextDouble() * Mathf.Tau;
             var sink = 0.1f;
             if (plant.Outcrop)
@@ -530,12 +552,17 @@ public partial class Terrain(WorldGen world) : Node3D
             var shade = 0.9f + (float)rng.NextDouble() * 0.2f;
             var at = new Vector3((float)lx, y - sink, (float)lz);
             Add(plant, plant.StandIn is null ? Band.All : Band.Near, new Transform3D(basis, at), new Color(shade, shade, shade), snow);
+            if (LogTrees && (plant.Tree is not null || plant == ScanPine || ScanFirs.Contains(plant))) TreesPlaced.Add((new Vector3(x0, 0, z0) + at, scale / ((plant.MinScale + plant.MaxScale) / 2)));
+            // A grown tree's trunk is solid: heroes and beasts go round it, not through it (saplings bend out of the way).
+            if (plant.Tree is { } kind && scale >= 0.6f)
+                trunks.Add((at, Foliage.TrunkRadius(kind, plant.Variant) * scale * 1.1f));
             if (plant.StandIn is { } far)
             {
                 var t = (scale - plant.MinScale) / Math.Max(0.01f, plant.MaxScale - plant.MinScale);
                 Add(far, Band.Far, new Transform3D(Basis.Identity.Scaled(Vector3.One * Mathf.Lerp(far.MinScale, far.MaxScale, t)).Rotated(Vector3.Up, yaw), at), new Color(shade, shade, shade), snow);
             }
         }
+        Trunks(chunk, trunks);
         Giants(chunk, x0, z0, Add, (x, z) => h[Math.Clamp((int)Math.Round((z - z0) / Step), 0, Steps) * (Steps + 1) + Math.Clamp((int)Math.Round((x - x0) / Step), 0, Steps)]);
         foreach (var ((plant, band), items) in groups)
             if (Look(plant) is { } look)
@@ -546,6 +573,34 @@ public partial class Terrain(WorldGen world) : Node3D
                 if (band != Band.All) drawn.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
             }
     }
+
+    /// <summary>For tests: every tree placed from now on, where (in the world) and how big for its kind (1 the middle of its range).</summary>
+    public bool LogTrees { get; set; }
+    public List<(Vector3 At, float Size)> TreesPlaced { get; } = [];
+
+    static float Roll(Tristinwold.Deviant.Rng rng, float min, float max) => min + (float)rng.NextDouble() * (max - min);
+
+    /// <summary>
+    /// How thick the wood is here, 0 (a clearing) to 1 (the heart of a grove): slow noise, so groves are a hundred metres
+    /// or so across, with glades and clearings between them.
+    /// </summary>
+    public double Grove(double x, double z) => Noise.SmoothStep(-0.3, 0.45, Noise.Fbm(world.Seed + 0x6A0E, x / 85, z / 85, 3));
+
+    /// <summary>A short solid post in each grown tree's trunk, one body for the chunk, the posts sharing shapes by size.</summary>
+    static void Trunks(Node3D chunk, List<(Vector3 At, float Radius)> trunks)
+    {
+        if (trunks.Count == 0) return;
+        var body = new StaticBody3D { Name = "Trunks" };
+        foreach (var (at, radius) in trunks)
+        {
+            var r = Mathf.Snapped(Mathf.Clamp(radius, 0.15f, 1.2f), 0.05f);
+            if (!TrunkShapes.TryGetValue(r, out var shape)) TrunkShapes[r] = shape = new CylinderShape3D { Radius = r, Height = 3.2f };
+            body.AddChild(new CollisionShape3D { Shape = shape, Position = at + Vector3.Up * 1.5f });
+        }
+        chunk.AddChild(body);
+    }
+
+    static readonly Dictionary<float, CylinderShape3D> TrunkShapes = [];
 
     /// <summary>The Northwood's giants: trees many times the height of any other, trunk beside trunk, walling the maze. You can't walk through them.</summary>
     void Giants(Node3D chunk, float x0, float z0, Action<Plant, Band, Transform3D, Color, float> add, Func<double, double, float> ground)
