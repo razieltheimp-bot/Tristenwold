@@ -103,8 +103,10 @@ public sealed record CityTrade(Gameplay.CityAction Action) : Message;
 /// land; <paramref name="Down"/>: knocked down. Both only so a hero swinging at them can be told why nothing lands.
 /// </summary>
 /// <paramref name="Followers"/>: the pets, apprentices and the rest of the company at their heels, so other games draw them too.
+/// <paramref name="Gear"/>: what the hero wears, slot by slot ("Head:iron_helm,Cloak:wolf_cloak", as a <see cref="Follower"/>'s), so
+/// others see them in it; "" for nothing, null from a game too old to say (drawn in its class's look, as before).
 public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false,
-    IReadOnlyList<Follower>? Followers = null) : Message;
+    IReadOnlyList<Follower>? Followers = null, string? Gear = null) : Message;
 
 /// <summary>
 /// One of a hero's company as other players see it: what it's called, what to draw (<paramref name="Look"/>, as the
@@ -204,7 +206,7 @@ public sealed record Sleepers(IReadOnlyList<SleeperView> All) : Message;
 
 /// <param name="Health">How much fight is left in them, 0 to 1.</param>
 /// <param name="Fallen">Cut down: they lie where they fell until their player comes back.</param>
-public sealed record SleeperView(string Player, string Name, string Look, string? Avatar, float X, float Y, float Z, float Yaw, double Health, bool Safe, bool Fallen);
+public sealed record SleeperView(string Player, string Name, string Look, string? Avatar, float X, float Y, float Z, float Yaw, double Health, bool Safe, bool Fallen, string? Gear = null);
 
 /// <summary>
 /// Back from being away: who went for this hero while they slept, and who cut them down and what that one won by it

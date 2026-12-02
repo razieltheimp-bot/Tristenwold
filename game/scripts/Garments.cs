@@ -111,13 +111,16 @@ public static class Garments
 
     /// <summary>
     /// Dresses a body in its kit. Armour worn from the pack (a tint and whether it's metal) puts a cuirass on in that
-    /// metal; a helm worn puts a cap on in its tint. Returns the nodes made, so they can be taken off again.
+    /// metal; a helm worn puts a cap on in its tint; a cloak worn hangs in its own colour (<paramref name="geared"/>: a hero dressed
+    /// from their pack, who wears no cape but the one they put on). Returns the nodes made, so they can be taken off again.
     /// </summary>
-    public static List<Node> Dress(Skeleton3D sk, string look, Humans.Outfit outfit, float top, (Color Tint, bool Metal)? armour = null, Color? helm = null, string wear = "Class", (string Style, Color Colour)? cut = null, (string Race, string Form)? kin = null, (string Style, Color Colour)? beard = null, string? helmKind = null)
+    public static List<Node> Dress(Skeleton3D sk, string look, Humans.Outfit outfit, float top, (Color Tint, bool Metal)? armour = null, Color? helm = null, string wear = "Class", (string Style, Color Colour)? cut = null, (string Race, string Form)? kin = null, (string Style, Color Colour)? beard = null, string? helmKind = null, Color? cloak = null, bool geared = false)
     {
         var made = new List<Node>();
         if (Measured(sk, top) is not { } m) return made;
         var kit = Picked(wear, For(look));
+        // A hero in their own gear: the cloak they wear is the only cape on their back (or the one they picked to wear), never the class's.
+        if (geared) kit = kit with { Cloak = cloak is not null || wear == "Cloak" };
         if (armour is { } a) kit = kit with { Body = a.Metal ? "cuirass" : "jerkin", Pauldrons = kit.Pauldrons || a.Metal, Bracers = true, MetalBracers = a.Metal };
         if (helm is not null) kit = kit with { Head = helmKind switch { "hat" => "hat", "crown" => "crown", "leather" or "horned" => helmKind, _ => "cap" } };
         var leather = Armoury.Leather(outfit.Boots.Darkened(0.1f).ToHtml(false) is var b ? "#" + b : "#3a2a1c");
@@ -281,7 +284,7 @@ public static class Garments
         {
             // A cloak from the shoulders, wrapping round the back and swinging behind the legs.
             var chest = Hang(sk, "Chest", made);
-            var cape = Cloth(outfit.Trousers.Darkened(0.15f));
+            var cape = Cloth(cloak ?? outfit.Trousers.Darkened(0.15f));
             var length = m.Neck.Y - 0.25f;
             chest.AddChild(Part(Drape(m.ShoulderHalf * 2.2f, length, m.ShoulderHalf * 0.9f, 0.3f, 12, 18, lean: 0.08f), cape, new Vector3(0, m.Neck.Y - 0.02f, -(m.ShoulderHalf * 0.85f + 0.02f)), new Vector3(0, 180, 0)));
         }

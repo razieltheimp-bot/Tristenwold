@@ -27,7 +27,7 @@ public partial class Main
             {
                 var p = e.GlobalPosition;
                 var v = e.Velocity;
-                var gear = e.Bond is { Gear.Count: > 0 } b ? string.Join(",", b.Gear.Select(g => $"{g.Key}:{g.Value}")) : null;
+                var gear = e.Bond is { Gear.Count: > 0 } b ? Wardrobe.GearText(b.Gear) : null;
                 return new Follower(e.Stats.Name, e.LookId, e.Figure.Scale.X, p.X, p.Y, p.Z, e.Figure.GlobalRotation.Y, new Vector2(v.X, v.Z).Length(), gear);
             })
             .ToList();

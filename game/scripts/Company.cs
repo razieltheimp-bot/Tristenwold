@@ -171,7 +171,7 @@ public partial class Main
         e.Tune(e.Stats.MaxHealth * (1 + health), e.Kind.Damage * e.Stats.DamageMult * (1 + damage));
         e.Stats.Lose(e.Stats.MaxHealth * (1 - share)); // as hurt as they were: new armour doesn't heal
         e.Stats.Armor += armor;
-        if (e.Figure is Figure f) Wardrobe.Wear(f, new Pack { Worn = new(bond.Gear) });
+        Wardrobe.Wear(e.Figure, new Pack { Worn = new(bond.Gear) }); // an apprentice dressed in it, a wolf in its helm
     }
 
     /// <summary>The company's gear, one of them at a time: what they have on, and what from the pack would fit them.</summary>

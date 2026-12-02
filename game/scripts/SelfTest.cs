@@ -3314,15 +3314,26 @@ public partial class SelfTest(Main main) : Node
         await Frames(30);
         company = visitors.CompanyOf("Mira");
         Check(company.Count == 1 && company[0].GlobalPosition.X > by.X + 3, "they walk where they're told, and one sent home is gone");
+        // What she wears, on her, and her wolf in its helm and barding.
+        visitors.Seen("Mira", Mira(new Follower("Bubbles", "wolf", 0.9f, by.X + 6, by.Y, by.Z, 0, 0, "Head:leather_cap,Body:leather_armor")) with { Gear = "Head:steel_helm,Cloak:knight_cape,Weapon:steel_sword" });
+        await Frames(10);
+        var miraBody = visitors.BodyOfForTest("Mira");
+        var pet = visitors.CompanyOf("Mira").FirstOrDefault()?.BodyForTest;
+        Check(miraBody is Figure mf && (mf.IsHuman ? mf.HeldIn("RightHand") is not null : mf.FindChildren("Worn_*", "", true, false).Count > 0),
+            $"another hero is drawn in the gear they wear ({miraBody?.GetType().Name})");
+        Check(pet is not null && PetGear.Count(pet) == 2, $"and her wolf wears its leather cap and barding, for everyone to see ({(pet is null ? "no wolf" : PetGear.Count(pet))})");
+        Check(Wardrobe.PackOf("Head:steel_helm,Cloak:knight_cape,Bogus:x,Weapon:no_such_thing").Worn.Count == 2, "what another game says is worn is read slot by slot, and what this game doesn't know is left off");
+        Check(p.Report().Gear == Wardrobe.GearText(p.Pack.Worn), "this hero tells others what they wear");
         visitors.Seen("Mira", Mira() with { Hidden = true });
         await Ticks(2);
         Check(visitors.CompanyOf("Mira").Count == 0, "and a hero in the shadows has none drawn");
 
         // And this hero's own company goes out with them.
-        var wolf = main.BringForTest(new Bond { Id = "test/chatwolf", KindId = "wolf", Role = BondRole.Pet, Name = "Ash" });
+        var wolf = main.BringForTest(new Bond { Id = "test/chatwolf", KindId = "wolf", Role = BondRole.Pet, Name = "Ash", Gear = { [Slot.Head] = "iron_helm" } });
         await Ticks(5);
         var told = main.FollowersForTest();
         Check(told is not null && told.Any(f => f.Name == "Ash" && f.Look == "wolf"), $"this hero's own pet goes out with where they are ({string.Join(", ", told?.Select(f => $"{f.Name} {f.Look}") ?? [])})");
+        Check(PetGear.Count(wolf.Figure) == 1 && told!.First(f => f.Name == "Ash").Gear == "Head:iron_helm", $"and it wears its iron helm, here and as told ({PetGear.Count(wolf.Figure)})");
         wolf.QueueFree();
         main.UseLinkForTest(null);
     }

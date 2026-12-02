@@ -64,6 +64,8 @@ public sealed class Sleeper
     public string Name { get; set; } = "";
     public string Look { get; set; } = "";
     public string? Avatar { get; set; }
+    /// <summary>What they had on when last seen (see <see cref="Moved.Gear"/>).</summary>
+    public string? Gear { get; set; }
     public float X { get; set; }
     public float Y { get; set; }
     public float Z { get; set; }
@@ -80,7 +82,7 @@ public sealed class Sleeper
     /// <summary>What the killer won (a copy: nothing left the sleeper).</summary>
     public int Taken { get; set; }
 
-    public SleeperView ToView() => new(Player, Name, Look, Avatar, X, Y, Z, Yaw, MaxHealth > 0 ? Math.Clamp(Health / MaxHealth, 0, 1) : 0, Safe, Fallen);
+    public SleeperView ToView() => new(Player, Name, Look, Avatar, X, Y, Z, Yaw, MaxHealth > 0 ? Math.Clamp(Health / MaxHealth, 0, 1) : 0, Safe, Fallen, Gear);
 }
 
 /// <summary>Everything the groups share, saved by the server between sessions.</summary>

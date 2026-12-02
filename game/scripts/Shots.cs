@@ -1428,6 +1428,81 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             GetTree().Quit();
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--gearlook"))
+        {
+            // Heroes on real bodies in what they wear (no cloak: no cape), front and back; then pets in helms and barding.
+            Humans.Enabled = true;
+            var stand = new Vector3(-150, 0, -120);
+            main.TerrainNode.EnsureAround(stand, 1);
+            p.GlobalPosition = stand + new Vector3(0, 1, 14);
+            await Frames(30);
+            main.HudNode.Visible = false;
+            var ground = City.FloorAt(stand);
+            var who = new (string Class, string[] Gear)[]
+            {
+                ("Ranger", []), ("Ranger", ["knight_cape"]), ("Wizard", ["wizard_hat", "kipine_cloak"]),
+                ("Paladin", ["steel_plate", "steel_helm", "steel_sword", "steel_shield"]), ("Thief", ["leather_armor", "leather_cap", "traveller_cloak", "shadow_dagger"]),
+            };
+            var made = new List<Node3D>();
+            for (var i = 0; i < who.Length; i++)
+            {
+                var f = Figure.Create(who[i].Class, Tristinwold.Gameplay.Avatar.For(who[i].Class) with { Headwear = "none" });
+                main.AddChild(f);
+                made.Add(f);
+                f.GlobalPosition = stand with { Y = ground } + new Vector3((i - (who.Length - 1) / 2f) * 1.2f, 0, 0);
+                var pack = new Tristinwold.Gameplay.Pack();
+                foreach (var gear in who[i].Gear) { pack.Add(gear); pack.Equip(gear); }
+                Wardrobe.Wear(f, pack);
+            }
+            await Frames(40);
+            cam.MakeCurrent();
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 1.35f, 5.4f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.0f, 0), Vector3.Up);
+            await Shot("gearlook-heroes-front");
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 1.35f, -5.4f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.0f, 0), Vector3.Up);
+            await Shot("gearlook-heroes-back");
+            foreach (var f in made) f.QueueFree();
+            // Pets: each in a helm and barding, a different pair to each.
+            var pets = new (string Look, string Helm, string Armour)[]
+            {
+                ("wolf", "leather_cap", "leather_armor"), ("dog", "iron_helm", "iron_mail"), ("boar", "horned_hat", "fur_armor"),
+                ("tiger", "goblin_crown", "devilhide_armor"), ("white_bear", "steel_helm", "steel_plate"), ("horse", "steel_helm", "steel_plate"), ("shape_wolf", "leather_cap", "iron_mail"),
+            };
+            var x = -6.5f;
+            foreach (var (look, helm, armour) in pets)
+            {
+                var body = look == "shape_wolf" ? Beast.Wolf(new Color("#6a5a4a")) : Body.For(look); // and a beast built from shapes
+                body.Name = look;
+                main.AddChild(body);
+                var wide = Math.Max(1.2f, Models.Bounds(body).Size.X + 0.6f);
+                body.GlobalPosition = stand with { Y = ground } + new Vector3(x + wide / 2, 0, 0);
+                x += wide;
+                body.RotationDegrees = new Vector3(0, 90, 0);
+                var pack = new Tristinwold.Gameplay.Pack();
+                foreach (var gear in new[] { helm, armour }) { pack.Add(gear); pack.Equip(gear); }
+                Wardrobe.Wear(body, pack);
+                GD.Print($"PETGEAR {look}: {PetGear.Count(body)} pieces; {PetGear.Describe(body)}");
+            }
+            await Frames(40);
+            // Each beast's head up close, to see its helm.
+            foreach (var body in main.GetChildren().OfType<Body>().Where(b => PetGear.Count(b) > 0).Take(7).ToList())
+            {
+                var size = Math.Max(0.5f, Models.Bounds(body).Size.Y);
+                var head = body.GlobalPosition + new Vector3(-Models.Bounds(body).Size.X * 0.38f, size * 0.72f, 0);
+                cam.GlobalPosition = head + new Vector3(-size * 0.9f, size * 0.35f, size * 1.1f);
+                cam.LookAt(head, Vector3.Up);
+                await Shot($"gearlook-head-{body.Name}");
+            }
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 2.2f, 8.5f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 0.8f, 0), Vector3.Up);
+            await Shot("gearlook-pets");
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(-3.5f, 1.6f, 3.6f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(-3.5f, 0.6f, 0), Vector3.Up);
+            await Shot("gearlook-pets-close");
+            GetTree().Quit();
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--forged"))
         {
             // A row of knights, each holding a sword off a different forge, so the differences show.

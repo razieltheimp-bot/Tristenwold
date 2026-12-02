@@ -219,6 +219,10 @@ public abstract partial class Body : Node3D
     /// <summary>A red glow for a deviant.</summary>
     public abstract void Mark(Color colour);
 
+    /// <summary>The part that is its head and the part that is its trunk, for a body built from shapes (a helm and barding go on them, see <see cref="PetGear"/>); a body with a skeleton is measured from its bones.</summary>
+    public virtual Node3D? HeadPart => null;
+    public virtual Node3D? TorsoPart => null;
+
     /// <summary>Each dragon's wings: the membrane, and the bones that hold it (a green dragon's are amber on green).</summary>
     static readonly Dictionary<string, (Color Membrane, Color Bone)> Wings = new()
     {
@@ -1180,6 +1184,9 @@ public partial class Beast : Body
     readonly List<StandardMaterial3D> _materials = [];
 
     static StandardMaterial3D Mat(Color c) => new() { AlbedoColor = c, Roughness = 0.85f };
+
+    public override Node3D? HeadPart => _head;
+    public override Node3D? TorsoPart => _torso;
 
     MeshInstance3D Part(Node3D parent, Mesh mesh, Color colour, Vector3 at, Vector3? rotation = null)
     {

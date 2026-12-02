@@ -165,7 +165,7 @@ public sealed partial class ServerCore
     {
         var where = m with
         {
-            Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40),
+            Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40), Gear = m.Gear is null ? null : Clip(m.Gear, 1200),
             Followers = m.Followers?.Take(MostFollowers).Select(f => f with { Name = Clip(f.Name, 40), Look = Clip(f.Look, 60), Gear = f.Gear is null ? null : Clip(f.Gear, 300) }).ToList(),
         };
         _sights[player] = where;

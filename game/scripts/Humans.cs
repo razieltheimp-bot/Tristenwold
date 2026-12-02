@@ -367,6 +367,10 @@ public partial class Figure
     List<Node> _garments = [];
     string _garmentLook = "townsfolk";
     string _wear = "Class";
+    /// <summary>The clothes this body came in, before any armour painted them; dressed from a pack (<see cref="_geared"/>), its worn cloak.</summary>
+    Garb? _plainGarb;
+    bool _geared;
+    Color? _cloak;
     (string Style, Color Colour)? _cut;
     (string Race, string Form)? _kin;
     (string Style, Color Colour)? _beard;
@@ -466,6 +470,7 @@ public partial class Figure
             garb = garb with { Outfit = garb.Outfit with { Cap = Garments.For(look).Head == "cap" ? garb.Outfit.Trousers.Darkened(0.2f) : garb.Outfit.Tunic.Darkened(0.25f) } };
         else if (Garments.For(look).Head is null or "hat" or "bandana" && garb.Outfit.Cap is not null)
             garb = garb with { Outfit = garb.Outfit with { Cap = null } };
+        f._plainGarb = garb;
         f.Redress(garb);
         f.Regarment(null, null);
         // The move set, told where its skeleton is.
@@ -528,7 +533,7 @@ public partial class Figure
             _held[bone] = hold;
             if (slot == Tristinwold.Gameplay.Slot.Weapon) Held = item.Grip;
         }
-        var garb = _garb;
+        var garb = _plainGarb ?? _garb; // from the clothes they came in, so armour taken off is gone again
         if (pack.WornIn(Tristinwold.Gameplay.Slot.Body) is { } armour)
         {
             var tint = new Color(armour.Tint ?? "#8a6a48");
@@ -537,6 +542,8 @@ public partial class Figure
         if (pack.WornIn(Tristinwold.Gameplay.Slot.Head) is { } helm)
             garb = garb with { Outfit = garb.Outfit with { Cap = new Color(helm.Tint ?? (helm.Metal ? "#9a9ea6" : "#5a4a3a")) } };
         if (garb != _garb) Redress(garb);
+        _geared = true;
+        _cloak = pack.WornIn(Tristinwold.Gameplay.Slot.Cloak) is { } cloak ? new Color(cloak.Tint ?? "#5a4a3a") : null;
         Regarment(pack.WornIn(Tristinwold.Gameplay.Slot.Body) is { } worn ? (new Color(worn.Tint ?? "#8a6a48"), worn.Metal) : null,
             pack.WornIn(Tristinwold.Gameplay.Slot.Head) is { } hat ? new Color(hat.Tint ?? (hat.Metal ? "#9a9ea6" : "#5a4a3a")) : null,
             pack.WornIn(Tristinwold.Gameplay.Slot.Head) is { } piece2 ? Garments.HeadOf(piece2.Id, piece2.Look, piece2.Metal) : null);
@@ -546,7 +553,7 @@ public partial class Figure
     void Regarment((Color Tint, bool Metal)? armour, Color? helm, string? helmKind = null)
     {
         foreach (var n in _garments) if (IsInstanceValid(n)) { n.GetParent()?.RemoveChild(n); n.QueueFree(); }
-        _garments = _skeleton is not null && _garb is not null ? Garments.Dress(_skeleton, _garmentLook, _garb.Outfit, _top, armour, helm, _wear, _cut, _kin, _beard, helmKind) : [];
+        _garments = _skeleton is not null && _garb is not null ? Garments.Dress(_skeleton, _garmentLook, _garb.Outfit, _top, armour, helm, _wear, _cut, _kin, _beard, helmKind, _cloak, _geared) : [];
     }
 
     /// <summary>How many kit pieces hang on this body (the self-test counts).</summary>

@@ -44,6 +44,7 @@ public sealed partial class ServerCore
             Name = seen?.Name is { Length: > 0 } name ? name : player,
             Look = seen?.Look ?? "Knight",
             Avatar = seen?.Avatar,
+            Gear = seen?.Gear,
             X = spot?.X ?? seen!.X,
             Y = spot?.Y ?? seen!.Y,
             Z = spot?.Z ?? seen!.Z,

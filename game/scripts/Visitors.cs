@@ -42,6 +42,8 @@ public partial class Visitors : Node3D
     public IReadOnlyList<Tagalong> CompanyOf(string player) => _here.TryGetValue(player, out var v) ? v.Tagalongs : [];
 
     /// <summary>Whether a player's hero is about and in the shadows (for the self-test).</summary>
+    /// <summary>A hero's drawn body here (the self-test looks at what they have on).</summary>
+    public Body? BodyOfForTest(string player) => _here.TryGetValue(player, out var v) ? v.GetChildren().OfType<Body>().FirstOrDefault() : null;
     public bool HiddenForTest(string player) => _here.TryGetValue(player, out var v) && v.Hidden && v.GetChildren().OfType<Body>().All(b => !b.Visible);
 
     /// <summary>The stand-in for a player's hero, if they're about, or asleep about and there to be struck.</summary>
@@ -159,6 +161,7 @@ public partial class Visitors : Node3D
         Body? _figure;
         Label3D? _plate;
         string _look = "", _avatar = "";
+        string? _gear;
         int _beat = -1;
         float _yaw, _speed;
         public Vector3 Target;
@@ -190,7 +193,7 @@ public partial class Visitors : Node3D
         public void Sleep(SleeperView s, double now)
         {
             var first = _figure is null;
-            Take(new Moved(s.Look, s.Avatar, s.Name, s.X, s.Y, s.Z, s.Yaw, 0, null, 0), now);
+            Take(new Moved(s.Look, s.Avatar, s.Name, s.X, s.Y, s.Z, s.Yaw, 0, null, 0, Gear: s.Gear), now);
             _name = s.Name;
             _safe = s.Safe;
             var home = new Vector3(s.X, s.Y, s.Z);
@@ -234,7 +237,7 @@ public partial class Visitors : Node3D
             Heard = now;
             if (!IsInstanceValid(Stand)) AddChild(Stand = Enemy.ForHero(Player, m.Name));
             if (Stand.Stats.Name != m.Name) Stand.Stats.Name = m.Name;
-            if (_figure is null || m.Look != _look || (m.Avatar ?? "") != _avatar) Dress(m);
+            if (_figure is null || m.Look != _look || (m.Avatar ?? "") != _avatar || m.Gear != _gear) Dress(m);
             Target = new Vector3(m.X, m.Y, m.Z);
             _yaw = m.Yaw;
             _speed = m.Speed;
@@ -264,8 +267,10 @@ public partial class Visitors : Node3D
             _plate?.QueueFree();
             _look = m.Look;
             _avatar = m.Avatar ?? "";
+            _gear = m.Gear;
             _figure = Figure.Create(m.Look, Tristinwold.Gameplay.Avatar.Parse(m.Avatar, m.Look));
             AddChild(_figure);
+            if (m.Gear is not null) Wardrobe.Wear(_figure, Wardrobe.PackOf(m.Gear)); // what they wear, as they see it (a game too old to say: its class look)
             var top = Models.Bounds(_figure).End.Y;
             _marked = false;
             _plate = new Label3D
@@ -345,6 +350,7 @@ public partial class Visitors : Node3D
 
         public string Look => _look;
         public string Gear => _gear;
+        public Body? BodyForTest => _body;
         public string PlateText => _plate?.Text ?? "";
         public Vector3 Target => _target;
 
@@ -364,13 +370,7 @@ public partial class Visitors : Node3D
             _body = Body.For(f.Look);
             _body.Scale = Vector3.One * Math.Clamp(f.Size, 0.1f, 20f);
             AddChild(_body);
-            if (_body is Figure figure && _gear.Length > 0)
-            {
-                var pack = new Tristinwold.Gameplay.Pack();
-                foreach (var part in _gear.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                    if (part.Split(':') is [var slot, var id] && Enum.TryParse<Tristinwold.Gameplay.Slot>(slot, out var s)) pack.Worn[s] = id;
-                Wardrobe.Wear(figure, pack);
-            }
+            if (_gear.Length > 0) Wardrobe.Wear(_body, Wardrobe.PackOf(_gear)); // an apprentice in their kit, a wolf in its helm
             var top = Math.Max(0.6f, Models.Bounds(_body).End.Y);
             if (_plate is null)
             {

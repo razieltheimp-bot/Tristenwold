@@ -23,6 +23,26 @@ public static class Wardrobe
 
     static readonly Dictionary<string, Node3D?> Sources = [];
 
+    /// <summary>What's worn, told to other games: "Head:iron_helm,Body:leather_armor" ("" for nothing).</summary>
+    public static string GearText(IReadOnlyDictionary<Slot, string> worn) => string.Join(",", worn.OrderBy(w => w.Key).Select(w => $"{w.Key}:{w.Value}"));
+
+    /// <summary>A pack wearing what another game told (see <see cref="GearText"/>); pieces this game doesn't know are left off.</summary>
+    public static Pack PackOf(string? gear)
+    {
+        var pack = new Pack();
+        foreach (var part in (gear ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (part.IndexOf(':') is var cut and > 0 && Enum.TryParse<Slot>(part[..cut], out var slot) && Items.Get(part[(cut + 1)..]) is { Wearable: true } item)
+                pack.Worn[slot] = item.Id;
+        return pack;
+    }
+
+    /// <summary>Puts what's worn on any body: a figure dresses (<see cref="Wear(Figure, Pack)"/>), a beast wears its helm and barding (<see cref="PetGear"/>).</summary>
+    public static void Wear(Body body, Pack pack)
+    {
+        if (body is Figure f) Wear(f, pack);
+        else PetGear.Wear(body, pack);
+    }
+
     /// <summary>Puts the pack's worn gear on a figure (one built fresh from its look).</summary>
     public static void Wear(Figure f, Pack pack)
     {
@@ -44,6 +64,9 @@ public static class Wardrobe
             Holder(skeleton, bone).AddChild(piece);
             if (slot == Slot.Weapon) f.Held = item.Grip;
         }
+        // A hero wears no cape but the cloak they put on: the class's own (a mage's purple one) comes off without it.
+        if (pack.WornIn(Slot.Cloak) is null)
+            foreach (var m in meshes.Where(m => m.Name.ToString().Contains("_Cape"))) m.Visible = false;
         if (pack.WornIn(Slot.Body) is { Tint: { } tint } armour)
             foreach (var m in meshes.Where(m => m.Visible && (m.Name.ToString().Contains("_Body") || m.Name.ToString().Contains("_Arm") || m.Name.ToString().Contains("_Leg"))))
                 Paint(m, new Color(tint), armour.Metal, armour.Glow);
