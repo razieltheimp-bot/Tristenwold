@@ -916,6 +916,8 @@ public partial class Wagon(Main main, string? horse) : Node3D
     /// <summary>A boiler instead of a horse: the house on wheels, not the cart.</summary>
     public bool Steam { get; init; }
     public bool Moving => _speed > 0.05f;
+    /// <summary>Another player's wagon, drawn here only to be looked at: it goes where it's put, at this pace (the horse walks to it, the wheels turn), and does nothing of itself. Below 0, a wagon of this game's own.</summary>
+    public float Shown { get; set; } = -1;
     readonly List<Node3D> _wheels = [];
     Node3D? _rod;
     float _turned;
@@ -1024,12 +1026,14 @@ public partial class Wagon(Main main, string? horse) : Node3D
 
     public override void _Process(double delta)
     {
+        if (Shown >= 0) _speed = Shown;
         if (Steam)
         {
             _turned += _speed * (float)delta;
             foreach (var wheel in _wheels) wheel.Rotation = new Vector3(-_turned / wheel.Position.Y, 0, 0);
             if (_rod is { } rod) rod.Position = rod.Position with { Y = 1.15f + Mathf.Sin(_turned / 1.15f) * 0.32f, Z = 0.7f + Mathf.Cos(_turned / 1.15f) * 0.32f };
         }
+        if (Shown >= 0) { _horse?.Move(_speed, true, false); return; }
         if (Parked || !Teamed) { _speed = 0; _horse?.Move(0, true, false); return; }
         if (Reins && Goal is null) { DriveFree(delta); return; }
         if (Goal is { } goal) { Drive(goal, delta); return; }

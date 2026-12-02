@@ -103,7 +103,7 @@ public sealed partial class ServerCore
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.RideFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -167,6 +167,7 @@ public sealed partial class ServerCore
         {
             Look = Clip(m.Look, 40), Avatar = m.Avatar is null ? null : Clip(m.Avatar, 400), Name = Clip(m.Name, 40), Clip = m.Clip is null ? null : Clip(m.Clip, 40), Gear = m.Gear is null ? null : Clip(m.Gear, 1200),
             Followers = m.Followers?.Take(MostFollowers).Select(f => f with { Name = Clip(f.Name, 40), Look = Clip(f.Look, 60), Gear = f.Gear is null ? null : Clip(f.Gear, 300) }).ToList(),
+            Ride = m.Ride is not { Kind: not null } r ? null : r with { Kind = Clip(r.Kind, 60), Name = r.Name is null ? null : Clip(r.Name, 40), Size = float.IsFinite(r.Size) ? Math.Clamp(r.Size, 0.1f, 20f) : 1 },
         };
         _sights[player] = where;
         return [new(null, new Seen(player, where), Except: player)];

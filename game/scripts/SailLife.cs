@@ -203,6 +203,8 @@ public partial class OwnVessel(Main main) : Node3D
     /// <summary>Another hero's ship, tied up with a shop aboard: her own name, and nobody at her wheel.</summary>
     public string? Called { get; init; }
     public bool Moored { get; init; }
+    /// <summary>Another hero's ship as she sails, drawn only to be looked at: nothing of her to stand on or bump into (she'd shove whoever she passed).</summary>
+    public bool Ghost { get; init; }
     float _speed;
     double _aground;
     MeshInstance3D? _sail;
@@ -431,6 +433,7 @@ public partial class OwnVessel(Main main) : Node3D
             Solid(new Vector3(1.0f, DeckTop + 1.6f, 1.6f), new Vector3(0.6f, 3.2f, 0.6f));
         }
         AddChild(new Label3D { Text = name, Position = new Vector3(0, 13.4f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
+        if (Ghost) (_solid.CollisionLayer, _solid.CollisionMask) = (0, 0);
     }
 
     public override void _PhysicsProcess(double delta)

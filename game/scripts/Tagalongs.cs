@@ -21,6 +21,7 @@ public partial class Main
         var at = _player.GlobalPosition;
         var list = CompanionBodies
             .Where(e => e.State != EnemyState.Dead && e.LookId.Length > 0 && e.Figure.Visible && e.GlobalPosition.DistanceTo(at) < HeelsRange)
+            .Where(e => !_serverRides || e != _player.Mount) // the beast being ridden goes out as the ride, under the hero
             .OrderBy(e => e.GlobalPosition.DistanceTo(at))
             .Take(ServerCore.MostFollowers)
             .Select(e =>

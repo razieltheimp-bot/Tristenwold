@@ -492,7 +492,7 @@ public partial class Main : Node3D
         var server = _args.GetValueOrDefault("server", "127.0.0.1:7777");
         if (server == "off") { _hud.Toast("Playing alone: no shared world."); return; }
         var password = _args.GetValueOrDefault("password", "");
-        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature]));
+        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature, Wire.RideFeature]));
         _hud.Send = m => _client?.Send(m);
         _client.Start();
     }
@@ -735,7 +735,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
@@ -847,7 +847,7 @@ public partial class Main : Node3D
         if (_client?.Status == ClientStatus.Connected && _clock - _lastMoved > 0.2)
         {
             _lastMoved = _clock;
-            var report = _player.Report() with { Followers = FollowersNow() };
+            var report = _player.Report() with { Followers = FollowersNow(), Ride = RidingNow() };
             var followers = FollowersKey(report.Followers);
             if (report with { Followers = null } != _told || followers != _toldFollowers || _clock - _lastTold > 5)
             {

@@ -38,6 +38,10 @@ public partial class Visitors : Node3D
 
     public Vector3? Where(string player) => _here.TryGetValue(player, out var v) ? v.Target : null;
 
+    /// <summary>What another player's hero is riding, as this game draws it, and what kind (for the self-test).</summary>
+    public (Node3D? Vehicle, string Kind) RideOfForTest(string player) => _here.TryGetValue(player, out var v) ? (v.Vehicle, v.RideKind) : (null, "");
+    public Vector3? FigureAtForTest(string player) => _here.TryGetValue(player, out var v) ? v.GlobalPosition : null;
+
     /// <summary>Another player's company, as this game draws it (for the self-test).</summary>
     public IReadOnlyList<Tagalong> CompanyOf(string player) => _here.TryGetValue(player, out var v) ? v.Tagalongs : [];
 
@@ -123,7 +127,7 @@ public partial class Visitors : Node3D
     {
         if (!_here.TryGetValue(player, out var v))
         {
-            v = new Visitor { Name = $"Visitor_{player}", Player = player };
+            v = new Visitor { Name = $"Visitor_{player}", Player = player, Host = GetParent() as Main };
             _here[player] = v;
             AddChild(v);
             v.Position = new Vector3(where.X, where.Y, where.Z);
@@ -168,6 +172,8 @@ public partial class Visitors : Node3D
         public double Heard;
         public string Player = "";
         public Enemy Stand = null!;
+        /// <summary>The game, for what a ride needs to be built (a skyboat, a ship, a wagon).</summary>
+        public Main? Host;
         bool _marked;
         /// <summary>In the shadows: not drawn, no name over them, and not there to be struck.</summary>
         public bool Hidden;
@@ -245,6 +251,7 @@ public partial class Visitors : Node3D
             Hidden = m.Hidden;
             (Safe, Down) = (m.Safe, m.Down);
             Company(Hidden ? null : m.Followers);
+            Aboard(Hidden || Asleep ? null : m.Ride);
             if (_figure is not null) _figure.Visible = !Hidden;
             if (_plate is not null) _plate.Visible = !Hidden;
             if (m.Clip is { } clip && m.Beat != _beat)
@@ -271,6 +278,7 @@ public partial class Visitors : Node3D
             _figure = Figure.Create(m.Look, Tristinwold.Gameplay.Avatar.Parse(m.Avatar, m.Look));
             AddChild(_figure);
             if (m.Gear is not null) Wardrobe.Wear(_figure, Wardrobe.PackOf(m.Gear)); // what they wear, as they see it (a game too old to say: its class look)
+            if (Vehicle is not null) _figure.Seat(Seated(RideKind));
             var top = Models.Bounds(_figure).End.Y;
             _marked = false;
             _plate = new Label3D
@@ -309,10 +317,82 @@ public partial class Visitors : Node3D
             }
             else moved = 0;
             Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _yaw, (float)Math.Min(1, delta * 10)), 0);
+            if (Vehicle is not null) { Carry(delta); moved = far = 0; } // aboard, the figure goes where the ride goes
             _figure?.Move(Math.Min(moved, Math.Max(_speed, 0.5f) * 1.2f) is var pace2 && far > 0.05f ? Math.Max(pace2, 0.6f) : 0, true, false);
             // What's struck is where they last said they were, not the figure easing along behind them.
             if (IsInstanceValid(Stand)) Stand.GlobalPosition = Target;
             foreach (var t in _company) t.Ease(delta);
+        }
+
+        // ---- what they ride ----------------------------------------------------------------------
+
+        /// <summary>What they're riding, drawn here only to be looked at (nobody here steers it), and what kind it is.</summary>
+        public Node3D? Vehicle;
+        public string RideKind = "";
+        Vector3 _rideTarget, _seat;
+        float _rideYaw, _rideSpeed;
+
+        /// <summary>
+        /// Their ride as they last said: built when they take it, gone when they get off, and otherwise told where to go.
+        /// Where they sit on it is kept as a place on the ride itself, so the two go along together however each is eased.
+        /// </summary>
+        void Aboard(Ride? r)
+        {
+            if (r is null || Host is null)
+            {
+                if (Vehicle is not null) { Vehicle.QueueFree(); Vehicle = null; RideKind = ""; _figure?.Seat(false); }
+                return;
+            }
+            var at = new Vector3(r.X, r.Y, r.Z);
+            if (Vehicle is null || r.Kind != RideKind)
+            {
+                Vehicle?.QueueFree();
+                Vehicle = Build(Host, r);
+                RideKind = r.Kind;
+                if (Vehicle is null) { RideKind = ""; return; }
+                Vehicle.TopLevel = true; // placed in the world, not after the figure
+                AddChild(Vehicle);
+                Vehicle.GlobalPosition = at;
+                Vehicle.Rotation = new Vector3(0, r.Yaw, 0);
+                _figure?.Seat(Seated(r.Kind));
+            }
+            (_rideTarget, _rideYaw, _rideSpeed) = (at, r.Yaw, r.Speed);
+            // Where the hero is on it, from the ride's own point of view: at the helm, on the box, in the saddle.
+            _seat = new Basis(Vector3.Up, r.Yaw).Inverse() * (Target - at);
+        }
+
+        /// <summary>The ride eased toward where it was last said to be, and the figure kept in its seat on it.</summary>
+        void Carry(double delta)
+        {
+            var v = Vehicle!;
+            var gap = _rideTarget - v.GlobalPosition;
+            var far = gap.Length();
+            if (far > 60) v.GlobalPosition = _rideTarget; // too far behind to catch up (a skyboat flies fast): just be there
+            else if (far > 0.02f) v.GlobalPosition += gap / far * Math.Min(far, Math.Max(_rideSpeed, far * 3) * (float)delta);
+            v.Rotation = new Vector3(0, Mathf.LerpAngle(v.Rotation.Y, _rideYaw, (float)Math.Min(1, delta * 6)), 0);
+            if (v is Wagon w) w.Shown = far > 0.05f ? Math.Max(_rideSpeed, far * 3) : 0;
+            else if (v is Body b) b.Move(far > 0.05f ? Math.Max(_rideSpeed, far * 3) : 0, true, false);
+            Position = v.GlobalPosition + v.GlobalTransform.Basis.Orthonormalized() * _seat;
+        }
+
+        static bool Seated(string kind) => !kind.StartsWith("ship");
+
+        /// <summary>What a kind of ride is drawn as: the skyboat, a ship tied up (nobody at her wheel here), a wagon, a beast.</summary>
+        static Node3D? Build(Main host, Ride r)
+        {
+            var parts = r.Kind.Split(':');
+            switch (parts[0])
+            {
+                case "skyboat": return new Skyboat(host) { Name = "Ride" };
+                case "ship": return new OwnVessel(host) { Name = "Ride", Called = r.Name ?? "", Moored = true, Ghost = true };
+                case "wagon": return new Wagon(host, null) { Name = "Ride", Steam = parts.Contains("steam"), Shown = 0 };
+                case "mount" when parts.Length > 1 && parts[1].Length > 0:
+                    var beast = Body.For(parts[1]);
+                    beast.Name = "Ride";
+                    beast.Scale = Vector3.One * Math.Clamp(r.Size, 0.1f, 20f);
+                    return beast;
+                default: return null; // something this game doesn't know how to draw: the hero alone, as before
+            }
         }
 
         /// <summary>Their pets, apprentices and the rest, walking along with them: one body each, kept from word to word.</summary>
