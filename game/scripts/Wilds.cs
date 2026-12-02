@@ -145,6 +145,7 @@ public partial class Wilds(Main main, WorldGen world, Terrain terrain) : Node
                 look: herd.Riders && !young ? $"rider:{kind.Id}" : null);
             WildBrain.Give(main, e);
             e.Roam = (float)herd.Roam;
+            e.Herd = herd.Id; // drifts about its range with the rest of the herd
             (e.Faction, e.Foe, e.Allied) = (herd.Faction, herd.Foe, herd.Allied);
             if (herd.Name is { } name) { e.Stats.Name = name; e.RefreshPlate(); }
             if (herd.Riders && !young) { e.Stats.Name = Dragons.KnightName(WorldGen.StableHash(herd.Id) + i); e.RefreshPlate(); }

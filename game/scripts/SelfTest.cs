@@ -117,6 +117,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--humans-only")) { await HumansTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--cartoon-only")) { await CartoonTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--trees-only")) { await TreesTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--beasts-only")) { await BeastsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--poise-only")) { await PoiseTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--ageing-only")) { await AgeingTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--wild-only")) { await StrangeWildsTest(); Finish(0); return; }
@@ -6989,7 +6990,8 @@ public partial class SelfTest(Main main) : Node
         figure.QueueFree();
         // The townsfolk already standing about are these bodies too.
         var people = main.Locals.Count(p => p.Figure.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().Any(s => s.Name == "GeneralSkeleton"));
-        Check(people > 10, $"{people} of Tristinwold's people wear real bodies (the rest are figures no body was made for)");
+        // (Only if the town was made with realistic people on: by default it's the cartoon figures, at any graphics setting.)
+        Check(!was || people > 10, $"{people} of Tristinwold's people wear real bodies (the rest are figures no body was made for)");
         // The hero, as they made themselves: a real body picked by people, sex and age, dressed from the sheet.
         var made = Avatar.For("Ranger") with { Race = "elf", Sex = "Female", Age = "Adult", Face = "Dark", Eyes = "Green", Style = "Ponytail01", Hair = "Blond", Outfit = "Crimson", Height = "Tall", Build = "Slim" };
         var hero = Figure.Create("Ranger", made);

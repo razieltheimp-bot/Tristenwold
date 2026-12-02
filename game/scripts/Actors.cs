@@ -106,8 +106,11 @@ public abstract partial class Fighter : CharacterBody3D
     }
 
     /// <summary>How quickly a body gets up to speed, and how quickly it stops (metres a second, each second):
-    /// quick enough to feel sharp, slow enough that it has weight. Less in the air, and in water.</summary>
-    const float Speeding = 28, Stopping = 40, AirControl = 0.3f;
+    /// quick enough to feel sharp, slow enough that it has weight. Less in the air, and in water. A beast's
+    /// depends on its size (see Enemy).</summary>
+    protected virtual float Speeding => 28;
+    protected virtual float Stopping => 40;
+    const float AirControl = 0.3f;
 
     /// <summary>Seconds left of a leap up out of the water, when the water doesn't hold them back (see <see cref="Breach"/>).</summary>
     double _breaching;
@@ -815,19 +818,7 @@ public partial class Enemy : Fighter
                 break;
 
             case EnemyState.Idle:
-                _wanderTimer -= delta;
-                if (_wanderTimer <= 0)
-                {
-                    _wanderTimer = 3 + _rng.NextDouble() * 4;
-                    // Now and then a beast at its ease makes its noise (a grunt, a bleat, a creak); people mostly keep their own counsel.
-                    if (Figure is not Tristinwold.Game.Figure && !Friendly && _rng.Chance(0.12) && Voices.Has(Voices.Of(Kind), "idle")) Voice("idle", -8);
-                    _wanderTo = Home + new Vector3((float)(_rng.NextDouble() * 2 - 1) * Roam, 0, (float)(_rng.NextDouble() * 2 - 1) * Roam);
-                    var (wx, wz) = Northwood.OutOfTrunks(_wanderTo.X, _wanderTo.Z); // never into one of Hollowheart's great trees
-                    _wanderTo = _wanderTo with { X = (float)wx, Z = (float)wz };
-                }
-                var toWander = _wanderTo - GlobalPosition;
-                toWander.Y = 0;
-                if (toWander.Length() > 0.5f) move = toWander.Normalized() * speed * 0.3f;
+                move = Wandering(delta, speed);
                 break;
 
             case EnemyState.Fighting when _target is null && _rival is not null:
@@ -913,11 +904,140 @@ public partial class Enemy : Fighter
         }
         else if (_boat is null) _shoreWait = 0;
         if (CanFly && Leader is null) move = Fly(move, speed, bulk, delta);
-        if (State != EnemyState.Fighting || Airborne) FaceAlong(move, delta);
+        if (_resting && State != EnemyState.Idle) { _strolling = false; Rest(false); } // a fight or a fright brings its head up
+        // On its own on foot and not fighting, it turns no quicker than its size lets it and goes the way it faces (see
+        // Turn); in a fight, following a hero, in the air or in a boat it turns as it always has.
+        if (State != EnemyState.Fighting && Leader is null && !Airborne && _altitude <= 0 && _boat is null) move = Turn(move, delta);
+        else if (State != EnemyState.Fighting || Airborne) FaceAlong(move, delta);
         if (_boat is not null) Row(delta, move);
         else if (Airborne || _altitude > 0) Hover(delta, move);
         else FallAndSlide(delta, move);
         Figure.Move(_boat is null ? GroundSpeed : 0, (IsOnFloor() || _boat is not null) && !Airborne, Swimming && _boat is null);
+    }
+
+    // ---- at its ease: walking, stopping, grazing, keeping with the herd --------------------------------------------
+
+    bool _strolling, _resting;
+    double _rest;
+
+    /// <summary>The herd it runs with (the wilds' herd id): its members drift about their range together.</summary>
+    public string? Herd { get; set; }
+
+    /// <summary>Where each herd is drifting to just now, where it started from, and till when (seconds on the clock).</summary>
+    static readonly Dictionary<string, (Vector3 Centre, Vector3 Origin, double Until)> HerdPlans = [];
+
+    /// <summary>The beasts that put their heads down to graze when they stop.</summary>
+    static readonly HashSet<string> Grazers = ["deer", "wild_horse", "horse", "cow", "sheep", "pig", "mountain_goat", "aurochs", "hare", "boar"];
+
+    /// <summary>Stopped a while between walks (for tests).</summary>
+    public bool Resting => !_strolling;
+
+    /// <summary>
+    /// At its ease: it walks to a spot, easing in as it nears it, and stops there a while (a grazer with its head down,
+    /// anything else looking about) before choosing another. One of a herd chooses its spots about where the herd is
+    /// drifting to, so a herd moves over its range together, loosely, each in its own time.
+    /// </summary>
+    Vector3 Wandering(double delta, float speed)
+    {
+        if (!_strolling)
+        {
+            if ((_rest -= delta) > 0) return Vector3.Zero;
+            // Now and then a beast at its ease makes its noise (a grunt, a bleat, a creak); people mostly keep their own counsel.
+            if (Figure is not Tristinwold.Game.Figure && !Friendly && _rng.Chance(0.12) && Voices.Has(Voices.Of(Kind), "idle")) Voice("idle", -8);
+            _wanderTo = NextSpot();
+            _strolling = true;
+            _wanderTimer = 6 + 2 * Roam / Math.Max(0.5f, speed * 0.3f); // gives up on a spot it can't get to
+            Rest(false);
+        }
+        var to = _wanderTo - GlobalPosition;
+        to.Y = 0;
+        var far = to.Length();
+        if (far < 0.6f || (_wanderTimer -= delta) <= 0)
+        {
+            _strolling = false;
+            _rest = Figure is Tristinwold.Game.Figure ? 1.5 + _rng.NextDouble() * 4 : 3 + _rng.NextDouble() * 6;
+            Rest(true);
+            return Vector3.Zero;
+        }
+        // At its ease a beast goes at its own walking pace (as its walk was made to be played), if that's slower.
+        var pace = speed * 0.3f;
+        if (Figure is Creature c && c.NaturalSpeed("Walk") is > 0.2f and var walking) pace = Math.Min(pace, walking * 1.15f);
+        return to / far * pace * Mathf.Clamp(far / 1.5f, 0.4f, 1);
+    }
+
+    /// <summary>Where to walk to next: anywhere in its range, or for one of a herd, near where the herd is drifting.</summary>
+    Vector3 NextSpot()
+    {
+        var (centre, spread) = (Home, Roam);
+        if (Herd is { } herd && Roam > 5)
+        {
+            var now = Time.GetTicksMsec() / 1000.0;
+            if (!HerdPlans.TryGetValue(herd, out var plan) || plan.Until < now)
+            {
+                var origin = plan.Until > 0 ? plan.Origin : Home;
+                var from = plan.Until > 0 ? plan.Centre : Home;
+                var next = from + new Vector3((float)(_rng.NextDouble() * 2 - 1), 0, (float)(_rng.NextDouble() * 2 - 1)) * Roam * 0.5f;
+                if ((next - origin).Length() > Roam * 0.7f) next = origin + (next - origin).Normalized() * Roam * 0.7f; // not off out of its range
+                HerdPlans[herd] = plan = (next, origin, now + 20 + _rng.NextDouble() * 20);
+            }
+            (centre, spread) = (plan.Centre, Math.Min(Roam * 0.35f, 6) + 2);
+        }
+        var spot = centre + new Vector3((float)(_rng.NextDouble() * 2 - 1) * spread, 0, (float)(_rng.NextDouble() * 2 - 1) * spread);
+        var (wx, wz) = Northwood.OutOfTrunks(spot.X, spot.Z); // never into one of Hollowheart's great trees
+        return spot with { X = (float)wx, Z = (float)wz };
+    }
+
+    /// <summary>Stopping: a grazer mostly puts its head down, anything else may look off somewhere. Setting off, it looks ahead again.</summary>
+    void Rest(bool resting)
+    {
+        _resting = resting;
+        if (Figure is not Creature { Footing: { } footing }) return;
+        footing.Graze = resting && Grazers.Contains(Kind.Id) && _rng.Chance(0.75) ? 1 : 0;
+        var a = _rng.NextDouble() * Mathf.Tau;
+        footing.GlanceAt = resting && footing.Graze == 0 && _rng.Chance(0.6)
+            ? GlobalPosition + new Vector3((float)Math.Cos(a) * 8, 1, (float)Math.Sin(a) * 8) : null;
+    }
+
+    /// <summary>Where it's walking to (or last walked to), and where its herd is drifting (for tests).</summary>
+    public Vector3 WanderingTo => _wanderTo;
+    public static Vector3? HerdHeading(string herd) => HerdPlans.TryGetValue(herd, out var plan) ? plan.Centre : null;
+
+    /// <summary>Sends it walking to a spot now, as it would at its ease (for tests).</summary>
+    public void StrollTo(Vector3 to)
+    {
+        (_wanderTo, _strolling, _wanderTimer, _rest) = (to, true, 60, 0);
+        Rest(false);
+    }
+
+    /// <summary>How big a body it is to turn and get going: its height, as drawn.</summary>
+    float Heft => Math.Max(0.3f, (float)Kind.Height * Bulk);
+
+    /// <summary>How quickly it can turn, in radians a second: a rat in a blink, a horse in a second or so, a great dragon slowly.</summary>
+    public float TurnRate => Mathf.Clamp(5.5f / MathF.Sqrt(Heft), 0.9f, 8);
+
+    /// <summary>A beast gets going and pulls up by its size: a fox darts, a bull takes a few strides. People as everyone does.</summary>
+    protected override float Speeding => Figure is Tristinwold.Game.Figure ? base.Speeding
+        : Math.Min(28, Mathf.Clamp(26 / MathF.Pow(Heft, 0.8f), 4, 28) * (State == EnemyState.Fighting ? 1.5f : 1));
+    protected override float Stopping => Figure is Tristinwold.Game.Figure ? base.Stopping : Math.Min(40, Speeding * 1.4f);
+
+    /// <summary>
+    /// Turns toward where it's going no faster than <see cref="TurnRate"/>, and goes the way it's facing: well off its
+    /// heading it turns where it stands, a little off it walks on round in an arc, slower the sharper the turn. No
+    /// more sliding sideways while the body comes round.
+    /// </summary>
+    Vector3 Turn(Vector3 move, double delta)
+    {
+        var flat = move with { Y = 0 };
+        var want = flat.Length();
+        if (want < 0.05f) return move;
+        var target = Mathf.Atan2(-flat.X, -flat.Z);
+        var step = TurnRate * (float)delta;
+        var off = Mathf.Wrap(target - Rotation.Y, -Mathf.Pi, Mathf.Pi);
+        Rotation = Rotation with { Y = Rotation.Y + Mathf.Clamp(off, -step, step) };
+        off = Mathf.Wrap(target - Rotation.Y, -Mathf.Pi, Mathf.Pi);
+        var pace = Mathf.Clamp(1 - (Mathf.Abs(off) - 0.35f) / 0.85f, 0, 1); // full ahead within 20 degrees, none past 70
+        var facing = new Vector3(-Mathf.Sin(Rotation.Y), 0, -Mathf.Cos(Rotation.Y));
+        return facing * want * pace + Vector3.Up * move.Y;
     }
 
     // ---- boats: what bandits and deviants take to the water in ------------------------------------------------------

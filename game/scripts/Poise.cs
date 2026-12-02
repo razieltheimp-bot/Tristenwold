@@ -50,11 +50,41 @@ public static class Poise
             "bn_head", Vector3.Up, "bn_tail", "bn_tail_end"),
         ["goblin.glb"] = new([new("upperleg_L", "lowerleg_L", Mark: "foot_L"), new("upperleg_R", "lowerleg_R", Mark: "foot_R")], "head", Vector3.Up),
         ["troll.glb"] = new([new("thigh.L", "shin.L", "foot.L"), new("thigh.R", "shin.R", "foot.R")]),
+        // The rest of the common beasts, each leg from the shoulder or hip to the wrist or hock (read from the models'
+        // own bones: the muzzle's way in the head bone's frame measured against the body's length at rest).
+        ["bear.glb"] = new(
+            [new("Ursidae_Arm_L", "Ursidae_Forearm_L", "Ursidae_Paw_L"), new("Ursidae_Arm_R", "Ursidae_Forearm_R", "Ursidae_Paw_R"),
+             new("Ursidae_Foreleg_L", "Ursidae_Shin_L", "Ursidae_Ankle_L"), new("Ursidae_Foreleg_R", "Ursidae_Shin_R", "Ursidae_Ankle_R")],
+            "Ursidae_Head", Vector3.Up),
+        // Quaternius's dog and cat share a rig: facing along +X, so their left is -Z.
+        ["dog.glb"] = new(
+            [new("Bone.017", "Bone.018", "Bone.019"), new("Bone.014", "Bone.015", "Bone.016"),
+             new("Bone.008", "Bone.009", "Bone.010"), new("Bone.011", "Bone.012", "Bone.013")],
+            "Bone.003", Vector3.Up, "Bone.004", "Bone.007"),
+        ["tiger.glb"] = new(Quad("front.L", "front.R", "back.L", "back.R", l => ($"leg_{l[..^2]}_top{l[^2..]}", $"leg_{l[..^2]}_mid{l[^2..]}", $"leg_{l[..^2]}_bot{l[^2..]}")),
+            "head", Vector3.Down, "tail.1", "tail.7"),
+        ["lioness.glb"] = new(
+            [new("Horse_L_UpperArm", "Horse_L_Forearm", "Horse_L_Hand"), new("Horse_R_UpperArm", "Horse_R_Forearm", "Horse_R_Hand"),
+             new("Horse_L_Thigh", "Horse_L_Calf", "Horse_L_Foot"), new("Horse_R_Thigh", "Horse_R_Calf", "Horse_R_Foot")],
+            "Horse_Head", Vector3.Down, "Horse_Tail", "Horse_Tail1"),
+        ["goat.glb"] = new(
+            [new("thigh_front_l", "calf_front_l", "foot_front_l"), new("thigh_front_r", "calf_front_r", "foot_front_r"),
+             new("thigh_back_l", "calf_back_l", "foot_back_l"), new("thigh_back_r", "calf_back_r", "foot_back_r")],
+            "head", new Vector3(0, 0.88f, -0.47f), "tail", "tail"),
+        ["bull.glb"] = new(
+            [new("Bovidae_FrontThigh_L", "Bovidae_FrontCalf_left", "Bovidae_FrontFoot_left"), new("Bovidae_FrontThigh_R", "Bovidae_FrontCalf_right", "Bovidae_FrontFoot_right"),
+             new("Bovidae_RearThigh_L", "Bovidae_RearCalf_left", "Bovidae_RearFoot_left"), new("Bovidae_RearThigh_R", "Bovidae_RearCalf_right", "Bovidae_RearFoot_right")],
+            "Bovidae_Head", new Vector3(0, 0.91f, -0.42f), "Bovidae_Tail", "Bovidae_TailTip"),
+        ["fox_arctic.glb"] = new(
+            [new("Fox_FrontLeg1_L", "Fox_FrontLeg2_L", "Fox_FrontLeg3_L"), new("Fox_FrontLeg1_R", "Fox_FrontLeg2_R", "Fox_FrontLeg3_R"),
+             new("Fox_BackLeg1_L", "Fox_BackLeg2_L", "Fox_BackLeg3_L"), new("Fox_Fox_BackLeg1_R", "Fox_BackLeg2_R", "Fox_BackLeg3_R")], // the model's own spelling
+            "Fox_head", new Vector3(0, 0.79f, -0.61f), "Fox_Tail1", "Fox_Tail4"),
     };
 
     static readonly Dictionary<string, string> Same = new()
     {
         ["ice_wolf.glb"] = "wolf.glb", ["fox.glb"] = "wolf.glb", ["cow.glb"] = "horse.glb", ["sheep.glb"] = "horse.glb", ["pig.glb"] = "horse.glb",
+        ["mastiff.glb"] = "wolf.glb", ["bear_black.glb"] = "bear.glb", ["bear_white.glb"] = "bear.glb", ["cat.glb"] = "dog.glb",
     };
 
     public static Rig? For(string file) => Rigs.GetValueOrDefault(Same.GetValueOrDefault(file) ?? file);
@@ -102,6 +132,12 @@ public partial class Footing(Body body, Node3D model, Skeleton3D skeleton, Poise
 
     /// <summary>Whoever the creature looks at (the hero, usually); null and it looks where its clip says.</summary>
     public Node3D? Watching { get; set; }
+
+    /// <summary>With nobody near to look at: how far its head is down to the grass in front of it (0 to 1), as a grazer stopped a while.</summary>
+    public float Graze { get; set; }
+
+    /// <summary>With nobody near to look at: a spot it looks off at, stopped a while (a sound in the trees).</summary>
+    public Vector3? GlanceAt { get; set; }
     public float WatchRange { get; set; } = 14;
 
     /// <summary>How far each foot was moved to meet the ground last frame (for the self-test).</summary>
@@ -271,23 +307,32 @@ public partial class Footing(Body body, Node3D model, Skeleton3D skeleton, Poise
         var want = 0f;
         var goal = Quaternion.Identity;
         var pose = skeleton.GetBoneGlobalPose(_head);
+        var ahead = -body.GlobalTransform.Basis.Z;
+        Vector3? at = null;
         if (who is not null && IsInstanceValid(who) && !who.IsAncestorOf(body)) // never the hero's own beast form, looking at itself
         {
             var to = who.GlobalPosition - here;
-            var ahead = -body.GlobalTransform.Basis.Z;
-            if (to.Length() < WatchRange && to.Normalized().Dot(ahead) > -0.2f)
+            if (to.Length() < WatchRange && to.Normalized().Dot(ahead) > -0.2f) (at, want) = (who.GlobalPosition + Vector3.Up * 1.4f, 1);
+        }
+        // Nobody about: the grass in front of it, for a grazer with its head down, or wherever it's looking off at.
+        if (at is null && Graze > 0)
+        {
+            var eye = toWorld * pose.Origin;
+            var grass = eye + ahead * Mathf.Max(0.6f, (eye.Y - here.Y) * 0.8f);
+            (at, want) = (grass with { Y = City.FloorAt(grass) }, Graze);
+        }
+        else if (at is null && GlanceAt is { } spot && (spot - here).Normalized().Dot(ahead) > -0.2f) (at, want) = (spot, 0.8f);
+        if (at is { } point)
+        {
+            var eye = toWorld * pose.Origin;
+            var dir = toWorld.Basis.Inverse() * (point - eye); // into skeleton space
+            var local = (pose.Basis.Inverse() * dir).Normalized(); // and into the head's own
+            var forward = MuzzleAxis; // which way the muzzle runs, in the head bone's own frame
+            var angle = forward.AngleTo(local);
+            if (angle > 0.01f)
             {
-                want = 1;
-                var eye = toWorld * pose.Origin;
-                var dir = toWorld.Basis.Inverse() * (who.GlobalPosition + Vector3.Up * 1.4f - eye); // into skeleton space
-                var local = (pose.Basis.Inverse() * dir).Normalized(); // and into the head's own
-                var forward = MuzzleAxis; // which way the muzzle runs, in the head bone's own frame
-                var angle = forward.AngleTo(local);
-                if (angle > 0.01f)
-                {
-                    var axis = forward.Cross(local).Normalized();
-                    goal = new Quaternion(axis, Mathf.Min(angle, Mathf.DegToRad(60)));
-                }
+                var axis = forward.Cross(local).Normalized();
+                goal = new Quaternion(axis, Mathf.Min(angle, Mathf.DegToRad(60)));
             }
         }
         _gazing = Mathf.MoveToward(_gazing, want, 0.04f);

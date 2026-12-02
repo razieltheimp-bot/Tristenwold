@@ -1481,7 +1481,7 @@ public partial class Creature : Animal
     /// <param name="yaw">Degrees to turn the model so its head points forward (models face different ways).</param>
     public static Creature? Create(string file, float height, Color? tint = null, string? coat = null, bool metallic = false, string? glow = null, float yaw = 180)
     {
-        var c = new Creature();
+        var c = new Creature { _file = file };
         if (!c.Load(file, height, yaw: yaw)) return null;
         c.Footing = Poise.Attach(c, c.Model, file);
         if (tint is { } t) Models.Tint(c.Model, t);
@@ -1598,9 +1598,128 @@ public partial class Creature : Animal
         _speed = speed;
         if (Dead || _busy > 0) return;
         if (_flying) { Play("Idle", 0.5f); return; } // legs tucked, the wings do the work
-        if (speed > 4.5f && Has("Run")) Play("Run", Mathf.Clamp(speed / 7f, 0.6f, 1.6f));
-        else if (speed > 0.3f) Play("Walk", Mathf.Clamp(speed / 2f, 0.6f, 2f));
-        else Play("Idle");
+        var (walk, run) = (NaturalSpeed("Walk"), Has("Run") ? NaturalSpeed("Run") : 0);
+        if (walk <= 0)
+        {
+            // A clip that couldn't be measured: as it always was.
+            if (speed > 4.5f && Has("Run")) Play("Run", Mathf.Clamp(speed / 7f, 0.6f, 1.6f));
+            else if (speed > 0.3f) Play("Walk", Mathf.Clamp(speed / 2f, 0.6f, 2f));
+            else Play("Idle");
+            return;
+        }
+        // The feet keep pace with the ground: each clip is played as fast as the body is going over the ground, for
+        // the distance one of its strides carries a body this size. It breaks into a run about halfway between its
+        // walk and its run, and drops back to a walk a little below that, so it doesn't flicker between the two.
+        var runFrom = run > walk ? (walk + run) / 2 : float.MaxValue;
+        var running = run > walk && (speed > runFrom * 1.05f || _playing == "Run" && speed > runFrom * 0.85f);
+        if (speed < 0.15f) Play("Idle");
+        else if (running) Play("Run", Mathf.Clamp(speed / run, 0.3f, 2.5f));
+        else Play("Walk", Mathf.Clamp(speed / walk, 0.25f, 3f));
+    }
+
+    string _file = "";
+    Skeleton3D? _skeleton;
+
+    /// <summary>The clip playing, and how fast (for tests).</summary>
+    public (string Clip, float Rate) Playing => (_playing, (float)(_anim?.SpeedScale ?? 0));
+
+    /// <summary>
+    /// How far one cycle of each model's clips carries its body, in the skeleton's own measure, and the share of the
+    /// cycle each foot is down: measured once per model from the clip itself (see <see cref="Measure"/>).
+    /// </summary>
+    static readonly Dictionary<(string File, string Clip), float> Strides = [];
+
+    /// <summary>How fast a clip carries this body over the ground at its own pace, in metres a second, at the size it's drawn now (0: not known).</summary>
+    public float NaturalSpeed(string clip)
+    {
+        _skeleton ??= Model.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (_anim is null || !Has(clip) || _skeleton is not { } skeleton) return 0;
+        if (!Strides.TryGetValue((_file, clip), out var stride)) Strides[(_file, clip)] = stride = Measure(skeleton, _anim.GetAnimation(clip));
+        var length = _anim.GetAnimation(clip).Length;
+        if (stride <= 0 || length <= 0) return 0;
+        var size = IsInsideTree() ? skeleton.GlobalTransform.Basis.Scale : Scale * Model.Scale * SkeletonScale(skeleton);
+        return stride * (size.X + size.Z) / 2 / (float)length;
+    }
+
+    /// <summary>The scale from the model's root down to its skeleton (some armatures are scaled in the file).</summary>
+    Vector3 SkeletonScale(Skeleton3D skeleton)
+    {
+        var scale = Vector3.One;
+        for (Node? n = skeleton; n is not null && n != Model; n = n.GetParent())
+            if (n is Node3D n3) scale *= n3.Scale;
+        return scale;
+    }
+
+    /// <summary>
+    /// How far a body goes in one cycle of a clip, in the skeleton's measure. The feet are the bones that come down to
+    /// the lowest the clip reaches; while one is down it's planted, and the body passes over it by as far as the foot
+    /// slides back under the body, so a cycle carries the body that far over the share of the cycle the foot is down.
+    /// A clip that moves its root along (root motion) is measured by how far the root goes instead.
+    /// </summary>
+    static float Measure(Skeleton3D s, Animation a)
+    {
+        var n = s.GetBoneCount();
+        if (n == 0 || a.Length <= 0) return 0;
+        var (pos, rot, scl) = (new int[n], new int[n], new int[n]);
+        Array.Fill(pos, -1); Array.Fill(rot, -1); Array.Fill(scl, -1);
+        for (var t = 0; t < a.GetTrackCount(); t++)
+        {
+            var bone = s.FindBone(a.TrackGetPath(t).GetConcatenatedSubNames());
+            if (bone < 0) continue;
+            switch (a.TrackGetType(t))
+            {
+                case Animation.TrackType.Position3D: pos[bone] = t; break;
+                case Animation.TrackType.Rotation3D: rot[bone] = t; break;
+                case Animation.TrackType.Scale3D: scl[bone] = t; break;
+            }
+        }
+        const int Samples = 32;
+        var at = new Vector3[n, Samples];
+        for (var k = 0; k < Samples; k++)
+        {
+            var time = a.Length * k / Samples;
+            var global = new Transform3D[n];
+            var done = new bool[n];
+            Transform3D Pose(int b)
+            {
+                if (done[b]) return global[b];
+                var rest = s.GetBoneRest(b);
+                var local = new Transform3D(
+                    new Basis(rot[b] >= 0 ? a.RotationTrackInterpolate(rot[b], time) : rest.Basis.GetRotationQuaternion())
+                        * Basis.FromScale(scl[b] >= 0 ? a.ScaleTrackInterpolate(scl[b], time) : rest.Basis.Scale),
+                    pos[b] >= 0 ? a.PositionTrackInterpolate(pos[b], time) : rest.Origin);
+                var parent = s.GetBoneParent(b);
+                global[b] = parent >= 0 ? Pose(parent) * local : local;
+                done[b] = true;
+                return global[b];
+            }
+            for (var b = 0; b < n; b++) at[b, k] = Pose(b).Origin;
+        }
+        var (low, high) = (float.MaxValue, float.MinValue);
+        foreach (var p in at) (low, high) = (Math.Min(low, p.Y), Math.Max(high, p.Y));
+        var tall = high - low;
+        if (tall <= 0) return 0;
+        // The body's length runs along whichever level axis its bones spread furthest along.
+        var (minX, maxX, minZ, maxZ) = (float.MaxValue, float.MinValue, float.MaxValue, float.MinValue);
+        foreach (var p in at) (minX, maxX, minZ, maxZ) = (Math.Min(minX, p.X), Math.Max(maxX, p.X), Math.Min(minZ, p.Z), Math.Max(maxZ, p.Z));
+        var alongX = maxX - minX > maxZ - minZ;
+        float Along(Vector3 p) => alongX ? p.X : p.Z;
+        var strides = new List<float>();
+        for (var b = 0; b < n; b++)
+        {
+            var (bottom, back, front) = (float.MaxValue, float.MaxValue, float.MinValue);
+            for (var k = 0; k < Samples; k++) (bottom, back, front) = (Math.Min(bottom, at[b, k].Y), Math.Min(back, Along(at[b, k])), Math.Max(front, Along(at[b, k])));
+            if (bottom > low + tall * 0.08f) continue; // not a foot: never comes down to the ground
+            var down = 0;
+            for (var k = 0; k < Samples; k++) if (at[b, k].Y < bottom + tall * 0.04f) down++;
+            strides.Add((front - back) / Mathf.Clamp(down / (float)Samples, 0.3f, 0.8f));
+        }
+        var root = Enumerable.Range(0, n).FirstOrDefault(b => s.GetBoneParent(b) < 0);
+        var travel = Math.Abs(Along(at[root, Samples - 1]) - Along(at[root, 0])) * Samples / (Samples - 1f);
+        if (strides.Count == 0) return travel;
+        strides.Sort();
+        var stride = strides[strides.Count / 2];
+        return travel > stride * 0.5f ? travel : stride;
     }
 
     public override void Attack(bool heavy = false)
