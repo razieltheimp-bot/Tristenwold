@@ -1279,9 +1279,11 @@ public partial class SelfTest(Main main) : Node
         // Out in the wilds again, within sight of it: it takes up your trail.
         await Frames(60);
         var (x, z) = r.Where(main.World, main.GuildBook.PlaySeconds);
-        await Teleport(new Vector3((float)x + 70, 0, (float)z));
+        // 70 m off in clear air; nearer in fog or snow, which hide a hero from further off (the weather is whatever the day brings).
+        var seen = Math.Min(70f, (float)Tactics.NoticeRange * main.WeatherSight - 10);
+        await Teleport(new Vector3((float)x + seen, 0, (float)z));
         await Until(() => r.Hunting, 10);
-        Check(r.Hunting, $"it sees you from 70 m, and comes for you: {hud.LastLine}");
+        Check(r.Hunting, $"it sees you from {seen:0} m, and comes for you: {hud.LastLine}");
         var body = roamers.BodyOf(r);
         Check(body is not null, "it's there, walking");
         if (body is null) return;
