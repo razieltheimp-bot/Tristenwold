@@ -96,4 +96,55 @@ public partial class SelfTest
             }
         Humans.Enabled = wasEnabled;
     }
+
+    /// <summary>
+    /// Long weapons out of the ground on cartoon heroes (--heldground-only): standing in the world, and on the pack's
+    /// plinth (a scene of its own), a crossbow, a greataxe, a staff or a spear never reaches below the feet, and the
+    /// plinth's hero holds it still rather than turning it over and over.
+    /// </summary>
+    async Task HeldGroundTest()
+    {
+        var wasEnabled = Humans.Enabled;
+        Humans.Enabled = false;
+        static IEnumerable<Vector3> Corners(Node3D n) => n.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Append(n as MeshInstance3D).OfType<MeshInstance3D>().Where(m => m.IsVisibleInTree())
+            .SelectMany(m => Enumerable.Range(0, 8).Select(c => m.GlobalTransform * m.GetAabb().GetEndpoint(c)));
+        var cases = new[] { ("Ranger", "heavy_crossbow"), ("Ranger", "dragonbone_crossbow"), ("Barbarian", "steel_greataxe"), ("Wizard", "storm_staff"), ("Rogue", ""), ("Ranger", "") };
+        var stage = new SubViewport { OwnWorld3D = true, Size = new Vector2I(170, 220), RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(stage);
+        var table = new Node3D();
+        AvatarPreview.Stage(stage, table);
+        var spot = main.PlayerNode.GlobalPosition + new Vector3(6, 0, 6);
+        foreach (var (look, item) in cases)
+            foreach (var plinth in new[] { false, true })
+            {
+                var f = Figure.Create(look, Avatar.For(look));
+                if (plinth) table.AddChild(f);
+                else { AddChild(f); f.GlobalPosition = spot with { Y = City.FloorAt(spot) }; }
+                if (item != "") { var pack = new Pack(); pack.Add(item); pack.Equip(item); Wardrobe.Wear(f, pack); }
+                await Frames(10);
+                var held = f.FindChildren("*", "BoneAttachment3D", true, false).OfType<BoneAttachment3D>()
+                    .Where(b => b.BoneName.ToString() is var bn && (bn.Contains("Hand", StringComparison.OrdinalIgnoreCase) || bn.StartsWith("handslot")))
+                    .SelectMany(b => b.GetChildren().OfType<Node3D>()).Where(n => n.Visible && Corners(n).Any()).ToList();
+                var guard = f.GetChildren().OfType<HeldGuard>().First();
+                var (lowest, most, least) = (float.MaxValue, 0f, float.MaxValue);
+                for (var i = 0; i < 60; i++)
+                {
+                    if (plinth) table.RotateY(0.05f);
+                    else if (i >= 30) f.Move(3.2f, true, false); // and walking on
+                    await Frames(1);
+                    var feet = f.GlobalPosition.Y;
+                    var floor = plinth ? feet : Math.Max(feet, City.FloorAt(f.GlobalPosition));
+                    foreach (var h in held) lowest = Math.Min(lowest, Corners(h).DefaultIfEmpty(Vector3.One * 99).Min(c => c.Y) - floor);
+                    if (i >= 20 && i < 30) { most = Math.Max(most, guard.Lifted); least = Math.Min(least, guard.Lifted); }
+                }
+                var where = plinth ? "on the pack's plinth" : "in the world";
+                var what = item == "" ? $"its own {look.ToLowerInvariant()}'s weapon" : item.Replace('_', ' ');
+                if (held.Count == 0) { Check(item == "", $"a {look} {where} holds the {what}"); f.QueueFree(); continue; }
+                Check(lowest > -0.02f, $"a {look} {where}{(plinth ? "" : ", standing and walking,")} keeps the {what} out of the ground (lowest {lowest:0.00} m from the floor)");
+                Check(most - least < 25, $"a {look} {where} holds the {what} steady, not turning it over and over (tipped {least:0}-{most:0} degrees)");
+                f.QueueFree();
+            }
+        stage.QueueFree();
+        Humans.Enabled = wasEnabled;
+    }
 }

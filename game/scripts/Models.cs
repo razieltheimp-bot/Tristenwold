@@ -1,4 +1,4 @@
-﻿using Godot;
+using Godot;
 
 namespace Tristinwold.Game;
 
@@ -963,13 +963,35 @@ public partial class Figure : Body
     public Node3D? Carry(string item) =>
         FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().FirstOrDefault() is { } skeleton ? Craft(skeleton, skeleton.FindBone("handslot.r") >= 0 ? "handslot.r" : "RightHand", item) : null;
 
+    HeldGuard? _guard;
+
     public override void _Ready()
     {
-        Play(_look.Unarmed && !_human ? "Unarmed_Idle" : "Idle");
-        AddChild(new HeldGuard()); // what's in the hands stays out of the ground
+        Play(Stance());
+        AddChild(_guard = new HeldGuard()); // what's in the hands stays out of the ground
     }
 
-    public override void _Process(double delta) => _busy -= delta;
+    /// <summary>
+    /// How it stands still: with something long in hand (a greataxe, a staff, a heavy crossbow) both hands hold it up
+    /// before it, as a fighter does, not hanging at the hip with its end in the ground; empty-handed folk crouch ready;
+    /// anyone else stands easy.
+    /// </summary>
+    string Stance() =>
+        !_human && _guard?.HoldsLong == true && _anim?.HasAnimation("2H_Melee_Idle") == true ? "2H_Melee_Idle"
+        : _look.Unarmed && !_human ? "Unarmed_Idle" : "Idle";
+
+    static bool Standing(string clip) => clip is "Idle" or "Unarmed_Idle" or "2H_Melee_Idle";
+
+    public override void _Process(double delta)
+    {
+        _busy -= delta;
+        // A long weapon taken up or put down while standing (or on the pack's plinth, where nothing walks it): the stance follows.
+        if (_anim is { } a && !_dead && !_seated && _busy <= 0 && Standing(a.CurrentAnimation) && Stance() is var stance && a.CurrentAnimation != stance)
+        {
+            Play(stance, 0.3f);
+            if (Standing(_loop)) _loop = stance;
+        }
+    }
 
     void Play(string name, float blend = 0.18f, float speed = 1)
     {
@@ -1022,7 +1044,7 @@ public partial class Figure : Body
             if (flew > 0.45 && !_dead && !_seated && _anim?.HasAnimation("Jump_Land") == true) { Once("Jump_Land", 0.28, 1.3f); return; }
         }
         if (_dead || _busy > 0 || _seated) return;
-        var idle = _look.Unarmed && !_human ? "Unarmed_Idle" : "Idle"; // the unarmed stance crouches, which a real body's long legs turn into a lunge
+        var idle = Stance(); // (a real body keeps to its own idle: the unarmed stance crouches, which its long legs turn into a lunge)
         var inAir = !grounded && _airborneSince >= 0 && now - _airborneSince > 0.18;
         var (name, rate) = swimming ? ("Walking_C", 0.8f)
             : inAir ? ("Jump_Idle", 1f)

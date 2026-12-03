@@ -122,6 +122,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--humans-only")) { await HumansTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--cartoon-only")) { await CartoonTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sinlooks-only")) { await SinLooksTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--heldground-only")) { await HeldGroundTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--trees-only")) { await TreesTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--beasts-only")) { await BeastsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--poise-only")) { await PoiseTest(); Finish(0); return; }
