@@ -62,9 +62,8 @@ public partial class Main
         {
             var centre = new Vector3((float)h.X, 0, (float)h.Z);
             if (new Vector2(centre.X - pos.X, centre.Z - pos.Z).Length() > HallsDrawnWithin || !_terrain.HasGround(centre)) continue;
-            var a = Mathf.Atan2(-centre.Z, -centre.X) + 0.75f;
-            var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 4.5f;
-            want[HeroChests.Key(h.Owner, Keeping.ColonyPlace(h))] = (() => null, at with { Y = City.FloorAt(at) }, -a, h.Owner, Keeping.ColonyPlace(h));
+            var (at, a) = ColonyChestSpot(h);
+            want[HeroChests.Key(h.Owner, Keeping.ColonyPlace(h))] = (() => null, at, -a, h.Owner, Keeping.ColonyPlace(h));
         }
         // Other heroes' homes on the row (shop open or not), and their wagons and ships with shops, wherever those stand.
         foreach (var s in _city.Stores.Values)
@@ -99,6 +98,29 @@ public partial class Main
             var model = w.Place == HeroChests.Wagon ? "dungeon/chest.glb" : w.Place == HeroChests.Ship ? "dungeon/trunk_medium_A.glb" : "dungeon/chest.glb";
             var holder = Models.Place(parent, model, w.At, 0.7f, w.Yaw, solid: false);
             _chestProps[key] = (holder, w.Owner, w.Place);
+        }
+    }
+
+    /// <summary>Where a colony's chest stands in its yard, across from the market stall, and which way round (radians).</summary>
+    static (Vector3 At, float Angle) ColonyChestSpot(Hall h)
+    {
+        var centre = new Vector3((float)h.X, 0, (float)h.Z);
+        var a = Mathf.Atan2(-centre.Z, -centre.X) + 0.75f;
+        var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 4.5f;
+        return (at with { Y = City.FloorAt(at) }, a);
+    }
+
+    /// <summary>This hero's own chests out in the world and where each is now (a wagon's and a ship's go where they go): for Vann.</summary>
+    IEnumerable<(string Place, Func<Vector3?> At)> MyChestSpots()
+    {
+        if (_wagon is { } wagon && _trade.OwnWagon)
+            yield return (HeroChests.Wagon, () => IsInstanceValid(wagon) && wagon.IsInsideTree() ? wagon.GlobalTransform * new Vector3(0, 0, WagonTail(wagon)) : null);
+        if (_vessel is { } ship && _sea.OwnShip)
+            yield return (HeroChests.Ship, () => IsInstanceValid(ship) && ship.IsInsideTree() ? ship.GlobalTransform * SeaChestSpot : null);
+        foreach (var h in _city.ColoniesOf(Me).ToList())
+        {
+            var colony = h;
+            yield return (Keeping.ColonyPlace(h), () => ColonyChestSpot(colony).At); // the ground's height, once it's near enough to know
         }
     }
 
@@ -146,12 +168,13 @@ public partial class Main
         var chest = MyChest(place);
         var options = new List<(string, Action)>();
         foreach (var (id, n) in chest.OrderBy(kv => kv.Key).ToList())
-            options.Add(($"Take out {Items.Count(id, n)}", () =>
+            options.Add(($"Take out {HeroChests.Tell(id, n)}", () =>
             {
                 var take = HeroChests.Take(Me, place, id, n);
                 if (!_city.Apply(take)) { Sound.Ui("error"); OpenChest(place); return; }
                 Report(take);
-                _player.Pack.Add(id, n);
+                if (id == HeroChests.Crowns) { _player.Crowns += n; Sound.Ui("coin", -4); }
+                else _player.Pack.Add(id, n);
                 _pursuits.Chests[place] = new(MyChest(place));
                 Save();
                 OpenChest(place);
@@ -165,9 +188,36 @@ public partial class Main
                 Save();
                 OpenChest(place);
             }));
+        // Crowns too: what's left in a chest can't be lost on the road.
+        foreach (var (n, line) in CrownLines(_player.Crowns, HeroChests.CrownRoom(chest)))
+            options.Add((line, () =>
+            {
+                if (_player.Crowns < n) return;
+                _player.Crowns -= n;
+                DoCity(HeroChests.Put(Me, place, HeroChests.Crowns, n));
+                Sound.Ui("coin", -4);
+                _pursuits.Chests[place] = new(MyChest(place));
+                Save();
+                OpenChest(place);
+            }));
         options.Add(("Close it", _hud.EndTalk));
         var where = place == HeroChests.Ship ? "Your sea chest" : place == HeroChests.Wagon ? "Your strongbox" : $"Your chest at {ColonyAt(place)?.Name ?? "the colony"}";
-        _hud.Talk(where, (chest.Count == 0 ? "Empty." : string.Join(", ", chest.Select(kv => Items.Count(kv.Key, kv.Value)))) + " It's here whether you are or not; anyone else would have to break into it.", [.. options]);
+        _hud.Talk(where, (chest.Count == 0 ? "Empty." : string.Join(", ", chest.Select(kv => HeroChests.Tell(kv.Key, kv.Value))) + ".") + " It's here whether you are or not; anyone else would have to break into it, and crowns left in it can't be lost on the road.", [.. options]);
+    }
+
+    /// <summary>
+    /// The ways to put crowns in a chest, as its lines say them: a round sum, all but a little kept back, or the lot (never
+    /// more than it has room for).
+    /// </summary>
+    public static List<(int N, string Line)> CrownLines(int have, int room)
+    {
+        var lines = new List<(int, string)>();
+        if (have <= 0 || room <= 0) return lines;
+        foreach (var n in new[] { 100, 500, 1000, 5000 }.Where(n => n < have && n <= room)) lines.Add((n, $"Put in {n} crowns."));
+        foreach (var keep in new[] { 1000, 500, 100 })
+            if (have > 2 * keep && have - keep <= room) lines.Add((have - keep, $"Put in {have - keep} crowns, and keep {keep}."));
+        lines.Add(have <= room ? (have, $"Put in all {have} crowns.") : (room, $"Put in {room} crowns, all it has room for."));
+        return lines;
     }
 
     void ConfirmBreakIn(string owner, string place)

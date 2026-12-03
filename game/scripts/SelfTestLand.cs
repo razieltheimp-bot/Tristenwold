@@ -129,6 +129,16 @@ public partial class SelfTest
         Check(link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "chest_put", Town: HeroChests.Ship, Item: "iron_ingot", N: 3 } && t.Action.Contract == me), "the server's told");
         Check(hud.Choose("Take out 3 Iron") && p.Pack.Count("iron_ingot") == 3 && main.Economy.ChestOf(me, HeroChests.Ship)?.GetValueOrDefault("iron_ingot") == 0
             && link.Sent.OfType<CityTrade>().Any(t => t.Action.Kind == "chest_take"), "and out again");
+        // Crowns too: kept safe from a death on the road, and never copied by a break-in.
+        var purse = p.Crowns;
+        p.Crowns = 2400;
+        main.OpenChestForTest(HeroChests.Ship);
+        Check(hud.Choose("Put in 1900 crowns, and keep 500.") && p.Crowns == 500 && main.Economy.ChestOf(me, HeroChests.Ship)?.GetValueOrDefault(HeroChests.Crowns) == 1900
+            && link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "chest_put", Item: HeroChests.Crowns, N: 1900 }), $"crowns into the sea chest, keeping some back ({hud.TalkText})");
+        Check(HeroChests.Copy(main.Economy.ChestOf(me, HeroChests.Ship)).Items.Count == 0, "a break-in copies none of a chest's crowns");
+        Check(hud.Choose("Take out 1,900 crowns") && p.Crowns == 2400 && main.Economy.ChestOf(me, HeroChests.Ship)?.GetValueOrDefault(HeroChests.Crowns) == 0, "and the crowns out again");
+        Check(Main.CrownLines(250_000, HeroChests.CrownRoom(null)).All(l => l.N <= HeroChests.MostEach), "never more crowns in than a chest holds");
+        p.Crowns = purse;
         hud.EndTalk();
 
         // A wagon's strongbox the world never had (a new server): the save's copy goes up whole.

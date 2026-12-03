@@ -44,6 +44,29 @@ public partial class Main
         List<Choice> _menu = [];
         readonly Dictionary<string, double> _talkedTo = [], _visited = [];
         readonly Dictionary<string, HashSet<string>> _clicked = [];
+        /// <summary>When he last said each line to each person ("Dagny Kettlewright|What news?"), and when each person last had nothing new from him.</summary>
+        readonly Dictionary<string, double> _said = [], _talkedOut = [];
+        /// <summary>How long before the same line to the same person, or going back to someone he's said everything to (seconds).</summary>
+        const double SayAgainAfter = 600;
+        bool SaidLately(string who, string line) => !Errand(line) && _clock - _said.GetValueOrDefault($"{who}|{line}", -1e9) < SayAgainAfter;
+        bool TalkedOut(Person who) => _clock - _talkedOut.GetValueOrDefault(who.Npc.Name, -1e9) < SayAgainAfter;
+
+        /// <summary>
+        /// A shop's own lines ("Bread, 2 crowns: ...", "Bread (30): 2 crowns each") are Deal()'s to weigh, never clicked just
+        /// for being new: that bought thirty loaves, and sold the bread and the healing draught back.
+        /// </summary>
+        static bool ShopLine(string k) => System.Text.RegularExpressions.Regex.IsMatch(k, @"^[^:]+?(, \d+ crowns|\(\d+\): \d+ crowns each)");
+
+        /// <summary>
+        /// The till at his own shops and his own chests are Deal()'s too: crowns in, and never the takings (or a chest's
+        /// things) back out just for being there.
+        /// </summary>
+        static bool TillLine(string k) => k == KeepSafeLine || k.StartsWith("I'll take the takings", StringComparison.Ordinal)
+            || k.StartsWith("Leave ", StringComparison.Ordinal) && k.Contains(" in the till", StringComparison.Ordinal)
+            || k.StartsWith("Put in ", StringComparison.Ordinal) || k.StartsWith("Take out ", StringComparison.Ordinal);
+
+        /// <summary>Business, not conversation: buying, selling, making, crowns in and out, and going back a step. These can be said again and again.</summary>
+        static bool Errand(string k) => ShopLine(k) || TillLine(k) || k.StartsWith("Make ", StringComparison.Ordinal) || k.StartsWith("Back", StringComparison.Ordinal);
         string _lastKey = "";
         readonly Dictionary<string, double> _unreachable = [];
         static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
@@ -309,7 +332,26 @@ public partial class Main
                 };
                 _gearWant = null;
                 results = [.. results, ("saving for nothing, all but 100 in", Click(2050, Leaves(2050)), "Leave 1950 crowns in the till, and keep 100.")];
+                // His own chest, no shop: the most in that leaves him what he keeps back (Vann-Tres died with 18,676 on him).
+                static string[] ChestLines(int have) => [.. Main.CrownLines(have, HeroChests.MostEach).Select(l => l.Line).Prepend("Take out 3 Iron Ingots").Append("Close it")];
+                _gearWant = (900, "the Test Mail (900 crowns)", _clock);
+                results = [.. results, ($"his chest, keeping {keep} for the gear", Click(2050, ChestLines(2050)), "Put in 1050 crowns, and keep 1000.")];
+                _gearWant = null;
+                P.Crowns = 18420;
+                var most = Main.CrownLines(18420, HeroChests.MostEach).Where(l => 18420 - l.N >= KeepBack).MaxBy(l => l.N).Line;
+                results = [.. results, ($"his chest with 18420 on him, keeping {KeepBack}", Click(18420, ChestLines(18420)), most)];
+                results = [.. results, ("his chest, a little on him: nothing in", Click(400, ChestLines(400)), null)];
                 (_menu, P.Crowns, _gearWant) = (menu, crowns, gear);
+                // The same line to the same person waits ten minutes; another line, or buying, doesn't.
+                _said["Dagny Kettlewright|What news?"] = _clock;
+                results = [.. results,
+                    ("the same line to the same person, at once: held back", SaidLately("Dagny Kettlewright", "What news?") ? "held" : "said", "held"),
+                    ("another line to her: fine", SaidLately("Dagny Kettlewright", "Who are you?") ? "held" : "said", "said"),
+                    ("the same line to someone else: fine", SaidLately("Hollis", "What news?") ? "held" : "said", "said"),
+                    ("buying from her again: fine", SaidLately("Dagny Kettlewright", "Iron Bar, 12 crowns: a bar of iron") ? "held" : "said", "said")];
+                _said["Dagny Kettlewright|What news?"] = _clock - SayAgainAfter - 1;
+                results = [.. results, ("the same line ten minutes on: fine", SaidLately("Dagny Kettlewright", "What news?") ? "held" : "said", "said")];
+                _said.Remove("Dagny Kettlewright|What news?");
                 foreach (var r in results)
                     GD.PrintErr($"[claude] TEST till: {(r.Got == r.Wanted ? "PASS" : "FAIL")} {r.What} (got {r.Got ?? "nothing"}{(r.Got == r.Wanted ? "" : $", wanted {r.Wanted ?? "nothing"}")})");
             }
@@ -692,7 +734,7 @@ public partial class Main
             var p = P.GlobalPosition;
             var s = new StringBuilder();
             var st = P.Stats;
-            s.AppendLine($"Your character: {st.Name}, level {P.Hero.Level} {P.Class.Name}. Health {st.Health:0}/{st.MaxHealth:0}, stamina {st.Stamina:0}/{st.MaxStamina:0}, mana {st.Mana:0}/{st.MaxMana:0}. {P.Crowns} crowns{(TillTotal is > 0 and var tills ? $" on you, {tills} more in your shops' tills" : "")}{(Want() is { } saving ? $"; saving for {saving.What} ({saving.Crowns} wanted on you)" : "")}.");
+            s.AppendLine($"Your character: {st.Name}, level {P.Hero.Level} {P.Class.Name}. Health {st.Health:0}/{st.MaxHealth:0}, stamina {st.Stamina:0}/{st.MaxStamina:0}, mana {st.Mana:0}/{st.MaxMana:0}. {P.Crowns} crowns{(TillTotal is > 0 and var tills ? $" on you, {tills} more kept safe in your shops' tills and your chests" : "")}{(Want() is { } saving ? $"; saving for {saving.What} ({saving.Crowns} wanted on you)" : "")}.");
             var potions = P.Pack.Count("healing_draught");
             var weapon = P.Pack.WornIn(Slot.Weapon) is { } w ? w.Name : "your class's own";
             s.AppendLine($"Carrying: {potions} healing draught{(potions == 1 ? "" : "s")}; weapon: {weapon}. {(P.Hidden ? "You are hidden in the shadows." : "")}");
@@ -736,8 +778,16 @@ public partial class Main
             if (Hud.Talking && !_myTalk) { m.Add(new("keep", "Leave the open window alone.", () => { })); return m; } // not its window
             if (Hud.Talking)
             {
-                foreach (var o in Hud.Options.Where(o => !Leaves(o)).Take(14).ToList()) m.Add(new("click", $"Click: {o}", () => { Hud.Choose(o); _doingWhat = $"said \"{o}\""; }, o));
-                m.Add(new("close", "Close the window (Esc).", () => { Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
+                // The same line to the same person only once in ten minutes: he can talk to them again, but has to say
+                // something else (Vann-Magus was offered Dagny Kettlewright 85,132 times in a day). Buying, selling, making
+                // and crowns in and out aren't conversation, and go on as often as they're wanted.
+                var title = Hud.TalkTitle;
+                var open = Hud.Options.Where(o => !Leaves(o)).ToList();
+                var fresh = open.Where(o => !SaidLately(title, o)).Take(14).ToList();
+                foreach (var o in fresh) m.Add(new("click", $"Click: {o}", () => { if (!Errand(o)) _said[$"{title}|{o}"] = _clock; Hud.Choose(o); _doingWhat = $"said \"{o}\""; }, o));
+                // Everything worth saying to them said lately: not back to them for ten minutes (only to say it all again).
+                var spent = open.Any(o => !Errand(o)) && !fresh.Any(o => !Errand(o));
+                m.Add(new("close", "Close the window (Esc).", () => { if (spent) _talkedOut[title] = _clock; Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
                 return m;
             }
             // Indoors: the people in the room, and the way out (walk to the door and press E).
@@ -745,7 +795,7 @@ public partial class Main
             {
                 // The council in its chamber, and the keeper behind the counter in a shop or a smithy (in the townsfolk, not
                 // the council: Vann walked into shops all day and never saw anyone to buy from).
-                foreach (var person in main._councilFolk.Concat(main.KeeperInsideForTest is { } keeper ? new[] { keeper } : Array.Empty<Person>()).Where(x => IsInstanceValid(x) && x.GlobalPosition.DistanceTo(p) < 30).Take(4).ToList())
+                foreach (var person in main._councilFolk.Concat(main.KeeperInsideForTest is { } keeper ? new[] { keeper } : Array.Empty<Person>()).Where(x => IsInstanceValid(x) && x.GlobalPosition.DistanceTo(p) < 30 && !TalkedOut(x)).Take(4).ToList())
                 {
                     var who = person;
                     m.Add(new("talk", $"Walk up to {person.Npc.Name} ({person.Npc.Occupation}, {M(person.GlobalPosition.DistanceTo(p))}) and press E to talk.", () => TalkTo(who), person.Npc.Id, person.GlobalPosition.DistanceTo(p)));
@@ -768,7 +818,9 @@ public partial class Main
                 }
             // Carrying a fortune: to the nearest shop of his an apprentice keeps (home, wagon, ship, a colony's stall), to
             // leave most of it in the till. Whatever he carries, he can lose (Vann-Magus died with 2,712 crowns on him).
-            if (ShouldBank && !P.InFight && Bank(p) is { } bank)
+            // No such shop (Vann-Tres lost his apprentices, and died with 18,676 crowns on him), or a chest of his own nearer:
+            // to the chest in his colony's yard, his wagon's strongbox or his ship's sea chest.
+            if (ShouldBank && !P.InFight && Nearer(Bank(p), ChestBank(p)) is { } bank)
                 m.Add(bank);
             // Saving for something (a colony, a hall, a piece of gear) and short of it, with the rest in his tills: go and
             // take the takings. Otherwise the tills would only ever fill.
@@ -817,7 +869,7 @@ public partial class Main
                 m.Add(new("kit", $"Press P, pick {bond.Name} (your apprentice), and give them the {item.Name} from your pack ({item.Slot}{(item.Damage > 0 ? $", +{item.Damage:P0} damage" : "")}{(item.Armor > 0 ? $", {item.Armor:0} armour" : "")}): geared apprentices hit harder and last longer.",
                     () => GiveKit(bond, item), $"kit {bond.Id} {item.Id}"));
             }
-            foreach (var person in main._places.People.Where(x => !x.Captive && x.GlobalPosition.DistanceTo(p) < 50).OrderBy(x => x.GlobalPosition.DistanceTo(p)).Take(6).ToList())
+            foreach (var person in main._places.People.Where(x => !x.Captive && x.GlobalPosition.DistanceTo(p) < 50 && !TalkedOut(x)).OrderBy(x => x.GlobalPosition.DistanceTo(p)).Take(6).ToList())
             {
                 var who = person;
                 m.Add(new("talk", $"Walk up to {person.Npc.Name} ({person.Npc.Occupation}, {M(person.GlobalPosition.DistanceTo(p))}) and press E to talk.", () => TalkTo(who), person.Npc.Id, person.GlobalPosition.DistanceTo(p)));
@@ -1152,11 +1204,7 @@ public partial class Main
                     "work", "job", "help", "yes", "i'll", "accept", "take", "quest", "who are you", "news", "what"];
                 string[] shy = Court is not null ? CourtShy : ["buy", "sell", "rob", "steal", "pick", "pocket", "attack", "kill", "fight", "duel", "spar", "pay", "bribe", "join", "leave the", "release", "pull the lever", "squire", "apprentice", "hire", "crowns", "off the council", " free."];
                 // Lines that only say what can't be done yet ("(Iron Sword: needs ...)", "[Smithing 3] ...") aren't for clicking, nor more making.
-                // A shop's own lines ("Bread, 2 crowns: ...", "Bread (30): 2 crowns each") are Deal()'s to weigh, never clicked
-                // just for being new: that bought thirty loaves, and sold the bread and the healing draught back.
-                static bool ShopLine(string k) => System.Text.RegularExpressions.Regex.IsMatch(k, @"^[^:]+?(, \d+ crowns|\(\d+\): \d+ crowns each)");
-                // The till at his own shops is Deal()'s too: what goes in, and never the takings back out just for being there.
-                static bool TillLine(string k) => k == KeepSafeLine || k.StartsWith("I'll take the takings", StringComparison.Ordinal) || k.StartsWith("Leave ", StringComparison.Ordinal) && k.Contains(" in the till", StringComparison.Ordinal);
+                // A shop's own lines and the till's and his chests' are Deal()'s to weigh (see ShopLine, TillLine).
                 var fresh = _menu.Where(m => m.Kind == "click" && !clicked.Contains(m.Key) && !ShopLine(m.Key) && !TillLine(m.Key) && !shy.Any(w => m.Key.Contains(w, StringComparison.OrdinalIgnoreCase))
                     && !m.Key.StartsWith("(", StringComparison.Ordinal) && !m.Key.StartsWith("[", StringComparison.Ordinal) && !m.Key.StartsWith("Make ", StringComparison.Ordinal)).ToList();
                 var wicked = _menu.Where(m => m.Kind == "click" && !clicked.Contains(m.Key) && new[] { "pocket", "rob", "steal" }.Any(w => m.Key.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -1203,6 +1251,9 @@ public partial class Main
             bool Wary(Choice f) => f.Label.Contains("deviant", StringComparison.OrdinalIgnoreCase) && (health < 0.9 || deviants.Any(Dread) || CompanyBreaking())
                 || _orders.Avoid.Any(a => a.Length > 2 && f.Label.Contains(a, StringComparison.OrdinalIgnoreCase));
             if (foes.FirstOrDefault(f => f.Key.EndsWith(" after me", StringComparison.Ordinal)) is { } after) return Of(_menu.IndexOf(after));
+            // A fortune on him and nothing coming at him: into a till or a chest of his own before anything else (the main
+            // job, the forge, a fight he could pick), before he loses it.
+            if (Pick(m => m.Kind == "bank" && Reachable(m)) is >= 0 and var stash) return Of(stash);
             // Before setting out: to the smithy, to forge for himself and his apprentices (forged gear, not bought).
             if (GearUpDue && Pick(m => m.Kind == "smith") is >= 0 and var gearUp)
             {
@@ -2512,6 +2563,41 @@ public partial class Main
         Choice? Bank(Vector3 p) => ToKeeper(p, "bank", _ => true, (bond, called, far, way) =>
             $"Take your crowns ({P.Crowns}) to {bond.Name}, keeping your shop {called} ({far} {way}), and leave most of them in the till: crowns you carry can be lost when you die, the till's crowns can't.");
 
+        static Choice? Nearer(Choice? a, Choice? b) => a is null ? b : b is null || a.Distance <= b.Distance ? a : b;
+
+        /// <summary>
+        /// The way to the nearest chest of his own (a colony's yard, his wagon's strongbox, his ship's sea chest), to put
+        /// most of his crowns in it: walked to, then opened. Not the same chest again for five minutes after opening it.
+        /// </summary>
+        Choice? ChestBank(Vector3 p)
+        {
+            var best = main.MyChestSpots().Select(c => (c.Place, c.At, Now: c.At()))
+                .Where(c => c.Now is { } at && Flat(p, at) < 3000 && _clock - _bankTried.GetValueOrDefault($"chest {c.Place}", -1e9) > 300)
+                .OrderBy(c => Flat(p, c.Now!.Value)).FirstOrDefault();
+            if (best.Place is not { } place || best.Now is not { } spot) return null;
+            var where = place == HeroChests.Wagon ? "your wagon's strongbox" : place == HeroChests.Ship ? "your ship's sea chest" : $"your chest in the yard of {main.ColonyAt(place)?.Name ?? "your colony"}";
+            var far = Flat(p, spot);
+            var key = $"bank chest {place}";
+            return new("bank", $"Take your crowns ({P.Crowns}) to {where} ({M(far)} {Way(p, spot)}) and put most of them in it: crowns you carry can be lost when you die, a chest's crowns can't.", () =>
+            {
+                if (far > 8) { Walk(spot, $"taking the crowns to {where}"); return; }
+                _doingWhat = $"opening {where}";
+                var spent = 0.0;
+                var at = best.At;
+                _doing = () =>
+                {
+                    if ((spent += GetProcessDeltaTime()) > 30 || at() is not { } now) { _bankTried[$"chest {place}"] = _clock; return true; }
+                    if (!Steer(now, 1.6f, false)) return false;
+                    Release();
+                    _bankTried[$"chest {place}"] = _clock;
+                    main.OpenChest(place);
+                    _myTalk = Hud.Talking;
+                    _doingWhat = $"at {where}";
+                    return true;
+                };
+            }, key, far, spot);
+        }
+
         /// <summary>The way to the nearest of his shops whose till holds crowns, to take them out for what he's saving for.</summary>
         Choice? Withdraw(Vector3 p, (int Crowns, string What) want) => ToKeeper(p, "withdraw", b => main.TillOf(b.Keeps!) > 0, (bond, called, far, way) =>
             $"Go to {bond.Name}, keeping your shop {called} ({far} {way}), and take the takings ({main.TillOf(bond.Keeps!)} crowns in the till): you want {want.Crowns} on you for {want.What}, and have {P.Crowns}.");
@@ -2531,8 +2617,11 @@ public partial class Main
             return new(kind, text, () => Walk(spot, kind == "bank" ? $"taking the crowns to {bond.Name} {called}" : $"going to {bond.Name} {called} for the takings"), $"{kind} {bond.Id}", far, spot);
         }
 
-        /// <summary>The crowns in the tills of his shops an apprentice keeps.</summary>
-        int TillTotal => main.Bonds.Where(b => b.Keeps is { Length: > 0 }).Select(b => b.Keeps!).Distinct().Sum(main.TillOf);
+        /// <summary>The crowns in the tills of his shops an apprentice keeps, and in his own chests.</summary>
+        int TillTotal => main.Bonds.Where(b => b.Keeps is { Length: > 0 }).Select(b => b.Keeps!).Distinct().Sum(main.TillOf) + ChestCrowns;
+
+        /// <summary>The crowns in his own chests (his colonies' yards, his wagon, his ship): kept safe like a till's, and counted with them.</summary>
+        int ChestCrowns => main.MyChestPlaces().Sum(place => main._city.ChestOf(Me, place)?.GetValueOrDefault(HeroChests.Crowns) ?? 0);
 
         /// <summary>A piece of gear seen on a shelf, better than what he wears, that he couldn't pay for there and then.</summary>
         (int Price, string What, double At)? _gearWant;
@@ -2595,10 +2684,17 @@ public partial class Main
             }
             if (ShouldBank && options.FirstOrDefault(m => m.Key == KeepSafeLine) is { } safe) { GD.PrintErr($"[claude] Leaving crowns in the till ({P.Crowns} on him, keeping {KeepBack})."); return safe; }
             var keep = KeepBack;
-            var leave = options.Select(m => (Option: m, N: System.Text.RegularExpressions.Regex.Match(m.Key, @"^Leave (?:all )?(\d+) crowns in the till")))
-                .Where(x => x.N.Success).Select(x => (x.Option, N: int.Parse(x.N.Groups[1].Value, CultureInfo.InvariantCulture)))
-                .Where(x => P.Crowns - x.N >= keep).OrderByDescending(x => x.N).FirstOrDefault();
-            if (leave.Option is { } left) { GD.PrintErr($"[claude] Into the till: {left.Key}"); Event("banked", $"{Me} left {leave.N} crowns in the till of one of his shops, keeping {P.Crowns - leave.N}.", false); return left; }
+            // The most that leaves him what he's keeping back, into a till or one of his own chests ("Put in 17420 crowns, and keep 1000.").
+            var leave = ShouldBank ? options.Select(m => (Option: m, N: System.Text.RegularExpressions.Regex.Match(m.Key, @"^(?:Leave (?:all )?(\d+) crowns in the till|Put in (?:all )?(\d+) crowns)")))
+                .Where(x => x.N.Success).Select(x => (x.Option, N: int.Parse(x.N.Groups[1].Success ? x.N.Groups[1].Value : x.N.Groups[2].Value, CultureInfo.InvariantCulture)))
+                .Where(x => P.Crowns - x.N >= keep).OrderByDescending(x => x.N).FirstOrDefault() : default;
+            if (leave.Option is { } left)
+            {
+                var chest = left.Key.StartsWith("Put in ", StringComparison.Ordinal);
+                GD.PrintErr($"[claude] Into the {(chest ? "chest" : "till")}: {left.Key}");
+                Event("banked", $"{Me} left {leave.N} crowns in {(chest ? "a chest of his own" : "the till of one of his shops")}, keeping {P.Crowns - leave.N}.", false);
+                return left;
+            }
             var make = BestMake(options);
             if (make != null && _made < 12)
             {
@@ -4453,7 +4549,7 @@ public partial class Main
         // and each covers for the one above when it's silent. Only urgent things cut across: a fight that's come to it,
         // getting hurt, running, healing, an open conversation.
 
-        static bool Urgent(string kind, string key) => kind is "keep" or "flee" or "heal" or "drink" or "hide" or "click" or "close" or "pvp"
+        static bool Urgent(string kind, string key) => kind is "keep" or "flee" or "heal" or "drink" or "hide" or "click" or "close" or "pvp" or "bank"
             || key.EndsWith(" after me", StringComparison.Ordinal);
 
         /// <summary>A top brain other than Gemini: any service that speaks the OpenAI chat API (OpenRouter, Groq, LM Studio, a bigger Ollama model...).</summary>
@@ -6629,7 +6725,7 @@ public partial class Main
             if (!Learning || Hud.Talking || P.InFight || TierNow() == Tier.Combat || P.Stats.Health < P.Stats.MaxHealth * Math.Max(_orders.FleeBelow, 0.5)) return simple;
             if (!int.TryParse(simple, out var n) || n < 1 || n > _menu.Count) return simple;
             var mine = _menu[n - 1];
-            if (mine.Kind is "keep" or "heal" or "drink" or "hide" or "flee" or "close" or "click") return simple;
+            if (mine.Kind is "keep" or "heal" or "drink" or "hide" or "flee" or "close" or "click" or "bank") return simple;
             var ctx = MomentOf();
             if (!_habits.TryGetValue(ctx, out var row)) return simple;
             var base_ = row.TryGetValue(HabitKey(mine), out var mc) ? mc.V : 0;

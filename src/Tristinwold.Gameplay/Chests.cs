@@ -16,6 +16,17 @@ public static class HeroChests
     public const int MostKinds = 200, MostEach = 100_000;
     /// <summary>How a break-in's haul is told from a fall's, when the server hands it over (see <see cref="SpoilsFrom"/>).</summary>
     public const string SpoilsMark = "chest:";
+    /// <summary>
+    /// Crowns kept in a chest, under this name beside the things in it: safe from a death on the road (whatever a hero
+    /// carries, they can lose), and never copied by a break-in. One chest holds at most <see cref="MostEach"/> of them.
+    /// </summary>
+    public const string Crowns = "crowns";
+
+    /// <summary>What a line of a chest's contents says: "2,400 crowns", "3 iron bars".</summary>
+    public static string Tell(string id, int n) => id == Crowns ? $"{n:N0} crown{(n == 1 ? "" : "s")}" : Items.Count(id, n);
+
+    /// <summary>How many more crowns this chest takes.</summary>
+    public static int CrownRoom(IReadOnlyDictionary<string, int>? chest) => Math.Max(0, MostEach - (chest?.GetValueOrDefault(Crowns) ?? 0));
 
     /// <summary>A chest as the shared world files it: whose, and where.</summary>
     public static string Key(string owner, string place) => $"{owner}|{place}";
@@ -48,7 +59,7 @@ public static class HeroChests
         long gear = 0;
         foreach (var (id, n) in chest ?? new Dictionary<string, int>())
         {
-            if (n <= 0 || Items.Get(id) is not { } item) continue;
+            if (n <= 0 || id == Crowns || Items.Get(id) is not { } item) continue; // crowns in a chest are the owner's alone
             if (item.Kind == ItemKind.Gear) gear += (long)item.Value * n;
             else if (!item.Bound) items.Add((id, Math.Min(n, MostEach)));
         }
