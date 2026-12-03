@@ -92,7 +92,7 @@ public partial class Main
         }
     }
 
-    /// <summary>What's round a drifter: a fire, always, and for Gaffer Emberly his kettle on it and Soot at his feet.</summary>
+    /// <summary>What's round a drifter: a fire, always, and for Irohe his kettle on it and Zuko at his feet.</summary>
     Node3D DrifterCamp(Drifter d, Vector3 at)
     {
         var site = new Node3D { Position = at with { Y = City.FloorAt(at) } };
@@ -109,13 +109,13 @@ public partial class Main
             var iron = new StandardMaterial3D { AlbedoColor = new Color("#2a2a2c"), Metallic = 0.6f, Roughness = 0.5f };
             fire.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.16f, Height = 0.26f }, MaterialOverride = iron, Position = new Vector3(0, 0.32f, 0) }); // the kettle
             fire.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.02f, BottomRadius = 0.03f, Height = 0.14f }, MaterialOverride = iron, Position = new Vector3(0.15f, 0.38f, 0), RotationDegrees = new Vector3(0, 0, -55) });
-            if (Creature.Create("dog.glb", 0.9f, new Color("#1c1a1c"), yaw: 90) is { } soot)
+            if (Creature.Create("dog.glb", 0.9f, new Color("#1c1a1c"), yaw: 90) is { } zuko)
             {
-                soot.Position = new Vector3(-1.4f, 0, 0.8f);
-                soot.RotationDegrees = new Vector3(0, 60, 0);
-                site.AddChild(soot);
+                zuko.Position = new Vector3(-1.4f, 0, 0.8f);
+                zuko.RotationDegrees = new Vector3(0, 60, 0);
+                site.AddChild(zuko);
             }
-            site.AddChild(new Label3D { Text = "Soot", Position = new Vector3(-1.4f, 1.3f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
+            site.AddChild(new Label3D { Text = "Zuko", Position = new Vector3(-1.4f, 1.3f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
         }
         return site;
     }
@@ -343,7 +343,7 @@ public partial class Main
         _drifterFight = null;
     }
 
-    /// <summary>A fight with a drifter going on: their second wind (Gaffer Emberly's fire, Ulfgar's stone), and whether it's still a fight.</summary>
+    /// <summary>A fight with a drifter going on: their second wind (Irohe's fire, Ulfgar's stone), and whether it's still a fight.</summary>
     void TendDrifterFight()
     {
         if (_drifterFight is not { } f) return;
@@ -365,7 +365,7 @@ public partial class Main
                 e.Reshape("elemental_fire");
                 e.Scale = Vector3.One * f.Who.Size * 1.3f;
                 Effects.Burst(this, e.GlobalPosition + Vector3.Up, DamageKind.Fire, 4);
-                _hud.Toast("Gaffer Emberly breathes in, slow and deep, and breathes out fire: he stands up out of it a giant of living flame. \"Well, then. Let's see what you're made of.\"", 9);
+                _hud.Toast("Irohe breathes in, slow and deep, and breathes out fire: he stands up out of it a giant of living flame. \"Now we see what you have learned.\"", 9);
                 for (var i = 0; i < 2; i++) CallSerpent(e, f.Ally, i);
                 break;
             case "broly":
@@ -379,7 +379,7 @@ public partial class Main
         }
     }
 
-    /// <summary>Gaffer Emberly's fire made a serpent: a long dragon of flame that coils up out of the ground and goes for whoever he's fighting.</summary>
+    /// <summary>Irohe's fire made a serpent: a long dragon of flame that coils up out of the ground and goes for whoever he's fighting.</summary>
     void CallSerpent(Enemy irohe, bool ally, int n)
     {
         var at = irohe.GlobalPosition + new Vector3(n == 0 ? 4 : -4, 0, 2);

@@ -13,7 +13,7 @@ namespace Tristinwold.Game;
 /// its back, a crown of spikes, great webbed frills at its neck, jaws open on rows of teeth.</item>
 /// <item>The ember wyrm, the land serpent (after the fire dragon): long and scaled red-gold with pale belly plates, four
 /// clawed legs, a mane of flame down its spine and at its elbows, antlers, a dark beard, long whiskers and a tufted
-/// tail. It snakes along the ground. Gaffer Emberly's flame serpent is one of these made all of fire.</item>
+/// tail. It snakes along the ground. Irohe's flame serpent is one of these made all of fire.</item>
 /// </list>
 /// The body lies along +Z from the head (the front is -Z, as for every body); the shader sways it side to side and
 /// heaves it up and down in a wave that runs down it as it moves, steps the legs, and throws the head forward to bite.
@@ -187,7 +187,7 @@ public partial class Serpent : Body
 
     /// <summary>
     /// The ember wyrm: four clawed legs, a mane of flame down its spine and at its elbows, antlers, a dark beard, long
-    /// whiskers and a tufted tail. Made of fire (Gaffer Emberly's), it's all flame.
+    /// whiskers and a tufted tail. Made of fire (Irohe's), it's all flame.
     /// </summary>
     static void Wyrm(Builder b, float r, float rh, float yc, float length, Func<float, float> radius, Vector3 skull, Vector3 snout, Vector3 jaw, Color flame, Color dark, Color belly, bool fire)
     {

@@ -193,7 +193,7 @@ public static class Humans
         ["drifter_broly_rage"] = new(new(1, 1, 1, 0), new("#3a3a3e"), new(1, 1, 1, 0), Sleeves: false),
         ["drifter_gornok"] = new(new("#2e2e32"), new("#6a4a30"), new("#3a2a20"), Sleeves: false),
         ["drifter_ren"] = new(new("#e8e4d8"), new("#17171a"), new("#4a3a2e")),
-        ["drifter_irohe"] = new(new("#9a8a6a"), new("#8a4a26"), new("#3a2a20")), // Gaffer Emberly: an ashy travel coat, russet trousers, walking boots
+        ["drifter_irohe"] = new(new(1, 1, 1, 0), new("#8a2020"), new(1, 1, 1, 0), Sleeves: false),
         ["drifter_faye"] = new(new("#e8e0cc"), new("#7a4a2a"), new("#4a3424")),
         ["drifter_yokin"] = new(new(1, 1, 1, 0), new("#2f4a30"), new("#3a2a20"), Sleeves: false),
         ["korrin"] = new(new("#17171a"), new("#17171a"), new("#e8e8f0")),

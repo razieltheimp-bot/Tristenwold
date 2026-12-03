@@ -123,8 +123,8 @@ public static class Drifters
     [
         new()
         {
-            // The ids "broly" and "irohe" stay as they were: saves, the server and older games all know them by those.
-            // Players only ever see the names, looks and words below.
+            // Ulfgar's id stays "broly", as it was: saves, the server and older games all know him by it.
+            // Players only ever see his name, look and words.
             Id = "broly", Name = "Ulfgar", Title = "the Cairn-Breaker", Leaning = Leaning.Neutral, Kind = "drifter_broly", Look = "drifter_broly", Size = 1.2f,
             Avatar = Avatar.For("Barbarian") with { Race = "ape", Sex = "Male", Age = "Seasoned", Hair = "Grey", Style = "None", Beard = "Braided", Build = "Broad", Height = "Tall", Top = "Class", Bottom = "Slate", Wear = "Class", Outfit = "Natural", Eyes = "Amber" },
             Camps = [(-930, -300, "the Broken Cairn, at the far end of the Strand")],
@@ -190,24 +190,24 @@ public static class Drifters
         },
         new()
         {
-            Id = "irohe", Name = "Gaffer Emberly", Title = "the Last Fire-Keeper", Leaning = Leaning.Neutral, Kind = "drifter_irohe", Look = "drifter_irohe", Size = 1.05f,
-            Avatar = Avatar.For("MartialArtist") with { Race = "human", Sex = "Male", Age = "Elder", Hair = "White", Style = "Short04", Beard = "Braided", Build = "Slim", Height = "Tall", Top = "Sand", Bottom = "Russet", Wear = "Cloak", Outfit = "Natural", Eyes = "Grey" },
+            Id = "irohe", Name = "Irohe", Title = "the Wandering Teapot", Leaning = Leaning.Neutral, Kind = "drifter_irohe", Look = "drifter_irohe", Size = 1.05f,
+            Avatar = Avatar.For("MartialArtist") with { Race = "human", Sex = "Male", Age = "Seasoned", Hair = "Grey", Style = "Topknot", Beard = "Long", Build = "Broad", Height = "Average", Top = "Class", Bottom = "Crimson", Wear = "Class", Outfit = "Natural", Eyes = "Amber" },
             Camps = [(-470, -430, "a camp at the Northwood's edge"), (-520, 240, "a camp by the stream west of the city"), (-200, 900, "a camp on the south downs")],
-            Story = "A tall, thin old pilgrim with a braided white beard, a travel cloak gone grey with ash, and a kettle always on. He walks from one cold shrine of the old fire-keepers to the next, with a black hound called Soot at his heels, and lights each one for a single night before he moves on. The Watch has his name on their list of outlaws, and he has never once told anyone why.",
-            Greeting = "\"Company! Sit down, sit down, the kettle's nearly singing. There's nothing in this world that can't wait for one more cup.\"",
-            Undying = "He was the last keeper of the Everflame at Hollowmere. The night the temple burned, he walked into the fire to carry the flame out, and it has never let go of him since. When he dies he burns, and out of the ashes, given a day, he walks again, a little older and, he hopes, a little kinder.",
+            Story = "An old man with a long grey beard and the arms of a smith, bare to the waist, a red sash round a red kilt, and a kettle always on. He moves his camp every day, with a black hound called Zuko at his heels. The Watch has his name on their list of outlaws, and he has never once told anyone why.",
+            Greeting = "\"Ah, a guest! Sit, sit. The water is nearly ready. There's no problem in the world that is not a little smaller after a good cup of tea.\"",
+            Undying = "He was a general once, long ago, and burned the wrong city. He says the fire that took him that day never went out: it only went inside. When he dies he burns, and out of the ashes, given a day, he walks again, a little older, a little wiser, and he hopes a little kinder.",
             Teaches = ["MartialArtist", "Sorcerer", "Stormdruid", "Barbarian", "Paladin", "Ranger", "Thief", "Assassin", "Wizard", "Warlock", "Poet", "Scribe", "Musician", "Alchemist", "EtherAeronaut", "Saboteur", "Shapeshifter", "Spiritcaller"],
-            Lesson = "He sits you down by the fire and makes you watch it until your breathing keeps time with the flames. \"A flame doesn't hurry, and it doesn't stop. Strike like that.\" By sunset your hands are steadier, and so are you.",
+            Lesson = "He teaches you to breathe before he teaches you anything else. \"Fire is life, not only destruction. A strike that comes from anger burns out quickly. One that comes from breath can burn all day.\" By sunset your hands are steadier, and so are you.",
             NotTaught = "\"Everyone can learn to breathe.\"",
             Help = "He pours you a cup of tea and lets you sit by his fire as long as you like. It's the best you've felt in days. (Fully rested, and Regen for ten minutes.)",
             Wants = "emberleaf", WantsN = 8, WantsPay = 220,
             Ask = "\"I am almost out of emberleaf for my special blend. If you happen to find eight of them on your travels, I would be very grateful. And so would your next cup.\"",
-            Thanks = "He sniffs the leaves and closes his eyes. \"Oh, that's the good stuff. Here, for your trouble, and don't argue with an old man.\"",
+            Thanks = "He sniffs the leaves and closes his eyes. \"Wonderful. A gift given for nothing is worth more than gold paid for everything. But here is some gold anyway, because you are young and I am sentimental.\"",
             Wares = ["travellers_tea", "travel_rations", "honey_cake"],
-            Hail = "You smell tea on the wind, then woodsmoke, then Gaffer Emberly is on the road ahead of you with Soot at his side. \"I took the coin. I'm sorry for it. I'll try not to hurt you more than I have to.\"",
-            Won = "He helps you sit up and presses a warm cup into your hands. \"There now, drink that. You came at me like a grass fire: all heat, and nothing behind it to keep it burning.\"",
+            Hail = "You smell tea on the wind, then woodsmoke, then Irohe is on the road ahead of you with Zuko at his side. \"I took the coin. I am sorry. I will try not to hurt you more than you need.\"",
+            Won = "He helps you sit up and presses a warm cup into your hands. \"There. Pride is a heavy thing to carry into a fight. Next time, leave it at home.\"",
             Fell = "The old man laughs, softly, as he falls, and the laugh turns to fire. Where he lay there's only ash, and a kettle, still warm.",
-            Back = "Gaffer Emberly's kettle is on again at a new camp, and the old man looks a day older and not a day sadder.",
+            Back = "Irohe's kettle is on again at a new camp, and the old man looks a day older and not a day sadder.",
             Refuse = "",
         },
         new()
