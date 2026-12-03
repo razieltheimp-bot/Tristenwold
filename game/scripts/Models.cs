@@ -428,7 +428,7 @@ public partial class Figure : Body
         ["elemental_frost"] = new("Barbarian", [], 1.8f, new Color("#c8ecff"), 0.6f, Unarmed: true),
         // The drifters (see Drifters): each built on a real body from their own look, carrying what they carry.
         ["drifter_broly"] = new("Barbarian", [], 0.74f, Unarmed: true),
-        ["drifter_broly_rage"] = new("Barbarian", [], 0.74f, new Color("#7aff6a"), 0.5f, Unarmed: true),
+        ["drifter_broly_rage"] = new("Barbarian", [], 0.74f, new Color("#ff7a2a"), 0.55f, Unarmed: true), // Ulfgar cracked into stone, forge-light in the seams
         ["drifter_gornok"] = new("Rogue", [], 0.74f, Unarmed: true),
         ["drifter_ren"] = new("Rogue", ["Knife"], 0.74f, LeftHand: "@lute"),
         ["drifter_irohe"] = new("Rogue", [], 0.74f, Unarmed: true),

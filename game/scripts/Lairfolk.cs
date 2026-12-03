@@ -366,7 +366,7 @@ public static class Lairfolk
         return c;
     }
 
-    /// <summary>What Irohe calls up out of his fire: an ember wyrm made all of flame (see <see cref="Game.Serpent"/>), all glow and embers.</summary>
+    /// <summary>What Gaffer Emberly calls up out of his fire: an ember wyrm made all of flame (see <see cref="Game.Serpent"/>), all glow and embers.</summary>
     static Body? Serpent()
     {
         var c = Game.Serpent.Create(Game.Serpent.Look.Flame);

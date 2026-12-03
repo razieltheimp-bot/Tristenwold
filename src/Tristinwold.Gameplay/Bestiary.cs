@@ -130,11 +130,11 @@ public static class Bestiary
         // The Northwood's guardians: older than the city, and they leave you be unless you've given them reason.
         new("turlin", "Turlin", 150, 11, 5.2, 40, 2.0, 1.2, DamageKind.Physical, "#3a3440", 2.0, Wary: true),
         new("giant_ape", "Giant Ape", 3200, 30, 5.6, 110, 3.2, 1.7, DamageKind.Physical, "#35303a", 7.2, Wary: true),
-        // The drifters: incomplete immortals out in the world (see Drifters), and what Irohe calls up out of his fire.
-        new("drifter_broly", "Broly", 640, 26, 5.6, 120, 2.4, 1.1, DamageKind.Physical, "#3a4a2a", 2.3, Wary: true),
+        // The drifters: incomplete immortals out in the world (see Drifters), and what Gaffer Emberly calls up out of his fire.
+        new("drifter_broly", "Ulfgar", 640, 26, 5.6, 120, 2.4, 1.1, DamageKind.Physical, "#5a5650", 2.3, Wary: true),
         new("drifter_gornok", "Gornok Thornek", 520, 20, 5.4, 100, 2.2, 0.8, DamageKind.Physical, "#6a4a3a", 2.2, Wary: true),
         new("drifter_ren", "Ren", 420, 18, 6.2, 60, 2.0, 0.8, DamageKind.Fire, "#3a5ac0", 1.8, Wary: true),
-        new("drifter_irohe", "Irohe", 560, 22, 5.0, 90, 3.0, 1.0, DamageKind.Fire, "#b8382c", 1.9, Wary: true),
+        new("drifter_irohe", "Gaffer Emberly", 560, 22, 5.0, 90, 3.0, 1.0, DamageKind.Fire, "#b8382c", 1.9, Wary: true),
         new("drifter_faye", "Faye", 400, 24, 5.2, 50, 6.0, 1.3, DamageKind.Shock, "#e8e8e4", 1.8, Wary: true),
         new("drifter_yokin", "Yokin Hearthbeat", 620, 25, 4.8, 130, 2.8, 1.4, DamageKind.Physical, "#8a8a98", 2.3, Wary: true),
         new("flame_serpent", "Flame Serpent", 260, 16, 6.5, 40, 3.0, 1.0, DamageKind.Fire, "#ff6a20", 1.6),

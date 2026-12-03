@@ -5802,7 +5802,7 @@ public partial class SelfTest(Main main) : Node
         var g = Drifters.Get("gornok")!;
         Check(Drifters.Refuses(g, HireKind.Town, ReputationBook.Capital, p.Company, city.Outlaws) is not null && Drifters.Refuses(g, HireKind.Hero, "Somebody Honest", p.Company, city.Outlaws) is not null
               && Drifters.Refuses(g, HireKind.GuardCaravan, p.Company, p.Company, city.Outlaws) is null && Drifters.Refuses(Drifters.Get("broly")!, HireKind.Town, ReputationBook.Capital, p.Company, city.Outlaws) is null,
-            "a good one guards your wagon but won't fall on a town or hunt an honest hero; Broly will do anything");
+            "a good one guards your wagon but won't fall on a town or hunt an honest hero; Ulfgar will do anything");
 
         // Hired to guard the wagon: when the bandits come, he's there, on your side.
         main.DoCity(CityAction.Hired(new Hire { Id = "test-guard", Drifter = "gornok", Kind = HireKind.GuardCaravan, Target = p.Company, TargetName = p.Company, By = p.Company }));
@@ -5828,14 +5828,14 @@ public partial class SelfTest(Main main) : Node
         Check(main.DrifterForTest("gornok") is null, "and his shrine stands empty meanwhile");
         city.DrifterBack.Clear();
 
-        // Irohe, paid to fall on Tristinwold: met in its streets, and at the end of his strength, fire.
+        // Gaffer Emberly, paid to fall on Tristinwold: met in its streets, and at the end of his strength, fire.
         main.DoCity(CityAction.Hired(new Hire { Id = "test-town", Drifter = "irohe", Kind = HireKind.Town, Target = ReputationBook.Capital, TargetName = "Tristinwold", By = "Someone Else" }));
-        Check(city.HireOf("irohe") is not null && city.News.Last().Contains("Irohe"), $"Irohe hired to fall on Tristinwold, and the roads hear of it ({city.News.Last()})");
+        Check(city.HireOf("irohe") is not null && city.News.Last().Contains("Gaffer Emberly"), $"Gaffer Emberly hired to fall on Tristinwold, and the roads hear of it ({city.News.Last()})");
         await Teleport(new Vector3(-30, 0, 20));
         await Frames(20);
         for (var i = 0; i < 5 && main.DrifterFoeForTest is null; i++) { main.TendDriftersForTest(); await Frames(5); }
         var irohe = main.DrifterFoeForTest;
-        Check(irohe is not null && irohe.Stats.Name.StartsWith("Irohe"), "in the city's streets, he comes for you");
+        Check(irohe is not null && irohe.Stats.Name.StartsWith("Gaffer Emberly"), "in the city's streets, he comes for you");
         if (irohe is not null)
         {
             irohe.TakeHit(irohe.Stats.MaxHealth * 0.5, DamageKind.Sun, AttackKind.Spell, false, p);

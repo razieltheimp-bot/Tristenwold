@@ -55,7 +55,7 @@ public static class Garments
         "pirate_captain" or "dread_soren" => new("jerkin", "bandana", Bracers: true, Cloak: true),
         "MartialArtist" or "pupil" => new(null, null, Bracers: true),
         "drifter_broly" or "drifter_broly_rage" => new(null, null, Belt: false, Bracers: true),
-        "drifter_irohe" => new(null, null, Belt: false, Bracers: true, Sash: true),
+        "drifter_irohe" => new("jerkin", "hood", Bracers: true, Cloak: true), // Gaffer Emberly: a pilgrim's cloak and hood
         "drifter_gornok" => new("robe", null, Belt: false, Mantle: true),
         "drifter_ren" => new(null, null, Belt: false, Sash: true),
         "drifter_faye" => new("jerkin", null, Pauldrons: true, Bracers: true),

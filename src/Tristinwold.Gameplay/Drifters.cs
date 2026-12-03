@@ -17,7 +17,7 @@ public sealed class Drifter
 {
     public required string Id { get; init; }
     public required string Name { get; init; }
-    /// <summary>What they're called on their plate: "the Exile of Vampa".</summary>
+    /// <summary>What they're called on their plate: "the Cairn-Breaker".</summary>
     public required string Title { get; init; }
     public required Leaning Leaning { get; init; }
     /// <summary>Their bestiary kind (their numbers in a fight) and their look (see the game's Models).</summary>
@@ -123,23 +123,25 @@ public static class Drifters
     [
         new()
         {
-            Id = "broly", Name = "Broly", Title = "the Exile of Vampa", Leaning = Leaning.Neutral, Kind = "drifter_broly", Look = "drifter_broly", Size = 1.2f,
-            Avatar = Avatar.For("Barbarian") with { Race = "ape", Sex = "Male", Hair = "Black", Style = "Mane", Build = "Broad", Height = "Tall", Top = "Class", Bottom = "Olive", Wear = "Class", Outfit = "Natural", Eyes = "Green" },
-            Camps = [(-930, -300, "Vampa's Rock, at the far end of the Strand")],
-            Story = "Of the ape folk, born with more strength in him than any of his people had ever seen, and cast out for it while he was still at the breast: left on the black rock they call Vampa to die. He didn't. Nobody taught him to talk until he was grown, and nobody taught him to keep his temper at all.",
-            Greeting = "\"...You came a long way to look at me.\"",
-            Undying = "He ate whatever grew on Vampa, and something that grew there was the red fruit from the foot of the Maw. He's died, he says, more times than he can count. Every time he gets up bigger, and angrier, and remembers a little less of why.",
+            // The ids "broly" and "irohe" stay as they were: saves, the server and older games all know them by those.
+            // Players only ever see the names, looks and words below.
+            Id = "broly", Name = "Ulfgar", Title = "the Cairn-Breaker", Leaning = Leaning.Neutral, Kind = "drifter_broly", Look = "drifter_broly", Size = 1.2f,
+            Avatar = Avatar.For("Barbarian") with { Race = "ape", Sex = "Male", Age = "Seasoned", Hair = "Grey", Style = "None", Beard = "Braided", Build = "Broad", Height = "Tall", Top = "Class", Bottom = "Slate", Wear = "Class", Outfit = "Natural", Eyes = "Amber" },
+            Camps = [(-930, -300, "the Broken Cairn, at the far end of the Strand")],
+            Story = "Of the ape folk, a giant even among them, and grey before he was grown. He built the cairns for his clan, piling stones over their dead so nothing would dig them up. When a rockslide buried his whole village he dug for nine days with his bare hands and found no one alive. He raised them one great cairn at the end of the Strand, and he has sat beside it ever since, breaking every stone that isn't part of it.",
+            Greeting = "\"...You came a long way to look at a heap of stones.\"",
+            Undying = "When he dies, the cairn takes him in: the stones close over him, and a day later they open and he climbs out. Every time he's a little heavier, with a little more stone in him and a little less of the man who built it.",
             Teaches = ["Barbarian", "MartialArtist"],
-            Lesson = "He doesn't explain anything. He hits you until you stop flinching, then he hits you harder. It works.",
-            NotTaught = "\"I only know how to hit things. You don't hit things.\"",
+            Lesson = "He doesn't explain anything. He hands you a stone and makes you carry it up the cairn and down again, then a bigger one, all day. Then he hits you until you stop flinching. It works.",
+            NotTaught = "\"I only know how to lift things and break things. You don't do either.\"",
             Wants = "bear_pelt", WantsN = 3, WantsPay = 320,
-            Ask = "\"The rock is cold at night. Bring me three bearskins. I would kill the bears, but they run from me now.\"",
+            Ask = "\"The stones are cold at night. Bring me three bearskins. I would kill the bears, but they run from me now.\"",
             Thanks = "He wraps himself in them at once, and for a moment looks like what he is: a man nobody ever gave a blanket. \"...Thank you.\"",
             Wares = ["venison", "bear_claw"],
-            Hail = "A shadow falls across you, and keeps growing. Broly lands on the road hard enough to crack it. \"They paid me. That's all. Don't make me angry.\"",
-            Won = "He stands over you breathing like a forge. Slowly the green goes out of his eyes. \"...You made me angry.\"",
-            Fell = "He goes down roaring, still reaching for you. Then he's still, and the green light goes out of his hair.",
-            Back = "Broly is back on Vampa's Rock, bigger than before, staring out to sea.",
+            Hail = "The road shakes, then shakes again. Ulfgar comes down it like a rockslide, and the ground cracks where he stops. \"They paid me. That's all. Don't make me angry.\"",
+            Won = "He stands over you breathing like a forge. Slowly the orange light dies in the cracks of his skin. \"...You made me angry.\"",
+            Fell = "He goes down like a falling wall, still reaching for you. Then he's still, and the light in his cracks goes out.",
+            Back = "Ulfgar is back at the Broken Cairn, bigger than before, with one more stone on the pile.",
             Refuse = "",
         },
         new()
@@ -188,24 +190,24 @@ public static class Drifters
         },
         new()
         {
-            Id = "irohe", Name = "Irohe", Title = "the Wandering Teapot", Leaning = Leaning.Neutral, Kind = "drifter_irohe", Look = "drifter_irohe", Size = 1.05f,
-            Avatar = Avatar.For("MartialArtist") with { Race = "human", Sex = "Male", Age = "Seasoned", Hair = "Grey", Style = "Topknot", Beard = "Long", Build = "Broad", Height = "Average", Top = "Class", Bottom = "Crimson", Wear = "Class", Outfit = "Natural", Eyes = "Amber" },
+            Id = "irohe", Name = "Gaffer Emberly", Title = "the Last Fire-Keeper", Leaning = Leaning.Neutral, Kind = "drifter_irohe", Look = "drifter_irohe", Size = 1.05f,
+            Avatar = Avatar.For("MartialArtist") with { Race = "human", Sex = "Male", Age = "Elder", Hair = "White", Style = "Short04", Beard = "Braided", Build = "Slim", Height = "Tall", Top = "Sand", Bottom = "Russet", Wear = "Cloak", Outfit = "Natural", Eyes = "Grey" },
             Camps = [(-470, -430, "a camp at the Northwood's edge"), (-520, 240, "a camp by the stream west of the city"), (-200, 900, "a camp on the south downs")],
-            Story = "An old man with a long grey beard and the arms of a smith, bare to the waist, a red sash round a red kilt, and a kettle always on. He moves his camp every day, with a black hound called Zuko at his heels. The Watch has his name on their list of outlaws, and he has never once told anyone why.",
-            Greeting = "\"Ah, a guest! Sit, sit. The water is nearly ready. There's no problem in the world that is not a little smaller after a good cup of tea.\"",
-            Undying = "He was a general once, long ago, and burned the wrong city. He says the fire that took him that day never went out: it only went inside. When he dies he burns, and out of the ashes, given a day, he walks again, a little older, a little wiser, and he hopes a little kinder.",
+            Story = "A tall, thin old pilgrim with a braided white beard, a travel cloak gone grey with ash, and a kettle always on. He walks from one cold shrine of the old fire-keepers to the next, with a black hound called Soot at his heels, and lights each one for a single night before he moves on. The Watch has his name on their list of outlaws, and he has never once told anyone why.",
+            Greeting = "\"Company! Sit down, sit down, the kettle's nearly singing. There's nothing in this world that can't wait for one more cup.\"",
+            Undying = "He was the last keeper of the Everflame at Hollowmere. The night the temple burned, he walked into the fire to carry the flame out, and it has never let go of him since. When he dies he burns, and out of the ashes, given a day, he walks again, a little older and, he hopes, a little kinder.",
             Teaches = ["MartialArtist", "Sorcerer", "Stormdruid", "Barbarian", "Paladin", "Ranger", "Thief", "Assassin", "Wizard", "Warlock", "Poet", "Scribe", "Musician", "Alchemist", "EtherAeronaut", "Saboteur", "Shapeshifter", "Spiritcaller"],
-            Lesson = "He teaches you to breathe before he teaches you anything else. \"Fire is life, not only destruction. A strike that comes from anger burns out quickly. One that comes from breath can burn all day.\" By sunset your hands are steadier, and so are you.",
+            Lesson = "He sits you down by the fire and makes you watch it until your breathing keeps time with the flames. \"A flame doesn't hurry, and it doesn't stop. Strike like that.\" By sunset your hands are steadier, and so are you.",
             NotTaught = "\"Everyone can learn to breathe.\"",
             Help = "He pours you a cup of tea and lets you sit by his fire as long as you like. It's the best you've felt in days. (Fully rested, and Regen for ten minutes.)",
             Wants = "emberleaf", WantsN = 8, WantsPay = 220,
             Ask = "\"I am almost out of emberleaf for my special blend. If you happen to find eight of them on your travels, I would be very grateful. And so would your next cup.\"",
-            Thanks = "He sniffs the leaves and closes his eyes. \"Wonderful. A gift given for nothing is worth more than gold paid for everything. But here is some gold anyway, because you are young and I am sentimental.\"",
+            Thanks = "He sniffs the leaves and closes his eyes. \"Oh, that's the good stuff. Here, for your trouble, and don't argue with an old man.\"",
             Wares = ["travellers_tea", "travel_rations", "honey_cake"],
-            Hail = "You smell tea on the wind, then woodsmoke, then Irohe is on the road ahead of you with Zuko at his side. \"I took the coin. I am sorry. I will try not to hurt you more than you need.\"",
-            Won = "He helps you sit up and presses a warm cup into your hands. \"There. Pride is a heavy thing to carry into a fight. Next time, leave it at home.\"",
+            Hail = "You smell tea on the wind, then woodsmoke, then Gaffer Emberly is on the road ahead of you with Soot at his side. \"I took the coin. I'm sorry for it. I'll try not to hurt you more than I have to.\"",
+            Won = "He helps you sit up and presses a warm cup into your hands. \"There now, drink that. You came at me like a grass fire: all heat, and nothing behind it to keep it burning.\"",
             Fell = "The old man laughs, softly, as he falls, and the laugh turns to fire. Where he lay there's only ash, and a kettle, still warm.",
-            Back = "Irohe's kettle is on again at a new camp, and the old man looks a day older and not a day sadder.",
+            Back = "Gaffer Emberly's kettle is on again at a new camp, and the old man looks a day older and not a day sadder.",
             Refuse = "",
         },
         new()
