@@ -107,7 +107,6 @@ public partial class Main
     /// </summary>
     void DressSin(SinOf s, Enemy e, bool unbound)
     {
-        if (unbound && e.Figure is not Figure) { DressBeast(s, e); return; }
         var colour = new Color(s.Colour);
         var f = FrameOf(e);
         Vector3 Hand(float side) => new(side * f.Reach, f.Belly, -0.05f);
@@ -160,7 +159,7 @@ public partial class Main
                 SinAura(e, f, new Color(unbound ? "#ffd060" : "#e8c050"), unbound ? 4 : 2, unbound ? 0 : 12);
                 break;
             case "sloth":
-                MothWings(e, f, unbound ? 1.25f : 1f, new Color(unbound ? "#c8ccd8" : "#8a8478"), new Color(unbound ? "#3a4a70" : "#2a2420"), unbound);
+                MothWings(e, f, unbound ? 1.75f : 1f, new Color(unbound ? "#c8ccd8" : "#8a8478"), new Color(unbound ? "#3a4a70" : "#2a2420"), unbound);
                 e.AddChild(Placed(Lairfolk.Motes(new Color(0.8f, 0.82f, 0.88f, 0.4f), unbound ? 0.6f : 0.35f, unbound ? 60 : 36, new Vector3(1.6f, 0.3f, 1.6f), 0.2f, 3f, add: false), new Vector3(0, 0.25f, 0))); // the drowsy mist round his feet
                 if (unbound) SinAura(e, f, colour, 3, 0);
                 break;
@@ -178,87 +177,101 @@ public partial class Main
                 if (unbound) SinAura(e, f, new Color("#8aaa3a"), 3, 0);
                 break;
             case "lust":
-                BatWings(e, f, unbound ? 1.2f : 0.85f, new Color(unbound ? "#1a0c1e" : "#24141f"), new Color(unbound ? "#d060f0" : "#9a4ab8"), unbound);
+                BatWings(e, f, unbound ? 1.6f : 0.85f, new Color(unbound ? "#1a0c1e" : "#24141f"), new Color(unbound ? "#d060f0" : "#9a4ab8"), unbound);
                 if (unbound) e.AddChild(Placed(Lairfolk.Motes(new Color(0.85f, 0.35f, 0.9f, 0.9f), 0.07f, 50, new Vector3(1.8f, 1f, 1.8f), 0.4f), new Vector3(0, f.Chest, 0))); // petals of light
                 SinAura(e, f, colour, unbound ? 4 : 2.2f, unbound ? 0 : 14);
                 break;
         }
+        if (unbound) Unbind(s, e, f);
     }
 
     /// <summary>
-    /// A Sin's second form, a beast (see <see cref="SinBeasts"/>): what's hung on it and turns about it. Wrath smokes and
-    /// throws off sparks; Envy's shards of mirror circle the length of her; gold rains off Greed; Sloth spreads moth wings
-    /// as wide as a house and sheds fog; flies swarm on Gluttony; Lust opens thorned bat wings in a storm of thorns and
-    /// petals. Each lit from above and behind, by a light the size of it.
+    /// What a Sin's second form has that the first hasn't, beyond its size: Wrath's lava running in the cracks of him,
+    /// ram horns of rock and slabs at his shoulders and back; Envy's serpent tail; Greed's molten seams, gold horns and
+    /// ruby-tipped spikes; Sloth gone half to fog; Gluttony's bone spurs, horns and meat hooks; Lust's thorns and the
+    /// storm of them about her. Grown on the figure's own bones, so it all moves with it.
     /// </summary>
-    void DressBeast(SinOf s, Enemy e)
+    static void Unbind(SinOf s, Enemy e, SinFrame f)
     {
-        var box = BeastBox(e.Figure);
-        var top = box.End.Y;
-        var (wide, long_) = (box.Size.X, box.Size.Z);
-        var middle = box.GetCenter() with { Y = 0 };
-        var root = e.Figure.GetNodeOrNull<Node3D>(SinBeasts.WingRoot)?.Position ?? new Vector3(0, top * 0.7f, middle.Z);
-        void Light(string hex, float energy) => e.AddChild(Placed(Lairfolk.Light(hex, energy, Mathf.Max(10, top * 2.6f), flicker: 0.15f), new Vector3(0, top + 1.2f, Mathf.Max(box.End.Z * 0.5f, 0.8f) + 1)));
+        var body = e.Figure;
         switch (s.Id)
         {
             case "wrath":
-                e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.5f, 0.12f, 0.95f), 0.22f, 90, new Vector3(wide * 0.35f, top * 0.3f, 0.6f), 2.6f, 1.2f), new Vector3(0, top * 0.6f, middle.Z))); // sparks off him
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.16f, 0.13f, 0.12f, 0.55f), 1.4f, 40, new Vector3(wide * 0.6f, 0.3f, wide * 0.6f), 0.8f, 3f, add: false), new Vector3(0, 0.4f, middle.Z))); // the ground smokes
-                Light("#ff6a20", 3.2f);
+            {
+                SinLooks.Overlay(body, SinLooks.Cracks(new Color("#ff5a10"), 5.5f, 0.07f, 3.4f));
+                var rock = Lairfolk.Plain("#241a16", 0.95f);
+                var lava = Lairfolk.Glowing("#ff6a18", 4f);
+                SinLooks.Horns(body, new Vector3(1, 0.3f, 0.1f), new Vector3(-0.2f, 1.5f, -0.5f), 0.55f, 0.05f, rock, lava, 10);
+                SinLooks.ShoulderSpikes(body, 3, 0.2f, 0.04f, rock, lava);
+                SinLooks.BackSpikes(body, 5, 0.15f, 0.03f, rock, lava);
+                e.AddChild(Placed(Lairfolk.Motes(new Color(0.16f, 0.13f, 0.12f, 0.55f), 0.7f, 30, new Vector3(0.9f, 0.1f, 0.9f), 0.5f, 2.5f, add: false), new Vector3(0, 0.15f, 0))); // the ground smokes
                 break;
+            }
             case "envy":
-                var glass = new StandardMaterial3D { AlbedoColor = new Color("#e8fff4"), Metallic = 1, Roughness = 0.04f, EmissionEnabled = true, Emission = new Color("#6ad890"), EmissionEnergyMultiplier = 0.9f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
-                for (var ring = 0; ring < 3; ring++) // three wheels of shards, down the front half of her
-                {
-                    var spin = new Spinner { Name = ring == 0 ? "MirrorShards" : $"MirrorShards{ring}", Turn = ring % 2 == 0 ? 0.5f : -0.4f, Position = new Vector3(0, top * 0.6f + ring * 0.4f, middle.Z - long_ * 0.3f + ring * long_ * 0.18f) };
-                    e.AddChild(spin);
-                    for (var k = 0; k < 9; k++)
-                    {
-                        var a = k * Mathf.Tau / 9 + ring;
-                        var r = 2.6f + ring * 0.5f;
-                        spin.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(0.5f, 0.9f, 0.03f) }, MaterialOverride = glass, Position = new Vector3(Mathf.Cos(a) * r, (k % 3 - 1) * 0.6f, Mathf.Sin(a) * r), RotationDegrees = new Vector3(0, -Mathf.RadToDeg(a), k * 25) });
-                    }
-                }
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.6f, 1f, 0.75f, 0.9f), 0.1f, 60, new Vector3(wide, 1, long_ * 0.5f), 0.6f), new Vector3(0, top * 0.5f, middle.Z)));
-                Light("#a8f0c0", 3.5f);
+            {
+                SinLooks.Overlay(body, SinLooks.Haze(new Color("#7affb0"), 2.2f, 1.1f));
+                var mirror = new StandardMaterial3D { AlbedoColor = new Color("#c8e8dc"), Metallic = 1, Roughness = 0.08f, EmissionEnabled = true, Emission = new Color("#2a8a50"), EmissionEnergyMultiplier = 0.25f };
+                var band = new StandardMaterial3D { AlbedoColor = new Color("#3fa060"), Metallic = 0.6f, Roughness = 0.2f };
+                SinLooks.SerpentTail(e, new Vector3(0, f.Belly * 0.85f, 0.12f), 3.2f, 0.17f, mirror, band);
                 break;
+            }
             case "greed":
-                e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.85f, 0.3f, 0.95f), 0.16f, 80, new Vector3(wide * 0.5f, 0.3f, long_ * 0.4f), -4f, 1.4f), new Vector3(0, top * 0.8f, middle.Z))); // gold dripping off him
-                e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.8f, 0.35f, 0.7f), 0.5f, 30, new Vector3(wide * 0.7f, 0.1f, long_ * 0.5f), 0.4f, 2f), new Vector3(0, 0.2f, middle.Z))); // and pooling, glowing, where he stands
-                Light("#ffd060", 3.5f);
+            {
+                SinLooks.Overlay(body, SinLooks.Cracks(new Color("#ffc030"), 5f, 0.06f, 1.6f));
+                var gold = new StandardMaterial3D { AlbedoColor = new Color("#f0c850"), Metallic = 0.95f, Roughness = 0.25f };
+                var ruby = new StandardMaterial3D { AlbedoColor = new Color("#e0203a"), Roughness = 0.05f, EmissionEnabled = true, Emission = new Color("#e0203a"), EmissionEnergyMultiplier = 1.2f };
+                SinLooks.Horns(body, new Vector3(0.5f, 1, 0.1f), new Vector3(0.3f, -0.3f, 0.6f), 0.42f, 0.04f, gold, ruby, 8);
+                SinLooks.ShoulderSpikes(body, 3, 0.11f, 0.03f, gold, ruby);
+                if (e.GetNodeOrNull<Node3D>("CoinCrown") is { } crown) crown.Scale = Vector3.One * 1.5f;
+                e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.8f, 0.35f, 0.7f), 0.3f, 24, new Vector3(0.8f, 0.05f, 0.8f), 0.3f, 2f), new Vector3(0, 0.1f, 0))); // gold pooling where he stands
                 break;
+            }
             case "sloth":
-                MothWings(e, FrameOf(e), top * 0.6f, new Color("#c8ccd8"), new Color("#3a4a70"), true, root);
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.8f, 0.82f, 0.9f, 0.4f), 2.2f, 70, new Vector3(top * 0.8f, 0.6f, top * 0.8f), 0.15f, 4f, add: false), new Vector3(0, 0.6f, 0))); // the fog he sheds
-                Light("#c8d0f0", 2.6f);
+                Lairfolk.Recoat(body, m => { m.Transparency = BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass; m.AlbedoColor = m.AlbedoColor with { A = 0.7f }; });
+                SinLooks.Overlay(body, SinLooks.Haze(new Color("#c8d4ff"), 1.8f, 1.3f));
                 break;
             case "gluttony":
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.08f, 0.08f, 0.04f, 0.9f), 0.07f, 70, new Vector3(wide * 0.6f, 0.6f, long_ * 0.45f), 0.2f, 1f, add: false), new Vector3(0, top * 0.7f, middle.Z))); // flies
-                Light("#9ac040", 2.6f);
-                break;
-            case "lust":
-                BatWings(e, FrameOf(e), top * 0.95f, new Color("#1a0c1e"), new Color("#d060f0"), true, root);
-                var thorn = new StandardMaterial3D { AlbedoColor = new Color("#2a1a2a"), Roughness = 0.4f, EmissionEnabled = true, Emission = new Color("#d060f0"), EmissionEnergyMultiplier = 0.8f };
-                var petal = new StandardMaterial3D { AlbedoColor = new Color("#c01c48"), Roughness = 0.6f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, EmissionEnabled = true, Emission = new Color("#ff3070"), EmissionEnergyMultiplier = 0.4f };
-                var storm = new Spinner { Name = "ThornStorm", Turn = 1.3f, Position = new Vector3(0, top * 0.5f, middle.Z) };
-                e.AddChild(storm);
-                for (var k = 0; k < 28; k++)
+            {
+                SinLooks.Overlay(body, SinLooks.Haze(new Color("#9ac040"), 2.6f, 0.6f));
+                var bone = Lairfolk.Plain("#d8ccb0", 0.6f);
+                var iron = Lairfolk.Plain("#3a3434", 0.4f, 0.85f);
+                SinLooks.BackSpikes(body, 6, 0.16f, 0.035f, bone, bone);
+                SinLooks.Horns(body, new Vector3(0.8f, 0.6f, -0.2f), new Vector3(0, 0.6f, 0), 0.24f, 0.045f, bone, bone, 6);
+                // Meat hooks on chains, hung all round his belt.
+                for (var k = 0; k < 7; k++)
                 {
-                    var a = k * Mathf.Tau / 28;
-                    var r = Mathf.Max(wide, long_) * 0.4f + (k % 4) * 0.3f;
-                    var at = new Vector3(Mathf.Cos(a) * r, (k % 5 - 2) * top * 0.2f, Mathf.Sin(a) * r);
-                    storm.AddChild(k % 2 == 0
-                        ? Spike(at, new Vector3(-Mathf.Sin(a), 0.2f, Mathf.Cos(a)), 0.45f, 0.06f, thorn)
-                        : new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.1f, Height = 0.04f }, MaterialOverride = petal, Position = at, RotationDegrees = new Vector3(k * 30, k * 50, 0) });
+                    var a = Mathf.Pi * (0.15f + 0.7f * k / 6f);
+                    var at = new Vector3(Mathf.Cos(a) * f.Reach * 1.25f, f.Belly - 0.08f, Mathf.Sin(a) * f.Reach * 0.9f * (k % 2 == 0 ? -1 : 1));
+                    for (var c = 0; c < 3; c++)
+                        e.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.016f, OuterRadius = 0.026f, Rings = 10, RingSegments = 6 }, MaterialOverride = iron, Position = at + Vector3.Down * 0.045f * c, RotationDegrees = new Vector3(90, c * 90, 0) });
+                    e.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.045f, OuterRadius = 0.06f, Rings = 14, RingSegments = 6 }, MaterialOverride = iron, Position = at + Vector3.Down * 0.2f, RotationDegrees = new Vector3(0, 0, 90) });
                 }
-                e.AddChild(Placed(Lairfolk.Motes(new Color(0.9f, 0.3f, 0.7f, 0.9f), 0.12f, 70, new Vector3(wide, top * 0.5f, long_ * 0.6f), 0.4f), new Vector3(0, top * 0.5f, middle.Z))); // petals of light
-                Light("#e070f0", 3.2f);
+                e.AddChild(Placed(Lairfolk.Motes(new Color(0.08f, 0.08f, 0.04f, 0.9f), 0.03f, 50, new Vector3(0.6f, 0.5f, 0.6f), 0.2f, 1f, add: false), new Vector3(0, f.Chest, 0))); // flies
                 break;
+            }
+            case "lust":
+            {
+                SinLooks.Overlay(body, SinLooks.Haze(new Color("#e060ff"), 2.4f, 0.9f));
+                var thorn = Lairfolk.Plain("#1a0c1a", 0.35f);
+                var bloom = Lairfolk.Glowing("#f070ff", 3f);
+                SinLooks.ShoulderSpikes(body, 3, 0.1f, 0.016f, thorn, bloom);
+                SinLooks.BackSpikes(body, 5, 0.09f, 0.015f, thorn, bloom);
+                var petal = new StandardMaterial3D { AlbedoColor = new Color("#c01c48"), Roughness = 0.6f, CullMode = BaseMaterial3D.CullModeEnum.Disabled, EmissionEnabled = true, Emission = new Color("#ff3070"), EmissionEnergyMultiplier = 0.4f };
+                var storm = new Spinner { Name = "ThornStorm", Turn = 1.3f, Position = new Vector3(0, f.Chest * 0.8f, 0) };
+                e.AddChild(storm);
+                for (var k = 0; k < 24; k++)
+                {
+                    var a = k * Mathf.Tau / 24;
+                    var r = f.Reach * 3.2f + (k % 4) * 0.08f;
+                    var at = new Vector3(Mathf.Cos(a) * r, (k % 5 - 2) * 0.22f, Mathf.Sin(a) * r);
+                    storm.AddChild(k % 2 == 0
+                        ? Spike(at, new Vector3(-Mathf.Sin(a), 0.2f, Mathf.Cos(a)), 0.16f, 0.022f, bloom)
+                        : new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.05f, Height = 0.02f }, MaterialOverride = petal, Position = at, RotationDegrees = new Vector3(k * 30, k * 50, 0) });
+                }
+                break;
+            }
         }
     }
-
-    /// <summary>A beast's box in its own space: by its bones, where its mesh measures wrong (see <see cref="Animal.Measured"/>).</summary>
-    static Aabb BeastBox(Body body) => body is Animal { Measured: { } m } ? m : Models.Bounds(body);
 
     /// <summary>The second form comes up out of the first: from small to its full size in a heartbeat, the ground shaking.</summary>
     void Unleash(Enemy body, Vector3 at, DamageKind kind, Color colour)
@@ -373,7 +386,8 @@ public partial class Main
         e.Stats.Name = s.Plate(level, unbound);
         e.Roam = s.Id == "sloth" ? 6 : 18;
         AddEnemy(e);
-        e.Scale = Vector3.One * (unbound && e.Figure is not Figure ? 1f : s.Id switch { "gluttony" => unbound ? 1.75f : 1.5f, "sloth" => unbound ? 1.7f : 1.3f, "greed" => unbound ? 1.5f : 1.2f, _ => unbound ? 1.4f : 1.15f });
+        // The second form towers over the first: two and a half times its size and more.
+        e.Scale = Vector3.One * (s.Id switch { "gluttony" => unbound ? 3.0f : 1.5f, "sloth" => unbound ? 2.9f : 1.3f, "greed" => unbound ? 2.7f : 1.2f, _ => unbound ? 2.5f : 1.15f });
         e.RefreshPlate();
         DressSin(s, e, unbound);
         var foe = new SinFoe(s, e, unbound, assailant);

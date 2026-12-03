@@ -44,10 +44,13 @@ public static class Humans
     public static bool Wanted => Available && !OS.HasFeature("mobile") && (Realistic || OS.GetCmdlineUserArgs().Contains("--humans"));
 
     /// <summary>
-    /// What a drifter, one of the Undying or a demon is built on (see <see cref="Main.DrifterAvatar"/>). The Sins have
-    /// cartoon figures of their own, and wear them unless realistic people are on.
+    /// What a drifter, one of the Undying or a demon is built on (see <see cref="Main.DrifterAvatar"/>). The Sins (Pride
+    /// among them) and the drifters have cartoon figures of their own, and wear them unless realistic people are on.
     /// </summary>
-    public static Tristinwold.Gameplay.Avatar? BuiltOn(string look) => look.StartsWith("sin_") && !Enabled ? null : Main.DrifterAvatar(look);
+    public static Tristinwold.Gameplay.Avatar? BuiltOn(string look) => Cartoon(look) && !Enabled ? null : Main.DrifterAvatar(look);
+
+    /// <summary>Those built as cartoon figures on their own looks (skin, horns, hair, clothes) when realistic people are off.</summary>
+    public static bool Cartoon(string look) => look.StartsWith("sin_") || look.StartsWith("drifter_") || look is "ronacse" or "ronacse_pride";
     public static bool Available => ResourceLoader.Exists(Folder + "moves.glb") && ResourceLoader.Exists(Folder + "human_male_adult.glb");
 
     /// <summary>The peoples in the order the bodies were baked (tools/humans/bake_humans.gd), which decided each one's hair.</summary>

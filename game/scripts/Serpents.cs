@@ -14,15 +14,13 @@ namespace Tristinwold.Game;
 /// <item>The ember wyrm, the land serpent (after the fire dragon): long and scaled red-gold with pale belly plates, four
 /// clawed legs, a mane of flame down its spine and at its elbows, antlers, a dark beard, long whiskers and a tufted
 /// tail. It snakes along the ground. Irohe's flame serpent is one of these made all of fire.</item>
-/// <item>The mirror serpent (Envy unbound): a great wyrm of broken mirror, silver-green and shining, with a green light
-/// in its eyes and its spines.</item>
 /// </list>
 /// The body lies along +Z from the head (the front is -Z, as for every body); the shader sways it side to side and
 /// heaves it up and down in a wave that runs down it as it moves, steps the legs, and throws the head forward to bite.
 /// </summary>
 public partial class Serpent : Body
 {
-    public enum Look { Sea, Leviathan, Land, Flame, Mirror }
+    public enum Look { Sea, Leviathan, Land, Flame }
 
     MeshInstance3D _mesh = null!;
     float _clock, _speed, _lunge, _hurt, _rate, _calm = 1;
@@ -35,7 +33,7 @@ public partial class Serpent : Body
     public static Serpent Create(Look look)
     {
         var s = new Serpent { _look = look };
-        var (length, r) = look switch { Look.Sea => (14f, 0.45f), Look.Leviathan => (26f, 1.05f), Look.Flame => (8f, 0.32f), Look.Mirror => (18f, 1.0f), _ => (9f, 0.4f) };
+        var (length, r) = look switch { Look.Sea => (14f, 0.45f), Look.Leviathan => (26f, 1.05f), Look.Flame => (8f, 0.32f), _ => (9f, 0.4f) };
         s.Length = length;
         var b = new Builder();
         var sea = look is Look.Sea or Look.Leviathan;
@@ -46,10 +44,9 @@ public partial class Serpent : Body
             Look.Sea => (new Color("#2f8ea6"), new Color("#cfe9e4"), new Color("#d2427e"), new Color("#6a1c48"), new Color("#ffd23a")),
             Look.Leviathan => (new Color("#3a4250"), new Color("#8c8678"), new Color("#7a6c70"), new Color("#ddd4c0"), new Color("#7cf0a0")),
             Look.Flame => (new Color("#ff7a20"), new Color("#ffd070"), new Color("#ffc040"), new Color("#ff5a10"), new Color("#fff0a0")),
-            Look.Mirror => (new Color("#9cc8b8"), new Color("#e4f4ee"), new Color("#58e08c"), new Color("#d8fff0"), new Color("#6aff9a")),
             _ => (new Color("#c25420"), new Color("#e8c890"), new Color("#ffb02c"), new Color("#3a2014"), new Color("#ffe040")),
         };
-        var glowAll = look switch { Look.Flame => 1.1f, Look.Mirror => 0.12f, _ => 0f };
+        var glowAll = look == Look.Flame ? 1.1f : 0;
         float Radius(float t) => r * (t < 0.12f ? 0.82f + 0.18f * t / 0.12f : Mathf.Lerp(1, 0.1f, Mathf.Pow((t - 0.12f) / 0.88f, 1.15f)));
 
         // The body: rings down its length, sea-blue or red-gold above and pale beneath, banded faintly like scales.
@@ -111,7 +108,6 @@ public partial class Serpent : Body
         shader.SetShaderParameter("waves", look switch { Look.Leviathan => 1.3f, Look.Sea => 1.8f, _ => 1.5f });
         shader.SetShaderParameter("reach", r * 2.2f);
         shader.SetShaderParameter("leg_top", yc);
-        shader.SetShaderParameter("shine", look == Look.Mirror ? 0.85f : 0f);
         s._rate = look is Look.Sea or Look.Leviathan ? 1.1f : 0.6f;
         s._mesh = new MeshInstance3D { Mesh = b.Build(), MaterialOverride = shader, ExtraCullMargin = r * 4, Name = "SerpentBody" };
         s.AddChild(s._mesh);
@@ -396,7 +392,6 @@ public partial class Serpent : Body
             uniform float waves = 1.5;
             uniform float reach = 0.6;
             uniform float leg_top = 0.4;
-            uniform float shine = 0.0;
             instance uniform float clock = 0.0;
             instance uniform float lunge = 0.0;
             instance uniform float hurt = 0.0;
@@ -424,9 +419,8 @@ public partial class Serpent : Body
                 if (!FRONT_FACING) NORMAL = -NORMAL;
                 vec3 c = mix(COLOR.rgb, vec3(0.9, 0.12, 0.08), hurt * 0.6) + mark * 0.25;
                 ALBEDO = c;
-                ROUGHNESS = mix(0.42, 0.06, shine);
-                METALLIC = shine;
-                SPECULAR = mix(0.55, 1.0, shine);
+                ROUGHNESS = 0.42;
+                SPECULAR = 0.55;
                 RIM = 0.35;
                 RIM_TINT = 0.5;
                 EMISSION = c * glow * (0.75 + 0.25 * sin(TIME * 7.0 + along * 2.3));

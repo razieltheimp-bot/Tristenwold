@@ -56,8 +56,9 @@ public partial class SelfTest
 
     /// <summary>
     /// The Seven (--sinlooks-only): first as cartoon figures, each built on its own look, not one glowing colour; Sloth's moth
-    /// wings and Lust's bat wings shaped and beating; then unbound, as beasts far bigger than they were, Pride too; and
-    /// every Sin's light behind and above it, never inside it.
+    /// wings and Lust's bat wings shaped and beating; then unbound, still cartoon figures but towering over what they were,
+    /// horned, cracked with fire or hazed with light, Pride too; every Sin's light behind and above it, never inside it;
+    /// and the six drifters each a cartoon figure of their own, no two cut alike.
     /// </summary>
     async Task SinLooksTest()
     {
@@ -75,8 +76,8 @@ public partial class SelfTest
                 var name = $"{sin}{(unbound ? " unbound" : "")}";
                 if (unbound)
                 {
-                    // The second form: a beast, many times the size of the first, lit from above and behind.
-                    Check(e.Figure is not Figure, $"{name} is a beast, not a figure ({e.Figure.GetType().Name})");
+                    // The second form: the same cartoon figure grown terrible, far bigger than the first, lit from above and behind.
+                    Check(e.Figure is Figure { IsHuman: false }, $"{name} is still a cartoon figure ({e.Figure.GetType().Name})");
                     Check(Bulk(e) > bound * 1.8f, $"{name} stands far bigger than its first form ({Bulk(e):0.0} m against {bound:0.0} m)");
                     var top = (e.Figure is Animal { Measured: { } m } ? m : Models.Bounds(e.Figure)).End.Y;
                     foreach (var light in e.GetChildren().OfType<OmniLight3D>())
@@ -90,17 +91,18 @@ public partial class SelfTest
                         Check(wings is not null && Mathf.Abs(wings.OpenForTest - was) > 0.01f, $"{name}'s wings beat");
                         var shapes = e.FindChildren("SinWing", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
                         var wingBox = shapes.Select(m => m.GlobalTransform * m.GetAabb()).Aggregate((x, y) => x.Merge(y));
-                        Check(wingBox.Size.Y < top * 2.2f && wingBox.Size.Y > top * 0.4f, $"{name}'s wings are a size for its body ({wingBox.Size.Y:0.0} m tall on a {top:0.0} m beast)");
+                        var tall = top * e.Scale.Y;
+                        Check(wingBox.Size.Y < tall * 1.6f && wingBox.Size.Y > tall * 0.3f, $"{name}'s wings are a size for its body ({wingBox.Size.Y:0.0} m tall on a {tall:0.0} m figure)");
                     }
                     if (sin == "greed") Check(e.FindChild("CoinCrown", true, false) is not null, $"{name} wears a crown of coins");
-                    if (sin == "envy") Check(e.Figure is Serpent && e.GetNodeOrNull("MirrorShards") is not null, $"{name} is a serpent with shards of mirror turning about her");
+                    if (sin == "envy") Check(e.GetNodeOrNull<TailSway>("SerpentTail") is { Segments.Count: > 10 }, $"{name} has a serpent's tail where her legs were");
                     if (sin == "wrath") Check(e.Figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Any(m => m.MaterialOverlay is ShaderMaterial), $"{name} has lava running in the cracks of him");
                     if (sin == "lust") Check(e.GetNodeOrNull("ThornStorm") is not null, $"{name} turns in a storm of thorns");
                     e.QueueFree();
                     continue;
                 }
                 bound = Bulk(e);
-                if (sin == "pride") { e.QueueFree(); continue; } // (his first form is a real body, not a cartoon one: see the Pride tests)
+                if (sin == "pride") { Check(e.Figure is Figure { IsHuman: false }, "Ronacse stands as a cartoon figure"); e.QueueFree(); continue; } // (his gilding glows on purpose)
                 Check(e.Figure is Figure { IsHuman: false }, $"{name} stands as a cartoon figure");
                 var flat = e.Figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
                     .Any(m => Enumerable.Range(0, m.GetSurfaceOverrideMaterialCount()).Any(i => m.GetSurfaceOverrideMaterial(i) is BaseMaterial3D { EmissionEnabled: true }));
@@ -126,6 +128,18 @@ public partial class SelfTest
                 if (sin == "gluttony") Check(e.GetNodeOrNull<Node3D>("BellyMaw") is { Position.Z: < 0 }, $"{name} has a mouth in his belly");
                 e.QueueFree();
             }
+        // The drifters: cartoon figures, each cut from their own parts, hat and clothes, and with their own touches.
+        var cuts = Drifters.All.Select(d => Main.CartoonAvatar(d.Look)).Select(a => a is null ? "" : $"{a.Head}/{a.Body}/{a.Arms}/{a.Legs}/{a.Hat}/{a.Outfit}").ToList();
+        Check(cuts.All(c => c != "") && cuts.Distinct().Count() == cuts.Count, $"no two drifters are cut alike ({string.Join(", ", cuts)})");
+        foreach (var d in Drifters.All)
+        {
+            var e = Enemy.Create(Bestiary.Get(d.Kind), stand, look: d.Look);
+            main.AddEnemy(e);
+            await Frames(2);
+            Check(e.Figure is Figure { IsHuman: false }, $"{d.Name} stands as a cartoon figure");
+            Check(e.Figure.HasMeta("touched"), $"{d.Name} has their own touches grown on");
+            e.QueueFree();
+        }
         Humans.Enabled = wasEnabled;
     }
 

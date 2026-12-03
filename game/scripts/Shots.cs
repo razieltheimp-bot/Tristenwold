@@ -1075,7 +1075,8 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             foreach (var id in Tristinwold.Gameplay.Sins.All.Select(x => x.Id).Append("pride"))
             {
                 var big = id == "pride" ? main.PosePride(stand, true) : main.PoseSin(id, stand, true);
-                var small = id == "pride" ? main.PosePride(stand, false) : main.PoseSin(id, stand, false);
+                var apart = stand + new Vector3(-12, 0, 0); // raised apart: two bodies on one spot shove each other off across the map
+                var small = id == "pride" ? main.PosePride(apart, false) : main.PoseSin(id, apart, false);
                 await Frames(40);
                 var size = Models.Bounds(big.Figure).Size * big.Scale;
                 big.Rotation = small.Rotation = new Vector3(0, Mathf.Pi / 2, 0); // side on to the camera, facing left
@@ -1226,7 +1227,6 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             await Frames(60);
             main.HudNode.Visible = false;
             var ground = City.FloorAt(stand);
-            var ulfgar = Drifters.Get("broly")!;
             Enemy Pose(string beast, string? look, Vector3 at, float size)
             {
                 var e = Enemy.Create(Bestiary.Get(beast), at, look: look);
@@ -1235,26 +1235,39 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
                 e.GlobalPosition = at;
                 e.Scale = Vector3.One * size;
                 e.Rotation = Vector3.Zero;
+                e.Roam = 0;
+                e.Stunned = 1e6; // stands for the picture
                 e.HidePlate();
                 return e;
             }
-            var calm = Pose("drifter_broly", null, stand with { Y = ground } + new Vector3(1.6f, 0, 0), ulfgar.Size);
-            var rage = Pose("drifter_broly", "drifter_broly_rage", stand with { Y = ground } + new Vector3(-1.8f, 0, 0), ulfgar.Size * 1.4f);
+            // All six in a row (Ulfgar raging at the end), then each close up, front and three-quarter.
+            var row = Drifters.All.Select(d => (Look: d.Look, Kind: d.Kind, Size: d.Size)).Append((Look: "drifter_broly_rage", Kind: "drifter_broly", Size: Drifters.Get("broly")!.Size * 1.4f)).ToList();
+            var posed = new List<Enemy>();
+            for (var i = 0; i < row.Count; i++)
+                posed.Add(Pose(row[i].Kind, row[i].Look, stand with { Y = ground } + new Vector3((i - (row.Count - 1) / 2f) * 1.6f, 0, 0), row[i].Size));
+            Main.DressRage(posed[^1]);
             await Frames(40);
-            calm.Rotation = rage.Rotation = Vector3.Zero;
+            foreach (var e in posed) e.Rotation = Vector3.Zero;
             await Frames(4);
-            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 2.0f, -7.4f);
-            cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.5f, 0), Vector3.Up);
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 1.9f, -8.6f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.2f, 0), Vector3.Up);
             cam.MakeCurrent();
-            await Shot("ulfgar-both");
-            cam.GlobalPosition = stand with { Y = ground } + new Vector3(1.6f, 1.9f, -3.2f);
-            cam.LookAt(stand with { Y = ground } + new Vector3(1.6f, 1.6f, 0), Vector3.Up);
-            await Shot("ulfgar-close");
-            cam.GlobalPosition = stand with { Y = ground } + new Vector3(-1.8f, 2.6f, -4.2f);
-            cam.LookAt(stand with { Y = ground } + new Vector3(-1.8f, 2.1f, 0), Vector3.Up);
-            await Shot("ulfgar-rage-close");
-            calm.QueueFree();
-            rage.QueueFree();
+            await Shot("drifters-all");
+            var slots = posed.Select(e => e.GlobalPosition).ToList();
+            for (var i = 0; i < row.Count; i++)
+            {
+                for (var k = 0; k < posed.Count; k++) { posed[k].Visible = k == i; posed[k].GlobalPosition = slots[k]; posed[k].Rotation = Vector3.Zero; } // each alone
+                await Frames(3);
+                var at = slots[i];
+                var tall = 1.9f * row[i].Size;
+                cam.GlobalPosition = at + new Vector3(0, tall * 0.62f, -tall * 1.25f);
+                cam.LookAt(at + Vector3.Up * tall * 0.55f, Vector3.Up);
+                await Shot($"drifter-{i + 1}-{row[i].Look.Replace("drifter_", "")}");
+                cam.GlobalPosition = at + new Vector3(tall * 0.75f, tall * 0.75f, -tall * 0.75f);
+                cam.LookAt(at + Vector3.Up * tall * 0.6f, Vector3.Up);
+                await Shot($"drifter-{i + 1}-{row[i].Look.Replace("drifter_", "")}-side");
+            }
+            foreach (var e in posed) e.QueueFree();
 
             var campAt = stand + new Vector3(40, 0, 0);
             main.TerrainNode.EnsureAround(campAt, 1);

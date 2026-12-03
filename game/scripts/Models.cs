@@ -345,8 +345,6 @@ public abstract partial class Body : Node3D
         "songbird" => (Body?)Creature.Create("songbird.glb", 0.18f) ?? Beast.Rat(),
         "fish" => (Body?)Creature.Create("fish.glb", 0.35f) ?? Beast.Rat(),
         "whale" => (Body?)Creature.Create("whale.glb", 4f) ?? Beast.Bear(),
-        // The Sins unbound: beasts, not people (see SinBeasts).
-        _ when SinBeasts.For(look) is { } unbound => unbound,
         _ when Summonfolk.For(look) is { } summoned => summoned,
         _ when Lairfolk.For(look) is { } lairfolk => lairfolk,
         _ when Wildfolk.For(look) is { } wildfolk => wildfolk,
@@ -513,11 +511,12 @@ public partial class Figure : Body
     /// worn instead of the class's. The class still decides what they carry.</param>
     public static Figure Create(string look, Tristinwold.Gameplay.Avatar? avatar = null)
     {
-        // A drifter is always a real body, built from their own look (the Sins only with realistic people on: see Humans.BuiltOn).
+        // The Undying are always real bodies, built from their own looks; the Sins and the drifters only with realistic
+        // people on (see Humans.BuiltOn).
         if (Humans.BuiltOn(look) is { } drifter && Human(look, drifter) is { } d) return d;
-        // Without realistic people the Sins are cartoon figures built on their own looks (skin, horns, hair, clothes),
-        // as a hero is: not a model dipped in one glowing colour.
-        if (avatar is null && look.StartsWith("sin_")) avatar = Main.DrifterAvatar(look);
+        // Without realistic people the Sins and the drifters are cartoon figures built on their own looks (skin, horns,
+        // hair, clothes), as a hero is: not a model dipped in one glowing colour.
+        if (avatar is null && Humans.Cartoon(look)) avatar = Main.CartoonAvatar(look);
         // Turlin's always a real body, at any setting: he's built on one.
         if (look == "turlin" && Human(look, Tristinwold.Gameplay.Avatar.For("Barbarian") with { Race = "human", Sex = "Male", Skin = "Deep", Face = "Dark", Headwear = "none", Style = "None", Sleeves = "Long" }) is { } rival) return rival;
         if (look == "giant_ape" && Human(look, "human", Tristinwold.World.Sex.Male, Tristinwold.World.LifeStage.Adult, 7, new Color("#4a2e22")) is { } ape) return ape;
@@ -559,6 +558,7 @@ public partial class Figure : Body
                 foreach (var name in f._anim.GetAnimationList())
                     if (Looping.Contains(name)) f._anim.GetAnimation(name).LoopMode = Animation.LoopModeEnum.Linear;
         }
+        if (look.StartsWith("drifter_") && Humans.Cartoon(look)) f.Ready += () => Main.DressDrifter(look, f); // their own touches, once it stands somewhere
         return f;
     }
 

@@ -30,6 +30,142 @@ public partial class Main
     public static Avatar? DrifterAvatar(string look) =>
         look == "drifter_broly_rage" ? Drifters.Get("broly")!.Avatar with { Hair = "Platinum", Skin = "Ashen" } :Drifters.All.FirstOrDefault(d => d.Look == look)?.Avatar ?? UndyingAvatar(look);
 
+    /// <summary>Ulfgar raging: cracked into slabs of stone with forge-light burning in every seam, and slabs jutting off his shoulders and back.</summary>
+    public static void DressRage(Enemy e)
+    {
+        SinLooks.Overlay(e.Figure, SinLooks.Cracks(new Color("#ff7a2a"), 5.5f, 0.07f, 3f));
+        var rock = Lairfolk.Plain("#5a5450", 0.95f);
+        var forge = Lairfolk.Glowing("#ff7a2a", 3.5f);
+        SinLooks.ShoulderSpikes(e.Figure, 3, 0.12f, 0.03f, rock, forge);
+        SinLooks.BackSpikes(e.Figure, 4, 0.13f, 0.03f, rock, forge);
+    }
+
+    /// <summary>
+    /// A drifter as a cartoon figure: each their own mix of figure parts, hat and clothes, so no two of them look alike.
+    /// Ulfgar bare-headed (no bear's hood) in stone-grey, Gornok in a monk's dark robe on a brawler's arms, Ren in sapphire, Irohe in a
+    /// crimson robe, Faye in violet under her wizard's hat (on the fair head, the white of her hair over it), and Yokin in forest green under his horned fur hat.
+    /// </summary>
+    public static Avatar? CartoonAvatar(string look)
+    {
+        if (DrifterAvatar(look) is not { } a || !look.StartsWith("drifter_")) return DrifterAvatar(look);
+        return look switch
+        {
+            "drifter_broly" or "drifter_broly_rage" => a with { Head = "Knight", Body = "Barbarian", Arms = "Barbarian", Legs = "Knight", Hat = "none", Outfit = "Ash" },
+            "drifter_gornok" => a with { Head = "Knight", Body = "Mage", Arms = "Barbarian", Legs = "Rogue", Hat = "none", Outfit = "Midnight" },
+            "drifter_ren" => a with { Head = "Rogue", Body = "Rogue", Arms = "Rogue", Legs = "Mage", Hat = "none", Outfit = "Royal" },
+            "drifter_irohe" => a with { Head = "Knight", Body = "Mage", Arms = "Mage", Legs = "Mage", Hat = "none", Outfit = "Crimson" },
+            "drifter_faye" => a with { Head = "Knight", Body = "Mage", Arms = "Mage", Legs = "Rogue", Hat = "Mage_Hat", Outfit = "Violet" },
+            "drifter_yokin" => a with { Head = "Barbarian", Body = "Barbarian", Arms = "Barbarian", Legs = "Barbarian", Hat = "Barbarian_Hat", Outfit = "Forest" },
+            _ => a,
+        };
+    }
+
+    /// <summary>
+    /// What each drifter has that no one else does, grown on the figure's own bones and sized from its own head and
+    /// body (a cartoon head is half the figure): Ulfgar's grey fur and the slabs of cairn-stone on his shoulders; Gornok's
+    /// shaven head and prayer beads; Ren's long sapphire hair; Irohe's grey hair in a topknot tied with red; Faye's white
+    /// hair down her back; and the drum on Yokin's back.
+    /// </summary>
+    public static void DressDrifter(string look, Node3D figure)
+    {
+        if (SinLooks.Bones(figure) is not { } b || Part(figure, "_Head") is not { } head) return;
+        var g = b.G;
+        var (c, sz) = (head.GetCenter(), head.Size);
+        var body = Part(figure, "_Body");
+        var a = CartoonAvatar(look);
+        // A cap over the crown of the head, hiding the figure's own hair: round, and back from the face so the eyes show.
+        void Cap(Material m, float lift = 0.16f) =>
+            g.Add(b.Head, new Vector3(c.X, c.Y + sz.Y * lift, c.Z + sz.Z * 0.08f), new SphereMesh { Radius = sz.X * 0.56f, Height = sz.X * 1.12f }, m, Basis.FromScale(new Vector3(1, 0.66f, 1)));
+        // Long hair from under the cap down the back, past the shoulders.
+        void Long(Material m, float length) =>
+            g.Add(b.Head, new Vector3(c.X, c.Y - sz.Y * (length * 0.5f - 0.3f), c.Z + sz.Z * 0.36f), new CapsuleMesh { Radius = sz.X * 0.46f, Height = sz.Y * length }, m, Basis.FromScale(new Vector3(1, 1, 0.42f)));
+        switch (look)
+        {
+            case "drifter_broly" or "drifter_broly_rage":
+            {
+                Cap(Garments.Strands(new Color(a?.HairHex ?? "#8a8680")));
+                var stone = Lairfolk.Plain("#7a746c", 0.95f);
+                foreach (var bone in new[] { "upperarm.l", "upperarm.r" }.Where(g.Has))
+                {
+                    var at = g.Bone(bone);
+                    var side = Mathf.Sign(at.X);
+                    var s = body?.Size.X ?? g.Tall * 0.4f;
+                    g.Add(bone, at + new Vector3(side * s * 0.08f, s * 0.12f, 0), new BoxMesh { Size = new Vector3(s * 0.42f, s * 0.16f, s * 0.48f) }, stone, Basis.FromEuler(new Vector3(0.15f, 0.3f * side, 0.35f * side)));
+                    g.Add(bone, at + new Vector3(side * s * 0.12f, s * 0.26f, s * 0.05f), new BoxMesh { Size = new Vector3(s * 0.26f, s * 0.14f, s * 0.3f) }, stone, Basis.FromEuler(new Vector3(-0.2f, -0.4f * side, 0.2f * side)));
+                }
+                break;
+            }
+            case "drifter_gornok":
+            {
+                Cap(new StandardMaterial3D { AlbedoColor = new Color("#eab890") * new Color(a?.SkinHex ?? "#ffffff"), Roughness = 0.6f, RimEnabled = true, Rim = 0.3f, RimTint = 0.65f }, 0.22f);
+                if (body is not { } bx) break;
+                var wood = Lairfolk.Plain("#4a2e1c", 0.5f);
+                var jade = new StandardMaterial3D { AlbedoColor = new Color("#3aa870"), Roughness = 0.2f };
+                var (bc, bs) = (bx.GetCenter(), bx.Size);
+                for (var k = 0; k < 18; k++)
+                {
+                    var t = k * Mathf.Tau / 18;
+                    var front = Mathf.Max(0, Mathf.Cos(t)); // they hang lowest at the front, over his chest
+                    var at = new Vector3(bc.X + Mathf.Sin(t) * bs.X * 0.4f, bx.End.Y - bs.Y * (0.06f + 0.4f * front), bc.Z - Mathf.Cos(t) * bs.Z * (0.5f + 0.06f * front));
+                    var r = bs.X * (k == 0 ? 0.075f : 0.05f);
+                    g.Add(g.Has("chest") ? "chest" : b.Head, at, new SphereMesh { Radius = r, Height = r * 2 }, k == 0 ? jade : wood);
+                }
+                break;
+            }
+            case "drifter_ren":
+            {
+                var hair = Garments.Strands(new Color("#2a5ad8"));
+                Cap(hair);
+                Long(hair, 1.15f);
+                break;
+            }
+            case "drifter_irohe":
+            {
+                var grey = Garments.Strands(new Color("#c8c4bc"));
+                Cap(grey);
+                var top = new Vector3(c.X, head.End.Y + sz.Y * 0.04f, c.Z + sz.Z * 0.12f);
+                g.Add(b.Head, top + Vector3.Up * sz.Y * 0.2f, new SphereMesh { Radius = sz.X * 0.24f, Height = sz.X * 0.42f }, grey);
+                g.Add(b.Head, top + Vector3.Up * sz.Y * 0.04f, new TorusMesh { InnerRadius = sz.X * 0.1f, OuterRadius = sz.X * 0.19f, Rings = 14, RingSegments = 8 }, Lairfolk.Plain("#c0242a", 0.6f));
+                break;
+            }
+            case "drifter_faye":
+            {
+                var white = Garments.Strands(new Color("#f4f2ee"));
+                Cap(white);
+                Long(white, 1.3f);
+                break;
+            }
+            case "drifter_yokin":
+            {
+                if (body is not { } bx || !g.Has("chest")) break;
+                var hide = Lairfolk.Plain("#d8c8a0", 0.8f);
+                var rim = Lairfolk.Plain("#6a3a20", 0.6f);
+                var r = bx.Size.X * 0.42f;
+                var at = new Vector3(bx.GetCenter().X, bx.GetCenter().Y + bx.Size.Y * 0.1f, bx.End.Z + r * 0.35f);
+                var face = Basis.FromEuler(new Vector3(Mathf.Pi / 2, 0, 0.35f));
+                g.Add("chest", at, new CylinderMesh { TopRadius = r, BottomRadius = r, Height = r * 0.6f, RadialSegments = 24 }, rim, face);
+                g.Add("chest", at + new Vector3(0, 0, r * 0.31f), new CylinderMesh { TopRadius = r * 0.93f, BottomRadius = r * 0.93f, Height = r * 0.02f, RadialSegments = 24 }, hide, face);
+                break;
+            }
+        }
+        figure.SetMeta("touched", look);
+    }
+
+    /// <summary>Where a part of a cartoon figure (its head, its body) stands at rest, in the figure's own space.</summary>
+    static Aabb? Part(Node3D figure, string end)
+    {
+        Aabb? box = null;
+        foreach (var m in figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Where(m => m.Skin is not null && m.Name.ToString().EndsWith(end)))
+        {
+            var t = Transform3D.Identity;
+            for (Node? n = m; n is not null && n != figure; n = n.GetParent())
+                if (n is Node3D n3) t = n3.Transform * t;
+            var bb = t * m.GetAabb();
+            box = box is { } x ? x.Merge(bb) : bb;
+        }
+        return box;
+    }
+
     public static string DrifterNpc(Drifter d) => $"drifter:{d.Id}";
     static Drifter? DrifterOf(Person p) => p.Npc.Id.StartsWith("drifter:") ? Drifters.Get(p.Npc.Id[8..]) : null;
 
@@ -371,6 +507,7 @@ public partial class Main
             case "broly":
                 _drifterChanged = true;
                 e.Reshape("drifter_broly_rage");
+                DressRage(e);
                 e.Scale = Vector3.One * f.Who.Size * 1.4f;
                 e.Stats.Heal(e.Stats.MaxHealth * 0.25);
                 Effects.Burst(this, e.GlobalPosition + Vector3.Up, DamageKind.Fire, 5);
