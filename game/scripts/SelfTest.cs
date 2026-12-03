@@ -5799,6 +5799,9 @@ public partial class SelfTest(Main main) : Node
         var said = main.DrifterTalkForTest(gornok).Select(o => o.Item1).ToList();
         Check(said.Any(t => t.StartsWith("Will you train")) && said.Any(t => t.StartsWith("I have work")) && said.Any(t => t.StartsWith("Spar")) && said.Any(t => t.StartsWith("Fight me")) && said.Any(t => t.StartsWith("Is there anything") || t.StartsWith("Give Gornok")),
             $"he'll talk, train you, take work, want something, spar or fight ({said.Count} things to say)");
+        var irohesCamp = main.DrifterCampForTest("irohe");
+        Check(irohesCamp.GetChildren().OfType<Serpent>().Any(s => s.Scale.X < 0.5f), "by Irohe's fire lies Zuko, a young red land wyrm");
+        irohesCamp.QueueFree();
         var g = Drifters.Get("gornok")!;
         Check(Drifters.Refuses(g, HireKind.Town, ReputationBook.Capital, p.Company, city.Outlaws) is not null && Drifters.Refuses(g, HireKind.Hero, "Somebody Honest", p.Company, city.Outlaws) is not null
               && Drifters.Refuses(g, HireKind.GuardCaravan, p.Company, p.Company, city.Outlaws) is null && Drifters.Refuses(Drifters.Get("broly")!, HireKind.Town, ReputationBook.Capital, p.Company, city.Outlaws) is null,

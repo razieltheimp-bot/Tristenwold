@@ -92,7 +92,7 @@ public partial class Main
         }
     }
 
-    /// <summary>What's round a drifter: a fire, always, and for Irohe his kettle on it and Zuko at his feet.</summary>
+    /// <summary>What's round a drifter: a fire, always, and for Irohe his kettle on it and Zuko, his red wyrm, at his feet.</summary>
     Node3D DrifterCamp(Drifter d, Vector3 at)
     {
         var site = new Node3D { Position = at with { Y = City.FloorAt(at) } };
@@ -109,13 +109,13 @@ public partial class Main
             var iron = new StandardMaterial3D { AlbedoColor = new Color("#2a2a2c"), Metallic = 0.6f, Roughness = 0.5f };
             fire.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.16f, Height = 0.26f }, MaterialOverride = iron, Position = new Vector3(0, 0.32f, 0) }); // the kettle
             fire.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.02f, BottomRadius = 0.03f, Height = 0.14f }, MaterialOverride = iron, Position = new Vector3(0.15f, 0.38f, 0), RotationDegrees = new Vector3(0, 0, -55) });
-            if (Creature.Create("dog.glb", 0.9f, new Color("#1c1a1c"), yaw: 90) is { } zuko)
-            {
-                zuko.Position = new Vector3(-1.4f, 0, 0.8f);
-                zuko.RotationDegrees = new Vector3(0, 60, 0);
-                site.AddChild(zuko);
-            }
-            site.AddChild(new Label3D { Text = "Zuko", Position = new Vector3(-1.4f, 1.3f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
+            // Zuko: a young red land wyrm (the ember wyrm, small), lying by the fire with its head towards it.
+            var zuko = Serpent.Create(Serpent.Look.Land);
+            zuko.Scale = Vector3.One * 0.4f;
+            zuko.Position = new Vector3(-1.4f, 0, 0.8f);
+            zuko.RotationDegrees = new Vector3(0, 115, 0);
+            site.AddChild(zuko);
+            site.AddChild(new Label3D { Text = "Zuko", Position = new Vector3(-1.4f, 0.9f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
         }
         return site;
     }
@@ -513,6 +513,7 @@ public partial class Main
     public Vector3 DrifterSpotForTest(string id) => DrifterSpot(Drifters.Get(id)!, 0);
     public Enemy? DrifterFoeForTest => _drifterFight?.Body;
     public void PlaceDriftersForTest() => PlaceDrifters();
+    public Node3D DrifterCampForTest(string id) { var site = DrifterCamp(Drifters.Get(id)!, Vector3.Zero); site.Visible = false; return site; }
     public void TendDriftersForTest() { TendDrifterFight(); TendHires(); }
     public IEnumerable<(string, Action)> DrifterTalkForTest(Person p) => DrifterTalk(p);
 }
