@@ -92,7 +92,7 @@ public partial class Main
         }
     }
 
-    /// <summary>What's round a drifter: a fire, always, and for Irohe his kettle on it and Blaze, his red wyrm, at his feet.</summary>
+    /// <summary>What's round a drifter: a fire, always, and for Irohe his kettle on it and Ashling, his red wyrm, at his feet.</summary>
     Node3D DrifterCamp(Drifter d, Vector3 at)
     {
         var site = new Node3D { Position = at with { Y = City.FloorAt(at) } };
@@ -109,13 +109,13 @@ public partial class Main
             var iron = new StandardMaterial3D { AlbedoColor = new Color("#2a2a2c"), Metallic = 0.6f, Roughness = 0.5f };
             fire.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.16f, Height = 0.26f }, MaterialOverride = iron, Position = new Vector3(0, 0.32f, 0) }); // the kettle
             fire.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.02f, BottomRadius = 0.03f, Height = 0.14f }, MaterialOverride = iron, Position = new Vector3(0.15f, 0.38f, 0), RotationDegrees = new Vector3(0, 0, -55) });
-            // Blaze: a young red land wyrm (the ember wyrm, small), lying by the fire with its head towards it.
-            var blaze = Serpent.Create(Serpent.Look.Land);
-            blaze.Scale = Vector3.One * 0.4f;
-            blaze.Position = new Vector3(-1.4f, 0, 0.8f);
-            blaze.RotationDegrees = new Vector3(0, 115, 0);
-            site.AddChild(blaze);
-            site.AddChild(new Label3D { Text = "Blaze", Position = new Vector3(-1.4f, 0.9f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
+            // Ashling: a young red land wyrm (the ember wyrm, small), lying by the fire with its head towards it.
+            var ashling = Serpent.Create(Serpent.Look.Land);
+            ashling.Scale = Vector3.One * 0.4f;
+            ashling.Position = new Vector3(-1.4f, 0, 0.8f);
+            ashling.RotationDegrees = new Vector3(0, 115, 0);
+            site.AddChild(ashling);
+            site.AddChild(new Label3D { Text = "Ashling", Position = new Vector3(-1.4f, 0.9f, 0.8f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 24, OutlineSize = 6, PixelSize = 0.006f, Modulate = new Color("#d8c8a8") });
         }
         return site;
     }
