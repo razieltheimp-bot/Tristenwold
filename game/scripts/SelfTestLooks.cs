@@ -55,20 +55,52 @@ public partial class SelfTest
     }
 
     /// <summary>
-    /// The Seven as cartoon figures (--sinlooks-only): each built on its own look, not one glowing colour; Sloth's moth
-    /// wings and Lust's bat wings shaped and beating; and every Sin's light behind and above it, never inside it.
+    /// The Seven (--sinlooks-only): first as cartoon figures, each built on its own look, not one glowing colour; Sloth's moth
+    /// wings and Lust's bat wings shaped and beating; then unbound, as beasts far bigger than they were, Pride too; and
+    /// every Sin's light behind and above it, never inside it.
     /// </summary>
     async Task SinLooksTest()
     {
         var wasEnabled = Humans.Enabled;
         Humans.Enabled = false;
         var stand = main.PlayerNode.GlobalPosition + new Vector3(12, 0, 12);
-        foreach (var sin in Tristinwold.Gameplay.Sins.All)
+        // How big a body stands: its height, or for the long low ones (the serpent, the maw) half its length.
+        static float Bulk(Enemy e) { var size = Models.Bounds(e.Figure).Size * e.Scale; return Math.Max(size.Y, Math.Max(size.X, size.Z) * 0.5f); }
+        var bound = 0f;
+        foreach (var sin in Tristinwold.Gameplay.Sins.All.Select(s => s.Id).Append("pride"))
             foreach (var unbound in new[] { false, true })
             {
-                var e = main.PoseSin(sin.Id, stand, unbound);
+                var e = sin == "pride" ? main.PosePride(stand, unbound) : main.PoseSin(sin, stand, unbound);
                 await Frames(3);
-                var name = $"{sin.Id}{(unbound ? " unbound" : "")}";
+                var name = $"{sin}{(unbound ? " unbound" : "")}";
+                if (unbound)
+                {
+                    // The second form: a beast, many times the size of the first, lit from above and behind.
+                    Check(e.Figure is not Figure, $"{name} is a beast, not a figure ({e.Figure.GetType().Name})");
+                    Check(Bulk(e) > bound * 1.8f, $"{name} stands far bigger than its first form ({Bulk(e):0.0} m against {bound:0.0} m)");
+                    var top = (e.Figure is Animal { Measured: { } m } ? m : Models.Bounds(e.Figure)).End.Y;
+                    foreach (var light in e.GetChildren().OfType<OmniLight3D>())
+                        Check(light.Position.Y > top && light.Position.Z > 0.5f, $"{name}'s light is above and behind it ({light.Position}), not inside it (top {top:0.0} m)");
+                    if (sin is "sloth" or "lust" or "pride")
+                    {
+                        var wings = e.GetNodeOrNull<WingBeat>("SinWings");
+                        Check(wings is { Wings.Count: 2 }, $"{name} spreads a pair of wings");
+                        var was = wings?.OpenForTest ?? 0;
+                        await Frames(20);
+                        Check(wings is not null && Mathf.Abs(wings.OpenForTest - was) > 0.01f, $"{name}'s wings beat");
+                        var shapes = e.FindChildren("SinWing", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
+                        var wingBox = shapes.Select(m => m.GlobalTransform * m.GetAabb()).Aggregate((x, y) => x.Merge(y));
+                        Check(wingBox.Size.Y < top * 2.2f && wingBox.Size.Y > top * 0.4f, $"{name}'s wings are a size for its body ({wingBox.Size.Y:0.0} m tall on a {top:0.0} m beast)");
+                    }
+                    if (sin == "greed") Check(e.FindChild("CoinCrown", true, false) is not null, $"{name} wears a crown of coins");
+                    if (sin == "envy") Check(e.Figure is Serpent && e.GetNodeOrNull("MirrorShards") is not null, $"{name} is a serpent with shards of mirror turning about her");
+                    if (sin == "wrath") Check(e.Figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().Any(m => m.MaterialOverlay is ShaderMaterial), $"{name} has lava running in the cracks of him");
+                    if (sin == "lust") Check(e.GetNodeOrNull("ThornStorm") is not null, $"{name} turns in a storm of thorns");
+                    e.QueueFree();
+                    continue;
+                }
+                bound = Bulk(e);
+                if (sin == "pride") { e.QueueFree(); continue; } // (his first form is a real body, not a cartoon one: see the Pride tests)
                 Check(e.Figure is Figure { IsHuman: false }, $"{name} stands as a cartoon figure");
                 var flat = e.Figure.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
                     .Any(m => Enumerable.Range(0, m.GetSurfaceOverrideMaterialCount()).Any(i => m.GetSurfaceOverrideMaterial(i) is BaseMaterial3D { EmissionEnabled: true }));
@@ -76,7 +108,7 @@ public partial class SelfTest
                 var box = Models.Bounds(e.Figure);
                 foreach (var light in e.FindChildren("*", "OmniLight3D", true, false).OfType<OmniLight3D>())
                     Check(light.Position.Y > box.End.Y && light.Position.Z > 0.5f, $"{name}'s light is above and behind it ({light.Position}), not inside its body ({box})");
-                if (sin.Id is "sloth" or "lust")
+                if (sin is "sloth" or "lust")
                 {
                     var wings = e.GetNodeOrNull<WingBeat>("SinWings");
                     Check(wings is { Wings.Count: 2 }, $"{name} has a pair of wings");
@@ -89,9 +121,9 @@ public partial class SelfTest
                     var wingBox = shapes.Select(m => m.GlobalTransform * m.GetAabb()).Aggregate((a, b) => a.Merge(b));
                     Check(wingBox.Size.Y < 3.5f * e.Scale.Y, $"{name}'s wings are a size for its body ({wingBox.Size.Y:0.0} m tall)");
                 }
-                if (sin.Id == "greed") Check(e.GetNodeOrNull("CoinCrown") is not null, $"{name} wears a crown of coins");
-                if (sin.Id == "envy" && !unbound) Check(e.GetNodeOrNull<Node3D>("MirrorFace") is { Position.Z: < 0 }, $"{name}'s mirror is over her face, at the front");
-                if (sin.Id == "gluttony") Check(e.GetNodeOrNull<Node3D>("BellyMaw") is { Position.Z: < 0 }, $"{name} has a mouth in his belly");
+                if (sin == "greed") Check(e.GetNodeOrNull("CoinCrown") is not null, $"{name} wears a crown of coins");
+                if (sin == "envy") Check(e.GetNodeOrNull<Node3D>("MirrorFace") is { Position.Z: < 0 }, $"{name}'s mirror is over her face, at the front");
+                if (sin == "gluttony") Check(e.GetNodeOrNull<Node3D>("BellyMaw") is { Position.Z: < 0 }, $"{name} has a mouth in his belly");
                 e.QueueFree();
             }
         Humans.Enabled = wasEnabled;

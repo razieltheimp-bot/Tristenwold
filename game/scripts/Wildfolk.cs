@@ -54,7 +54,7 @@ public static class Wildfolk
     }
 
     /// <summary>A bone that's highest in the body of the ones named (the troll's spine bones have no telling names).</summary>
-    static string Highest(Graft g, params string[] bones) => bones.Where(g.Has).MaxBy(b => g.Bone(b).Y) ?? bones[0];
+    internal static string Highest(Graft g, params string[] bones) => bones.Where(g.Has).MaxBy(b => g.Bone(b).Y) ?? bones[0];
 
     /// <summary>Swaps one of a model's textures for a coat of our own (the troll's skin, not its loincloth or eyes).</summary>
     static void Retexture(Node model, string was, string coat)
@@ -64,7 +64,7 @@ public static class Wildfolk
     }
 
     /// <summary>A horn, antler beam or tail: a chain of tapering segments bending a little each step.</summary>
-    static Vector3 Curve(Graft g, string bone, Vector3 root, Vector3 dir, Vector3 bend, float length, float radius, int steps, Func<int, Material> material)
+    internal static Vector3 Curve(Graft g, string bone, Vector3 root, Vector3 dir, Vector3 bend, float length, float radius, int steps, Func<int, Material> material)
     {
         var at = root;
         var d = dir.Normalized();

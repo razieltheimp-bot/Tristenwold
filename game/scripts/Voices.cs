@@ -73,7 +73,7 @@ public static class Voices
         ["drifter_ren"] = new("immortal", 1.15f, 2), ["drifter_irohe"] = new("pyre", 1.3f, 3), ["drifter_faye"] = new("immortal", 1.25f, 2),
         ["drifter_yokin"] = new("immortal", 0.85f, 3),
         ["korrin"] = new("immortal", 0.9f, 4), ["korrin_final"] = new("immortal", 0.75f, 6),
-        ["ronacse"] = new("demon", 1.2f, 4), ["ronacse_pride"] = new("demon", 0.95f, 6),
+        ["ronacse"] = new("demon", 1.2f, 4), ["ronacse_pride"] = new("demon", 0.75f, 6),
     };
 
     /// <summary>The voice of a kind of creature.</summary>
@@ -97,7 +97,7 @@ public static class Voices
     static readonly HashSet<string> Armoured =
     [
         "watchman", "marine", "squire", "bandit_chief", "pirate_captain", "dread_soren", "raider_chief", "draugr_overlord",
-        "golem", "forge_golem", "aegrath", "clockwork_mite", "sky_hull", "cinder_warden", "ronacse", "ronacse_pride",
+        "golem", "forge_golem", "aegrath", "clockwork_mite", "sky_hull", "cinder_warden", "ronacse",
         "korrin", "korrin_final", "drifter_yokin", "angel", "mud_crab", "crystal_basilisk",
     ];
 
@@ -121,7 +121,7 @@ public static class Voices
     };
 
     /// <summary>Whether this kind fights with a blade in hand, so two blades can meet (people, and the armed dead).</summary>
-    public static bool Armed(EnemyKind kind) => Of(kind).Set is "human" or "brute" or "skeleton" or "immortal" || kind.Id is "draugr" or "draugr_overlord" or "ronacse" or "ronacse_pride";
+    public static bool Armed(EnemyKind kind) => Of(kind).Set is "human" or "brute" or "skeleton" or "immortal" || kind.Id is "draugr" or "draugr_overlord" or "ronacse"; // (Pride Unbound is a lion: claws, not a blade)
 
     /// <summary>Whether an off-hand piece is a shield (a spellbook or a lantern is not).</summary>
     public static bool IsShield(Item? item) => item is { Slot: Slot.Offhand } && (item.Id.Contains("shield") || item.Id.Contains("buckler") || item.Look?.Contains("Shield") == true);

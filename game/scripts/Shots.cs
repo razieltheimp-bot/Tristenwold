@@ -1056,7 +1056,8 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
                 e.Rotation = Vector3.Zero;
                 e.GlobalPosition = stand with { Y = ground + 0.05f };
                 await Frames(6);
-                var tall = Math.Max(1.8f, Models.Bounds(e.Figure).Size.Y * e.Scale.Y);
+                var size = Models.Bounds(e.Figure).Size * e.Scale;
+                var tall = Math.Max(1.8f, Math.Max(size.Y, Math.Max(size.X, size.Z) * 0.6f));
                 cam.GlobalPosition = new Vector3(stand.X + tall * 0.35f, ground + tall * 0.6f, stand.Z - tall * 1.55f);
                 cam.LookAt(new Vector3(stand.X, ground + tall * 0.5f, stand.Z), Vector3.Up);
                 cam.MakeCurrent();
@@ -1068,7 +1069,30 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             foreach (var sin in Tristinwold.Gameplay.Sins.All)
                 foreach (var unbound in new[] { false, true })
                     await Portrait(main.PoseSin(sin.Id, stand, unbound), $"sin-{n++:00}-{sin.Id}{(unbound ? "-unbound" : "")}");
-            foreach (var kind in new[] { "ronacse", "ronacse_pride", "duragon" })
+            foreach (var unbound in new[] { false, true })
+                await Portrait(main.PosePride(stand, unbound), $"sin-{n++:00}-{(unbound ? "ronacse_pride" : "ronacse")}");
+            // Side by side, from the side: the first form next to what it turns into.
+            foreach (var id in Tristinwold.Gameplay.Sins.All.Select(x => x.Id).Append("pride"))
+            {
+                var big = id == "pride" ? main.PosePride(stand, true) : main.PoseSin(id, stand, true);
+                var small = id == "pride" ? main.PosePride(stand, false) : main.PoseSin(id, stand, false);
+                await Frames(40);
+                var size = Models.Bounds(big.Figure).Size * big.Scale;
+                big.Rotation = small.Rotation = new Vector3(0, Mathf.Pi / 2, 0); // side on to the camera, facing left
+                big.GlobalPosition = stand with { Y = ground + 0.05f };
+                small.GlobalPosition = stand with { Y = ground + 0.05f } + new Vector3(-(Math.Max(size.X, size.Z) * 0.5f + 2.2f), 0, 0);
+                await Frames(6);
+                var span = Math.Max(size.Y * 1.3f, Math.Max(size.X, size.Z) + 4);
+                var focus = stand with { Y = ground + size.Y * 0.45f } + new Vector3(-1.5f, 0, 0);
+                cam.GlobalPosition = focus + new Vector3(0, size.Y * 0.15f + 0.5f, -span * 1.05f);
+                cam.LookAt(focus, Vector3.Up);
+                cam.MakeCurrent();
+                await Shot($"sin-cmp-{id}");
+                big.QueueFree();
+                small.QueueFree();
+                await Frames(4);
+            }
+            foreach (var kind in new[] { "duragon" })
             {
                 var e = Enemy.Create(Bestiary.Get(kind), stand with { Y = ground + 0.5f }, 10, look: kind);
                 main.AddEnemy(e);
@@ -1190,6 +1214,65 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             cam.GlobalPosition = stand with { Y = ground } + new Vector3(-3.5f, 2.2f, -4.2f);
             cam.LookAt(stand with { Y = ground } + new Vector3(-3.5f, 1.5f, 0), Vector3.Up);
             await Shot("wukong-last");
+            GetTree().Quit();
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--drifters"))
+        {
+            // Ulfgar as he stands and as his rage cracks him into stone, then Irohe's camp with Ashling by the fire.
+            var stand = new Vector3(-700, 0, -300);
+            main.TerrainNode.EnsureAround(stand, 1);
+            p.GlobalPosition = stand + new Vector3(0, 1, 30);
+            await Frames(60);
+            main.HudNode.Visible = false;
+            var ground = City.FloorAt(stand);
+            var ulfgar = Drifters.Get("broly")!;
+            Enemy Pose(string beast, string? look, Vector3 at, float size)
+            {
+                var e = Enemy.Create(Bestiary.Get(beast), at, look: look);
+                e.Carried = true;
+                main.AddEnemy(e);
+                e.GlobalPosition = at;
+                e.Scale = Vector3.One * size;
+                e.Rotation = Vector3.Zero;
+                e.HidePlate();
+                return e;
+            }
+            var calm = Pose("drifter_broly", null, stand with { Y = ground } + new Vector3(1.6f, 0, 0), ulfgar.Size);
+            var rage = Pose("drifter_broly", "drifter_broly_rage", stand with { Y = ground } + new Vector3(-1.8f, 0, 0), ulfgar.Size * 1.4f);
+            await Frames(40);
+            calm.Rotation = rage.Rotation = Vector3.Zero;
+            await Frames(4);
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(0, 2.0f, -7.4f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(0, 1.5f, 0), Vector3.Up);
+            cam.MakeCurrent();
+            await Shot("ulfgar-both");
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(1.6f, 1.9f, -3.2f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(1.6f, 1.6f, 0), Vector3.Up);
+            await Shot("ulfgar-close");
+            cam.GlobalPosition = stand with { Y = ground } + new Vector3(-1.8f, 2.6f, -4.2f);
+            cam.LookAt(stand with { Y = ground } + new Vector3(-1.8f, 2.1f, 0), Vector3.Up);
+            await Shot("ulfgar-rage-close");
+            calm.QueueFree();
+            rage.QueueFree();
+
+            var campAt = stand + new Vector3(40, 0, 0);
+            main.TerrainNode.EnsureAround(campAt, 1);
+            var cg = City.FloorAt(campAt);
+            var site = main.DrifterCampForTest("irohe");
+            site.GlobalPosition = campAt with { Y = cg };
+            site.Visible = true;
+            var irohe = Pose("drifter_irohe", null, campAt with { Y = cg }, Drifters.Get("irohe")!.Size);
+            await Frames(60);
+            irohe.Rotation = Vector3.Zero;
+            await Frames(4);
+            cam.GlobalPosition = campAt with { Y = cg } + new Vector3(0.4f, 2.4f, -5.2f);
+            cam.LookAt(campAt with { Y = cg } + new Vector3(0.4f, 0.6f, 0.8f), Vector3.Up);
+            cam.MakeCurrent();
+            await Shot("irohe-camp-ashling");
+            cam.GlobalPosition = campAt with { Y = cg } + new Vector3(-1.4f, 1.3f, -2.0f);
+            cam.LookAt(campAt with { Y = cg } + new Vector3(-1.4f, 0.25f, 0.8f), Vector3.Up);
+            await Shot("ashling-close");
             GetTree().Quit();
             return;
         }

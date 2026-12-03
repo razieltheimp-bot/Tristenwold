@@ -59,7 +59,7 @@ public partial class Main
     /// Sloth's wings: a great grey moth's, two lobes a side, soft-edged, with a dark eye on each forewing; folded half
     /// shut and opening slowly, as if even that were an effort.
     /// </summary>
-    static void MothWings(Enemy e, SinFrame f, float size, Color dust, Color eye, bool unbound)
+    static void MothWings(Enemy e, SinFrame f, float size, Color dust, Color eye, bool unbound, Vector3? root = null)
     {
         var fore = new[] { new Vector2(0, 0.05f), new(0.2f, 0.32f), new(0.5f, 0.58f), new(0.85f, 0.7f), new(1.08f, 0.6f), new(1.12f, 0.38f), new(0.95f, 0.14f), new(0.65f, -0.02f), new(0.3f, -0.08f), new(0.02f, -0.06f) };
         var hind = new[] { new Vector2(0.02f, -0.06f), new(0.32f, -0.1f), new(0.6f, -0.22f), new(0.74f, -0.46f), new(0.62f, -0.72f), new(0.38f, -0.74f), new(0.16f, -0.5f), new(0.02f, -0.24f) };
@@ -67,16 +67,16 @@ public partial class Main
         var spot = new StandardMaterial3D { AlbedoColor = eye, CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = 1 };
         var ring = new StandardMaterial3D { AlbedoColor = dust.Lightened(0.45f), CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = 1 };
         var edge = dust.Lightened(0.25f) with { A = 1 };
-        var root = dust.Darkened(0.35f) with { A = 1 };
+        var dark = dust.Darkened(0.35f) with { A = 1 };
         var beat = new WingBeat { Name = "SinWings", Sweep = 30, Swing = 12, Pace = 0.55f };
         e.AddChild(beat);
         foreach (var side in new[] { -1f, 1f })
         {
-            var pivot = new Node3D { Name = side < 0 ? "WingL" : "WingR", Position = new Vector3(side * 0.1f, f.Chest + 0.05f, f.Back - 0.04f), Scale = Vector3.One * size };
+            var pivot = new Node3D { Name = side < 0 ? "WingL" : "WingR", Position = (root ?? new Vector3(0, f.Chest + 0.05f, f.Back - 0.04f)) + Vector3.Right * side * 0.1f * (root is null ? 1 : size), Scale = Vector3.One * size };
             beat.AddChild(pivot);
             beat.Wings.Add((pivot, side));
-            pivot.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = Fan(fore, new Vector2(0.45f, 0.25f), root, edge, side), MaterialOverride = wing });
-            pivot.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = Fan(hind, new Vector2(0.32f, -0.36f), root, edge, side), MaterialOverride = wing });
+            pivot.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = Fan(fore, new Vector2(0.45f, 0.25f), dark, edge, side), MaterialOverride = wing });
+            pivot.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = Fan(hind, new Vector2(0.32f, -0.36f), dark, edge, side), MaterialOverride = wing });
             // the eye on the forewing: a pale ring round a dark pupil, sat just proud of the wing on both faces
             foreach (var z in new[] { 0.006f, -0.006f })
             {
@@ -85,14 +85,14 @@ public partial class Main
             }
         }
         // a furred body between them, where the wings meet the back
-        e.AddChild(new MeshInstance3D { Name = "SinWingRoot", Mesh = new CapsuleMesh { Radius = 0.09f * size, Height = 0.5f * size }, MaterialOverride = new StandardMaterial3D { AlbedoColor = root, Roughness = 1 }, Position = new Vector3(0, f.Chest - 0.05f, f.Back) });
+        if (root is null) e.AddChild(new MeshInstance3D { Name = "SinWingRoot", Mesh = new CapsuleMesh { Radius = 0.09f * size, Height = 0.5f * size }, MaterialOverride = new StandardMaterial3D { AlbedoColor = dark, Roughness = 1 }, Position = new Vector3(0, f.Chest - 0.05f, f.Back) });
     }
 
     /// <summary>
     /// Lust's wings: black leather on long fingers, scalloped between them, thorns down the leading edge and a violet
     /// light in the membrane; they beat as she comes on.
     /// </summary>
-    static void BatWings(Enemy e, SinFrame f, float size, Color skin, Color vein, bool unbound)
+    static void BatWings(Enemy e, SinFrame f, float size, Color skin, Color vein, bool unbound, Vector3? root = null)
     {
         var wrist = new Vector2(0.55f, 0.5f);
         Vector2[] tips = [new(1.45f, 0.62f), new(1.4f, 0.08f), new(1.08f, -0.42f), new(0.58f, -0.66f)];
@@ -111,7 +111,7 @@ public partial class Main
         e.AddChild(beat);
         foreach (var side in new[] { -1f, 1f })
         {
-            var pivot = new Node3D { Name = side < 0 ? "WingL" : "WingR", Position = new Vector3(side * 0.14f, f.Chest + 0.08f, f.Back - 0.04f), Scale = Vector3.One * size };
+            var pivot = new Node3D { Name = side < 0 ? "WingL" : "WingR", Position = (root ?? new Vector3(0, f.Chest + 0.08f, f.Back - 0.04f)) + Vector3.Right * side * 0.14f * (root is null ? 1 : size), Scale = Vector3.One * size };
             beat.AddChild(pivot);
             beat.Wings.Add((pivot, side));
             pivot.AddChild(new MeshInstance3D { Name = "SinWing", Mesh = Fan([.. outline], new Vector2(0.55f, 0.05f), skin, skin.Lerp(vein, 0.45f), side), MaterialOverride = membrane });

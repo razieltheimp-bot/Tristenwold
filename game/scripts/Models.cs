@@ -345,6 +345,8 @@ public abstract partial class Body : Node3D
         "songbird" => (Body?)Creature.Create("songbird.glb", 0.18f) ?? Beast.Rat(),
         "fish" => (Body?)Creature.Create("fish.glb", 0.35f) ?? Beast.Rat(),
         "whale" => (Body?)Creature.Create("whale.glb", 4f) ?? Beast.Bear(),
+        // The Sins unbound: beasts, not people (see SinBeasts).
+        _ when SinBeasts.For(look) is { } unbound => unbound,
         _ when Summonfolk.For(look) is { } summoned => summoned,
         _ when Lairfolk.For(look) is { } lairfolk => lairfolk,
         _ when Wildfolk.For(look) is { } wildfolk => wildfolk,

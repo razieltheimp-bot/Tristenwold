@@ -290,24 +290,52 @@ public partial class Main
         e.Stats.Name = unbound ? $"Ronacse, Pride Unbound (level {level})" : $"Ronacse, the Sin of Pride (level {level})";
         e.Roam = 20;
         AddEnemy(e);
-        e.Scale = Vector3.One * (unbound ? 1.35f : 1.1f);
+        var beast = unbound && e.Figure is not Figure;
+        e.Scale = Vector3.One * (beast ? 1f : unbound ? 1.35f : 1.1f);
         e.RefreshPlate();
-        if (unbound) { Aura(e, new Color("#fff0d0"), 4f); SunBehind(e); }
+        if (beast) PrideBeast(e);
+        else if (unbound) { Aura(e, new Color("#fff0d0"), 4f); SunBehind(e); }
         else Gild(e, new Color("#d8b040"));
         if (provoke) e.Provoke(_player);
         (_prideBody, _prideUnbound, _meteorIn) = (e, unbound, 4);
     }
 
+    /// <summary>
+    /// Pride Unbound as the white lion (see <see cref="SinBeasts"/>): wings of light from his shoulders, the sun behind
+    /// and above them, white fire rising off his mane, and a light the size of him.
+    /// </summary>
+    static void PrideBeast(Enemy e)
+    {
+        var box = BeastBox(e.Figure);
+        var top = box.End.Y;
+        var root = e.Figure.GetNodeOrNull<Node3D>(SinBeasts.WingRoot)?.Position ?? new Vector3(0, top * 0.7f, 0);
+        SinBeasts.LightWings(e, root, top * 1.05f);
+        SunBehind(e, new Vector3(0, top + 0.9f, root.Z + 1.1f), 1.7f);
+        e.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.95f, 0.8f, 0.95f), 0.14f, 70, new Vector3(0.7f, 0.5f, 0.7f), 2.2f), new Vector3(0, top * 0.75f, box.Position.Z * 0.6f))); // white fire off the mane
+        e.AddChild(Placed(Lairfolk.Light("#fff0d0", 3f, Mathf.Max(10, top * 3), flicker: 0.15f), new Vector3(0, top + 1.4f, Mathf.Max(box.End.Z * 0.5f, 0.8f) + 1)));
+    }
+
+    /// <summary>Pride stood still for his portrait (the picture tour, the looks test): raised and dressed, not coming for anyone.</summary>
+    public Enemy PosePride(Vector3 at, bool unbound)
+    {
+        RaisePride(at, unbound, provoke: false);
+        var e = _prideBody!;
+        _prideBody = null; // not the Pride the world is keeping track of
+        e.Roam = 0;
+        e.Stunned = 1e6;
+        return e;
+    }
+
     /// <summary>Pride's sun: a burning disc at his back, ringed in white flame.</summary>
-    static void SunBehind(Node3D who)
+    static void SunBehind(Node3D who, Vector3? at = null, float radius = 1.3f)
     {
         var sun = new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 1.3f, BottomRadius = 1.3f, Height = 0.05f }, Position = new Vector3(0, 2.6f, -0.7f), RotationDegrees = new Vector3(90, 0, 0),
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#f4a870"), EmissionEnabled = true, Emission = new Color("#ffb070"), EmissionEnergyMultiplier = 2.2f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
+            Mesh = new SphereMesh { Radius = radius, Height = radius * 2 }, Position = at ?? new Vector3(0, 2.6f, -0.7f), // round from every side
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#ffe2a8"), EmissionEnabled = true, Emission = new Color("#ffb070"), EmissionEnergyMultiplier = 2.2f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
         };
         who.AddChild(sun);
-        who.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.95f, 0.85f, 0.95f), 0.16f, 50, new Vector3(1.4f, 1.4f, 0.3f), 1.2f), new Vector3(0, 2.6f, -0.7f)));
+        who.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.95f, 0.85f, 0.95f), 0.16f, 50, new Vector3(radius * 1.1f, radius * 1.1f, 0.3f), 1.2f), at ?? new Vector3(0, 2.6f, -0.7f)));
     }
 
     /// <summary>A glow round something terrible: a light, and motes rising off it.</summary>
@@ -413,8 +441,8 @@ public partial class Main
                 var besieging = victim == _assailant;
                 RaisePride(at, true);
                 if (besieging) AssailantRose(_prideBody!);
-                Effects.Burst(this, at + Vector3.Up, DamageKind.Fire, 6);
-                _hud.Toast("The gold plate falls off him in pieces, and what's under it isn't a man. White fire runs up his arms, a sun kindles at his back, and he grins down at you with too many teeth. \"I am Pride. Did you think it would be that easy?\"", 11);
+                Unleash(_prideBody!, at, DamageKind.Fire, new Color("#fff0d0"));
+                _hud.Toast("The gold plate falls off him in pieces, and what's under it isn't a man. He goes down on all fours and keeps growing: a lion of white fire, a mane of sun-rays, wings of light opening at his shoulders and a sun kindling behind them. \"I am Pride. Did you think it would be that easy?\"", 11);
                 return;
             }
             _prideBody = null;
