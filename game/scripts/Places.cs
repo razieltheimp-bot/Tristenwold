@@ -765,6 +765,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
     {
         kind = Buildings.KindFor(kind);
         var room = kind switch { "keep" => 16f, "church" => 12f, "longhall" or "tavern" or "barn" => 8f, "well" => 2.5f, _ => 6f };
+        if (name is null && kind is "house" or "cottage") room = 7.5f; // a plain house keeps a lane (City.Lane) clear all round it, however it's turned
         var size = kind == "keep" ? (s.Kind == SettlementKind.City ? 1f : 0.82f) : 1f;
         var seed = (int)(WorldGen.StableHash(s.Id) % 1000) + _lots.Count + 1;
         if (_lots.Any(l => l.At.DistanceTo(new Vector2((float)(s.X + dx), (float)(s.Z + dz))) < l.Room + room)) return null; // taken

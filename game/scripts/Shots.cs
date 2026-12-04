@@ -1815,7 +1815,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         {
             // The shops on the Gallows road, and a room of each kind.
             await From("store-road", new Vector3(74, 5, -2), new Vector3(78, 1, 13));
-            await From("store-smithy", new Vector3(76, 2.2f, 5.5f), new Vector3(75, 1.2f, 13));
+            await From("store-smithy", new Vector3(79.75f, 2.2f, 4.5f), new Vector3(78.75f, 1.2f, 12));
             foreach (var kind in new[] { "house", "tavern", "smithy", "church" })
             {
                 main.GoInsideForTest(kind, 3, City.PlayerStart);
@@ -2030,7 +2030,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             GetTree().Quit();
             return;
         }
-        await From("town-fishstall", new Vector3(64, 7, 0), new Vector3(64, 1, -13));
+        await From("town-fishstall", new Vector3(68, 7, 0), new Vector3(68, 1, -13));
         await From("town-docks", new Vector3(92, 14, 22), new Vector3(118, 0, 0));
         await From("town-quarry", Main.QuarryAt + new Vector3(0, 14, 22), Main.QuarryAt + new Vector3(0, 1, -4));
         await From("town-woodlot", Main.WoodlotAt + new Vector3(0, 12, 22), Main.WoodlotAt + new Vector3(0, 2, -2));

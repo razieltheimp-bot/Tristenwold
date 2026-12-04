@@ -69,6 +69,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--helm-only")) { await TheHelm(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--forge-only")) { await TheForge(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--legends-only")) { await TheLegends(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--streets-only")) { await StreetsClear(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--quickkeys-only")) { await TheQuickKeys(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--pirates-only")) { await ThePirates(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--isle-only")) { await TheIsleTest(); Finish(0); return; }
@@ -6522,6 +6523,30 @@ public partial class SelfTest(Main main) : Node
         p.Stats.Heal(1e9);
     }
 
+    /// <summary>
+    /// Room to get through Tristinwold: no two buildings stand closer than a lane (City.Lane) wall to wall, and nothing
+    /// stands that close to the town walls; and the streets are still built up, not emptied to make room.
+    /// </summary>
+    async Task StreetsClear()
+    {
+        await Frames(10);
+        static bool Walling(string k) => k is "wall" or "wall_low" or "gate";
+        var near = City.Solid(main.GetTree()).Where(n => new Vector2(n.GlobalPosition.X, n.GlobalPosition.Z).Length() < 110 && n.GlobalPosition.Y < 200).ToList();
+        var feet = near.Select(n => (Node: n, Kind: Buildings.KindOf(n), Feet: Buildings.Footprint(n, 1))).ToList();
+        var tight = new List<string>();
+        for (var i = 0; i < feet.Count; i++)
+            for (var j = i + 1; j < feet.Count; j++)
+            {
+                var (a, b) = (feet[i], feet[j]);
+                if (Walling(a.Kind) && Walling(b.Kind) || a.Node.GlobalPosition.DistanceTo(b.Node.GlobalPosition) > 60) continue;
+                if (Buildings.Overlap(Buildings.Grown(a.Feet, City.Lane - 0.05f), b.Feet) || Buildings.Overlap(a.Feet, Buildings.Grown(b.Feet, City.Lane - 0.05f)))
+                    tight.Add($"{a.Kind}@{a.Node.GlobalPosition.X:0},{a.Node.GlobalPosition.Z:0}{(a.Node.HasMeta("filler") ? "(street)" : "")} ~ {b.Kind}@{b.Node.GlobalPosition.X:0},{b.Node.GlobalPosition.Z:0}{(b.Node.HasMeta("filler") ? "(street)" : "")}");
+            }
+        Check(tight.Count == 0, $"a {City.Lane}m lane between every two buildings in Tristinwold, and between them and the walls: {(tight.Count == 0 ? "all clear" : $"{tight.Count} too close: " + string.Join("; ", tight.Take(40)))}");
+        var houses = near.Count(n => n.HasMeta("filler"));
+        Check(houses >= 35, $"and the streets are still built up: {houses} houses standing");
+    }
+
     /// <summary>The two great blades, Soren's siege, and armour that blasts people away.</summary>
     async Task TheLegends()
     {
@@ -6544,6 +6569,30 @@ public partial class SelfTest(Main main) : Node
         await Frames(5);
         Check(p.Pack.ToHit == 4 && p.Pack.Power == 4, "+4 to hit and +4 damage, as the book has it");
 
+        // At Tristinwold: the Red Reckoning lies off the docks putting shot into them, and the landing party come ashore
+        // on firm ground (none of them in the water) and push in for the town's heart.
+        var legends = main.LegendsNode!;
+        bool Firm(Vector3 q) => City.OnPier(q) || main.World.Height(q.X, q.Z) > WorldGen.WaterLevel + 0.15;
+        city.Siege = new PirateSiege { Town = ReputationBook.Capital, Ends = city.Day + 3 };
+        await Teleport(new Vector3(40, 0, -40));
+        await Until(() => legends.Soren is not null, 8);
+        var ship = legends.Flagship;
+        var party = legends.Crew.Append(legends.Soren!).Where(e => e is not null).ToList();
+        Check(ship is not null && main.World.Height(ship.GlobalPosition.X, ship.GlobalPosition.Z) < WorldGen.WaterLevel - 2 && legends.Landed is { } landed && ship.GlobalPosition.DistanceTo(landed) < 140,
+            $"his ship, the Red Reckoning, lies off Tristinwold's waterfront in deep water ({ship?.GlobalPosition:0}), {(legends.Landed is { } l0 && ship is not null ? ship.GlobalPosition.DistanceTo(l0) : 0):0}m off where they came ashore ({legends.Landed:0})");
+        Check(party.Count == 7 && party.All(e => Firm(e.GlobalPosition)), $"all seven of the landing party stand on firm ground, not in the water: {string.Join(", ", party.Select(e => $"{e.GlobalPosition.X:0},{e.GlobalPosition.Z:0}{(Firm(e.GlobalPosition) ? "" : " WET")}"))}");
+        var heart = legends.Heart ?? Vector3.Zero;
+        float Off() => party.Where(IsInstanceValid).Average(e => new Vector2(e.GlobalPosition.X - heart.X, e.GlobalPosition.Z - heart.Z).Length());
+        var startOff = Off();
+        var shots = legends.ShotsAshore;
+        for (var i = 0; i < 20; i++) { p.Stats.Heal(1e9); await Seconds(1); }
+        Check(legends.ShotsAshore > shots, $"her guns put shot into the waterfront: {legends.ShotsAshore - shots} came down ashore in 20s");
+        Check(Off() < startOff - 8, $"and they push in for the town's heart: {startOff:0}m off it on landing, {Off():0}m after 20s");
+        city.Siege = null;
+        await Until(() => legends.Soren is null && legends.Flagship is null, 5);
+        Check(legends.Soren is null && legends.Flagship is null, "the siege over, they and the ship are gone");
+        p.Stats.Heal(1e9);
+
         city.Siege = new PirateSiege { Town = "city:druitt", Ends = city.Day + 3 };
         var spot = new Vector3(-900, 0, -262);
         await Teleport(spot);
@@ -6565,6 +6614,7 @@ public partial class SelfTest(Main main) : Node
         Check(soren is not null && Mathf.IsEqualApprox(soren.Scale.X, Legend.FormOf(city.SorenChanges).Size), $"he comes back, and wears the form the sea's left him ({city.SorenChanges} of {city.SorenDeaths} deaths took something): {soren?.Scale.X:0.00} times the size");
         if (soren is null) return;
         soren.Foresees = 0;
+        await Teleport(soren.GlobalPosition + new Vector3(3, 0, 0)); // they've come ashore on Druitt's waterfront: you go down to him
         soren.Provoke(p);
         await Frames(4);
         soren.TakeHit(soren.Stats.MaxHealth * 0.8, DamageKind.Sun, AttackKind.Spell, false, p);
@@ -6572,7 +6622,7 @@ public partial class SelfTest(Main main) : Node
         soren.Provoke(p);
         var low = soren.GlobalPosition.Y;
         await Until(() => city.Siege is null, 12);
-        Check(city.Siege is null && city.SorenDeaths == 1, "at a quarter of his blood he makes for his ship: the siege is broken, but he isn't dead");
+        Check(city.Siege is null && city.SorenDeaths == 1, $"at a quarter of his blood he makes for his ship: the siege is broken, but he isn't dead (siege {city.Siege?.Town}, deaths {city.SorenDeaths}, him {main.LegendsNode?.Soren?.GlobalPosition}, state {main.LegendsNode?.Soren?.State}, blood {main.LegendsNode?.Soren?.Stats.Health / main.LegendsNode?.Soren?.Stats.MaxHealth:P0}, fighting {main.LegendsNode?.Soren?.FightingCompany}, ship {main.LegendsNode?.Flagship?.GlobalPosition}, you {p.GlobalPosition})");
 
         city.Siege = new PirateSiege { Town = "city:druitt", Ends = city.Day + 3 };
         await Until(() => main.LegendsNode?.Soren is not null, 8);
@@ -6587,6 +6637,8 @@ public partial class SelfTest(Main main) : Node
         var plate = Enumerable.Range(1, 200000).Select(i => Forging.Serial("leather_armor", (ulong)i * 104729, "city:tristinwold", "The Anvil Gate", 6, 10, "Test")).First(id => Items.Get(id)!.Powers!.ContainsKey("rune_fire"));
         p.Pack.Add(plate);
         p.Pack.Equip(plate);
+        if (p.Downed) await Until(() => !p.Downed, 15); // Soren's crew may have put you down on Druitt's waterfront
+        p.Stats.Heal(1e9);
         await Teleport(new Vector3(-400, 0, 120)); // open ground: nothing for it to fetch up against
         await Frames(30);
         var spot2 = p.GlobalPosition + new Vector3(2, 0, 0);
@@ -6596,7 +6648,7 @@ public partial class SelfTest(Main main) : Node
         await Frames(3);
         var (was, near) = (foe.Stats.Health, foe.GlobalPosition.DistanceTo(p.GlobalPosition));
         for (var i = 0; i < 12 && foe.Stats.Health >= was; i++) p.TakeHit(1, DamageKind.Physical, AttackKind.Weapon, false, foe); // a blow it dodges or that glances doesn't set the rune off
-        Check(foe.State != EnemyState.Dead && foe.Stats.Health < was, $"the rune lets go, and it burns what's near: {was - foe.Stats.Health:0} damage");
+        Check(foe.State != EnemyState.Dead && foe.Stats.Health < was, $"the rune lets go, and it burns what's near: {was - foe.Stats.Health:0} damage (you down {p.Downed}, dead {p.Stats.Dead}, blood {p.Stats.Health:0}/{p.Stats.MaxHealth:0}, foe {near:0.0}m off)");
         await Frames(24);
         var far = foe.GlobalPosition.DistanceTo(p.GlobalPosition);
         Check(far > near + 3, $"and blasts it away: {near:0.0}m to {far:0.0}m");
@@ -6647,6 +6699,7 @@ public partial class SelfTest(Main main) : Node
         foreach (var e in legends.Hands.Append(lu)) { e.Stats.Grow(1000); e.GlobalPosition = soren.GlobalPosition + new Vector3(2, 0, 0); }
         await Until(() => soren.Rival is not null || legends.Crew.Any(c => c.Rival is not null), 12);
         Check(soren.Rival is not null || legends.Crew.Any(c => c.Rival is not null), "Soren's crew and Lu's go for each other, with no hero in it");
+        await Teleport(lu.GlobalPosition + new Vector3(4, 0, 0)); // then down to the waterfront where they came ashore, beside Lu
         var was = p.Stats.Health;
         var left = lu.Stats.Health;
         p.Swing();
@@ -6661,7 +6714,7 @@ public partial class SelfTest(Main main) : Node
         await Until(() => city.Siege is null, 14);
         Check(city.Siege is null && city.SorenDeaths == 0 && p.Crowns == purse, $"Lu drives Soren off on his own, and it pays you nothing (siege {city.Siege?.Town}, deaths {city.SorenDeaths}, paid {p.Crowns - purse}, blood {soren.Stats.Health / soren.Stats.MaxHealth:P0})");
         await Until(() => hud.Talking, 6);
-        Check(hud.Talking && hud.TalkTitle.Contains("Lu Wukong"), "with the town safe, Lu has a word with you");
+        Check(hud.Talking && hud.TalkTitle.Contains("Lu Wukong"), $"with the town safe, Lu has a word with you (talking {hud.Talking}, lu {legends.Lu?.GlobalPosition} state {legends.Lu?.State}, you {p.GlobalPosition}, {(legends.Lu is { } l2 ? l2.GlobalPosition.DistanceTo(p.GlobalPosition) : -1):0}m)");
         sea.Rank = SeaRank.Bosun;
         var good = s.Honour;
         Check(hud.Choose("I'll sail with you"), "and you take the berth");
@@ -7206,7 +7259,7 @@ public partial class SelfTest(Main main) : Node
     async Task TheForge()
     {
         var (p, hud, pack) = (main.PlayerNode, main.HudNode, main.PlayerNode.Pack);
-        await Teleport(new Vector3(75, 0, 14) + new Vector3(1, 0, 1));
+        await Teleport(new Vector3(78.75f, 0, 13) + new Vector3(1, 0, 1));
         await Frames(30);
         var hulda = main.Locals.First(x => x.Npc.Id == Shops.Smithy.Id);
         foreach (var (id, n) in new[] { ("steel_ingot", 8), ("leather", 6), ("pine_log", 6) }) pack.Add(id, n);

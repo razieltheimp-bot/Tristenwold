@@ -1,6 +1,7 @@
 using Godot;
 using Tristinwold.Gameplay;
 using Tristinwold.World;
+using DamageKind = Tristinwold.Deviant.DamageKind;
 
 namespace Tristinwold.Game;
 
@@ -73,7 +74,9 @@ public partial class Main
 /// <summary>
 /// The Dread Pirate Soren ashore: while a town's under siege, he and his crew are at its gates for whoever comes. Like
 /// Turlin, he won't stay dead, and each time less of the man comes back. He's the whole server's enemy, so what's left of
-/// him is too. At a quarter of his blood he goes for his ship, and that only drives him off; killing him takes catching him.
+/// him is too. He comes in on the Red Reckoning: she lies off the town's waterfront and puts shot into the docks while he
+/// and his crew come ashore and push in through the streets for the town's heart, as far as anyone lets them. At a quarter
+/// of his blood he goes for his ship, and that only drives him off; killing him takes catching him.
 /// One siege in three, Lu Wukong comes with him, on the town's side: another who won't stay dead, and doesn't leave when he's
 /// hurt. Help him hold, and when it's over he'll offer you a berth (see <see cref="PirateCrew.DrunkenMonkey"/>).
 /// </summary>
@@ -85,8 +88,21 @@ public partial class Legends(Main main) : Node
     double _tick, _leaving;
     Vector3 _away;
     bool _hunting, _struck, _lingering, _offered;
+    /// <summary>Where he comes ashore at the town under siege, which way is in, and where his ship lies off.</summary>
+    (string Town, Vector3 Heart, Vector3 Land, Vector3 Inland, Vector3? Ship, float Yaw)? _landing;
+    RoverShip? _reckoning;
+    double _gun;
+    Vector3 _leapFrom;
+    readonly Random _aim = new();
 
     public Enemy? Soren => _soren;
+    public RoverShip? Flagship => _reckoning;
+    /// <summary>Where his landing party are making for: the heart of the town under siege.</summary>
+    public Vector3? Heart => _landing?.Heart;
+    /// <summary>Where they came ashore.</summary>
+    public Vector3? Landed => _landing?.Land;
+    /// <summary>Shot from the Red Reckoning that has come down ashore (for the self-test).</summary>
+    public int ShotsAshore { get; private set; }
     public Enemy? Lu => _lu;
     public IReadOnlyList<Enemy> Hands => _hands;
     public IReadOnlyList<Enemy> Crew => _crew;
@@ -108,6 +124,7 @@ public partial class Legends(Main main) : Node
     public override void _Process(double delta)
     {
         WatchSoren(delta);
+        TendGuns(delta);
         if ((_tick -= delta) > 0) return;
         _tick = 1;
         var city = main.Economy;
@@ -124,13 +141,89 @@ public partial class Legends(Main main) : Node
             TendHunt();
             return;
         }
-        if (_soren is not null) return;
-        var (x, z) = siege.Town == ReputationBook.Capital ? (150.0, 0.0) : main.World.Find(siege.Town) is { } town ? (town.X, town.Z) : (double.NaN, 0);
-        if (double.IsNaN(x)) return;
-        var at = new Vector3((float)x, 0, (float)z);
+        if (_soren is not null) { March(); return; }
+        if (_landing?.Town != siege.Town)
+        {
+            var (x, z) = siege.Town == ReputationBook.Capital ? (0.0, 0.0) : main.World.Find(siege.Town) is { } town ? (town.X, town.Z) : (double.NaN, 0);
+            if (double.IsNaN(x)) return;
+            _landing = Landing(siege.Town, new Vector3((float)x, 0, (float)z));
+        }
+        var l = _landing!.Value;
         var p = main.PlayerNode.GlobalPosition;
-        if (new Vector2(p.X - at.X, p.Z - at.Z).Length() > 150 || !main.TerrainNode.HasGround(at)) return;
-        Muster(at + new Vector3(0, 0, 40));
+        if (new Vector2(p.X - l.Land.X, p.Z - l.Land.Z).Length() > 170 && new Vector2(p.X - l.Heart.X, p.Z - l.Heart.Z).Length() > 150 || !main.TerrainNode.HasGround(l.Land)) return;
+        Muster(l.Land, l.Inland);
+        if (l.Ship is { } off) Moor(off, l.Yaw);
+    }
+
+    /// <summary>Firm footing: ground above the water, or the boards of a pier (whatever ship might be lying over it).</summary>
+    bool Dry(Vector3 p) => City.OnPier(p) || main.World.Height(p.X, p.Z) > WorldGen.WaterLevel + 0.15;
+
+    /// <summary>Water deep enough for a great ship, clear of the piers.</summary>
+    bool Deep(Vector3 p) => main.World.Height(p.X, p.Z) < WorldGen.WaterLevel - 2.5 && !City.OnPier(p);
+
+    /// <summary>
+    /// Where he comes ashore at a town: the nearest stretch of its waterfront with deep water off it (a pier's end or the
+    /// quay, at Tristinwold), and there his ship lies, side on to it with her guns run out. A town with no sea near it, he
+    /// marches up to on foot, to the edge of it.
+    /// </summary>
+    (string Town, Vector3 Heart, Vector3 Land, Vector3 Inland, Vector3? Ship, float Yaw) Landing(string id, Vector3 heart)
+    {
+        (Vector3 Land, Vector3 Dir, Vector3 Ship, float Far)? best = null;
+        Vector3? onFoot = null;
+        for (var b = 0; b < 32; b++)
+        {
+            var dir = new Vector3(Mathf.Cos(b * Mathf.Tau / 32), 0, Mathf.Sin(b * Mathf.Tau / 32));
+            var side = new Vector3(-dir.Z, 0, dir.X);
+            Vector3? shore = null;
+            var far = 0f;
+            for (var r = 6f; r < 320; r += 2)
+            {
+                var q = heart + dir * r;
+                if (Dry(q)) { (shore, far) = (q, r); continue; }
+                break;
+            }
+            if (shore is not { } land) continue;
+            if (far >= 318) { onFoot ??= heart + dir * 40; continue; } // land all the way out: no shore this way
+            if (best is { } had && had.Far <= far) continue;
+            for (var r = 22f; r < 120; r += 4)
+            {
+                var q = land + dir * r;
+                var clear = true;
+                for (var k = -15f; k <= 15f && clear; k += 3)
+                    clear = Deep(q + side * k) && Deep(q + side * k + dir * 5) && Deep(q + side * k - dir * 5);
+                if (!clear) continue;
+                best = (land - dir * 2, dir, q, far);
+                break;
+            }
+        }
+        if (best is { } b0)
+        {
+            var side = new Vector3(-b0.Dir.Z, 0, b0.Dir.X); // she lies along the shore, broadside to it
+            return (id, heart, b0.Land, -b0.Dir, b0.Ship, Mathf.Atan2(-side.X, -side.Z));
+        }
+        var foot = onFoot ?? heart + new Vector3(0, 0, 40);
+        var inland = (heart - foot) with { Y = 0 };
+        return (id, heart, foot, inland.Normalized(), null, 0);
+    }
+
+    /// <summary>
+    /// The landing party push in for the town's heart: whoever isn't in a fight just now goes on up the street, a few
+    /// strides at a time, round whatever's in the way. A fight holds them where it finds them, so a town that stands
+    /// and fights keeps them out; one that doesn't, they walk right into.
+    /// </summary>
+    void March()
+    {
+        if (_hunting || _leaving > 0 || _landing is not { } l) return;
+        foreach (var e in _crew.Append(_soren!))
+        {
+            if (!IsInstanceValid(e) || e.State is EnemyState.Dead or EnemyState.Fighting) continue;
+            var to = (l.Heart - e.GlobalPosition) with { Y = 0 };
+            var far = to.Length();
+            if (far < 12) { e.Wander(l.Heart); continue; } // there: they hold the town's heart
+            var side = new Vector3(-to.Z, 0, to.X) / far;
+            var step = to / far * Mathf.Min(12, far) + side * (float)(_aim.NextDouble() * 2 - 1) * 4;
+            e.Wander(e.GlobalPosition + step);
+        }
     }
 
     /// <summary>Whoever took his blade doesn't get to keep it in peace: he comes for them, out where there are no walls.</summary>
@@ -178,7 +271,24 @@ public partial class Legends(Main main) : Node
         if (_soren is not { } e || !IsInstanceValid(e) || e.State == EnemyState.Dead) return;
         if (_leaving > 0)
         {
-            e.GlobalPosition += (_away * 12 + Vector3.Up * 3) * (float)delta;
+            if (_reckoning is { } ship && IsInstanceValid(ship))
+            {
+                // Down the waterfront at a run and a great leap out over the water, onto her quarterdeck.
+                var deck = ship.Station(0);
+                var whole = new Vector2(deck.X - _leapFrom.X, deck.Z - _leapFrom.Z).Length();
+                var left = new Vector2(deck.X - e.GlobalPosition.X, deck.Z - e.GlobalPosition.Z).Length();
+                if (left > 0.4f)
+                {
+                    var flat = (deck - e.GlobalPosition) with { Y = 0 };
+                    var pace = Mathf.Max(12, whole / 4);
+                    var next = e.GlobalPosition + flat / left * Mathf.Min(left, pace * (float)delta);
+                    var k = 1 - Mathf.Clamp(new Vector2(deck.X - next.X, deck.Z - next.Z).Length() / Mathf.Max(whole, 0.1f), 0, 1);
+                    next.Y = Mathf.Lerp(_leapFrom.Y, deck.Y, k) + Mathf.Sin(k * Mathf.Pi) * Mathf.Min(8, whole * 0.25f);
+                    e.GlobalPosition = next;
+                }
+                else e.GlobalPosition = deck;
+            }
+            else e.GlobalPosition += (_away * 12 + Vector3.Up * 3) * (float)delta;
             if ((_leaving -= delta) > 0) return;
             var earned = _hunting || _struck;
             if (!_hunting) main.DoCity(CityAction.SiegeBroken(earned ? main.PlayerNode.Company : Legend.WukongName, false));
@@ -197,30 +307,127 @@ public partial class Legends(Main main) : Node
         e.Carried = true;
         var away = e.GlobalPosition - main.PlayerNode.GlobalPosition;
         _away = new Vector3(away.X, 0, away.Z).Normalized();
+        _leapFrom = e.GlobalPosition;
         main.HudNode.Toast($"{Legend.FormOf(main.Economy.SorenChanges).Retreat} Bring him down now, or he's away!", 7);
     }
 
-    void Muster(Vector3 at)
+    /// <summary>
+    /// Soren and his crew, at a spot: about him in a ring, out in the open; or, coming ashore at a town (<paramref name="inland"/>
+    /// the way in), in a knot on the waterfront behind him, every one of them on firm ground and none in the water.
+    /// </summary>
+    void Muster(Vector3 at, Vector3? inland = null)
     {
         var form = Legend.FormOf(main.Economy.SorenChanges);
         var danger = WorldGen.Danger(at.X, at.Z) * (1 + 0.08 * main.PlayerNode.Hero.Level);
-        _soren = Enemy.Create(Bestiary.Get("dread_soren"), at with { Y = City.FloorAt(at) + 0.5f }, danger * 1.4 * Legend.SorenStrength(main.Economy.SorenDeaths), look: Look(main.Economy));
+        var ashore = inland is not null;
+        var sorenAt = inland is { } inn ? Ashore(at + inn * 4, at) : at;
+        _soren = Enemy.Create(Bestiary.Get("dread_soren"), sorenAt with { Y = City.FloorAt(sorenAt) + 0.5f }, danger * 1.4 * Legend.SorenStrength(main.Economy.SorenDeaths), look: Look(main.Economy));
         Dress(_soren, main.Economy);
-        (_soren.Roam, _soren.Raider) = (16, true);
+        (_soren.Roam, _soren.Raider) = (ashore ? 3 : 16, true);
         _soren.Struck = (_, _, _, _) => _struck = true;
         main.AddEnemy(_soren);
         _soren.Scale = Vector3.One * form.Size;
         for (var i = 0; i < 6; i++)
         {
-            var spot = at + new Vector3(Mathf.Cos(i * 1.05f) * 7, 0, Mathf.Sin(i * 1.05f) * 7);
+            Vector3 spot;
+            if (inland is { } way)
+            {
+                var side = new Vector3(-way.Z, 0, way.X);
+                spot = Ashore(at + way * (1 + i / 3 * 2.5f) + side * ((i % 3) - 1) * 2.2f, at);
+            }
+            else spot = at + new Vector3(Mathf.Cos(i * 1.05f) * 7, 0, Mathf.Sin(i * 1.05f) * 7);
             var e = Enemy.Create(Bestiary.Get(i == 0 ? "pirate_captain" : "pirate"), spot with { Y = City.FloorAt(spot) + 0.5f }, danger);
-            (e.Roam, e.Raider) = (12, true);
+            (e.Roam, e.Raider) = (ashore ? 3 : 12, true);
             main.AddEnemy(e);
             _crew.Add(e);
         }
         main.HudNode.Toast(form.Hail, 11);
         main.HudNode.Log($"Soren: {form.Hail}");
-        if (!_hunting && main.Economy.Siege is { Lu: true }) MusterLu(at, danger);
+        if (!_hunting && main.Economy.Siege is { Lu: true }) MusterLu(inland is { } toward ? Ashore(sorenAt + toward * 16, sorenAt) : at + new Vector3(0, 0, -16), danger);
+    }
+
+    /// <summary>A spot on firm ground: this one, or the nearest to it on the way back to where they landed.</summary>
+    Vector3 Ashore(Vector3 spot, Vector3 landed)
+    {
+        for (var t = 0f; t <= 1; t += 0.1f)
+            if (spot.Lerp(landed, t) is var q && Dry(q)) return q;
+        return landed;
+    }
+
+    /// <summary>The Red Reckoning, lying off the waterfront with her guns run out and her gun crews about her deck.</summary>
+    void Moor(Vector3 at, float yaw)
+    {
+        var flag = Seas.Flagships[0];
+        var rover = new SeaRover("reckoning", RoverKind.Pirates, "Soren's crew", flag.Ship, flag.Captain, 5, SeaRover.LevelFor(main.PlayerNode.Hero.Level, 0), flag.Id);
+        _reckoning = new RoverShip(main, rover) { Called = flag.Ship, Moored = true, Now = RoverShip.Doing.Held, Name = "RedReckoning" };
+        AddChild(_reckoning);
+        _reckoning.GlobalPosition = at with { Y = (float)WorldGen.WaterLevel };
+        _reckoning.Rotation = new Vector3(0, yaw, 0);
+        _gun = 3;
+    }
+
+    /// <summary>The Red Reckoning has done here: she stands out to sea, with him or without him, and is lost to sight.</summary>
+    void ReckoningSails()
+    {
+        if (_reckoning is not { } ship || !IsInstanceValid(ship)) { _reckoning = null; return; }
+        _reckoning = null;
+        ship.Now = RoverShip.Doing.Leaving;
+        GetTree().CreateTimer(45).Timeout += () => { if (IsInstanceValid(ship)) ship.QueueFree(); };
+    }
+
+    static StandardMaterial3D? _iron;
+
+    /// <summary>
+    /// Her guns, while he's ashore: a gun every few seconds, its shot arcing in over the waterfront to burst along it, or
+    /// at whoever's standing on the docks to fight. Far enough off, you can see it coming and get out of the way.
+    /// </summary>
+    void TendGuns(double delta)
+    {
+        if (_reckoning is not { } ship || !IsInstanceValid(ship) || _landing is not { } l || _soren is not { } soren || !IsInstanceValid(soren) || soren.State == EnemyState.Dead || _leaving > 0) return;
+        if ((_gun -= delta) > 0) return;
+        _gun = 3.5 + _aim.NextDouble() * 3;
+        var toShore = (l.Land - ship.GlobalPosition) with { Y = 0 };
+        var muzzle = ship.GlobalPosition + toShore.Normalized() * 3.2f + Vector3.Up * 3.2f + ship.GlobalBasis.Z * (float)(_aim.NextDouble() * 14 - 7);
+        var side = new Vector3(-l.Inland.Z, 0, l.Inland.X);
+        var hero = main.PlayerNode.GlobalPosition;
+        var target = hero.DistanceTo(l.Land) < 40 && _aim.NextDouble() < 0.4
+            ? hero + new Vector3((float)(_aim.NextDouble() * 5 - 2.5), 0, (float)(_aim.NextDouble() * 5 - 2.5))
+            : l.Land + l.Inland * (float)(_aim.NextDouble() * 28 - 4) + side * (float)(_aim.NextDouble() * 32 - 16);
+        var wet = !Dry(target);
+        target.Y = wet ? (float)WorldGen.WaterLevel : City.FloorAt(target);
+        Sound.Sfx("cannon", muzzle, 2, 0.9f + (float)_aim.NextDouble() * 0.2f, 160);
+        Effects.Burst(main, muzzle, DamageKind.Fire, 0.9f);
+        _iron ??= new StandardMaterial3D { AlbedoColor = new Color("#1a1a1c"), Metallic = 0.6f, Roughness = 0.5f };
+        var ball = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.24f, Height = 0.48f, RadialSegments = 10, Rings = 6 }, MaterialOverride = _iron };
+        main.AddChild(ball);
+        ball.GlobalPosition = muzzle;
+        var height = 5 + muzzle.DistanceTo(target) * 0.15f;
+        var flight = Mathf.Clamp(muzzle.DistanceTo(target) / 32f, 1.1f, 2.2f);
+        var tween = ball.CreateTween();
+        tween.TweenMethod(Callable.From<float>(k => ball.GlobalPosition = muzzle.Lerp(target, k) + Vector3.Up * Mathf.Sin(k * Mathf.Pi) * height), 0f, 1f, flight);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            ball.QueueFree();
+            ShotLands(target, wet);
+        }));
+    }
+
+    /// <summary>A shot comes down: a fountain if it falls short into the water, or a burst of fire and splinters that hurts whoever's near.</summary>
+    void ShotLands(Vector3 at, bool wet)
+    {
+        if (wet)
+        {
+            Sound.Sfx("cannon_miss", at, 0, 1, 80);
+            Effects.Burst(main, at, DamageKind.Frost, 1.6f);
+            return;
+        }
+        ShotsAshore++;
+        Sound.Sfx("cannon_hit", at, 2, 1, 90);
+        Effects.Burst(main, at, DamageKind.Fire, 2.6f);
+        var hero = main.PlayerNode;
+        var near = hero.GlobalPosition.DistanceTo(at);
+        if (near < 5 && !hero.Downed && _soren is { } soren && IsInstanceValid(soren))
+            hero.TakeHit(hero.Stats.MaxHealth * 0.2 * Math.Clamp(1.4 - near / 4, 0.25, 1), DamageKind.Fire, AttackKind.Weapon, false, soren);
     }
 
     bool LuStanding => _lu is not null && IsInstanceValid(_lu) && _lu.State != EnemyState.Dead;
@@ -260,6 +467,7 @@ public partial class Legends(Main main) : Node
         _crew.Clear();
         if (_soren is not null && IsInstanceValid(_soren)) _soren.QueueFree();
         _soren = null;
+        ReckoningSails();
         if (LuStanding) _lingering = true;
     }
 
@@ -321,6 +529,8 @@ public partial class Legends(Main main) : Node
         _hands.Clear();
         foreach (var e in new[] { _soren, _lu })
             if (e is not null && IsInstanceValid(e)) e.QueueFree();
+        if (_reckoning is not null && IsInstanceValid(_reckoning)) _reckoning.QueueFree();
+        _reckoning = null;
         (_soren, _lu, _leaving, _hunting, _struck) = (null, null, 0, false, false);
     }
 

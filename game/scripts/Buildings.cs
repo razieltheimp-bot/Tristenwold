@@ -207,6 +207,9 @@ public static class Buildings
         return feet;
     }
 
+    /// <summary>A building's boxes made bigger all round by so many metres: the room it needs about it.</summary>
+    public static List<Foot> Grown(List<Foot> feet, float by) => feet.Select(f => f with { HalfU = f.HalfU + by, HalfV = f.HalfV + by }).ToList();
+
     /// <summary>Whether any box of one runs into any box of the other: side by side on the ground (no gap along any of their four axes), and at the same heights.</summary>
     public static bool Overlap(List<Foot> a, List<Foot> b) => a.Any(x => b.Any(y => Overlap(x, y)));
 

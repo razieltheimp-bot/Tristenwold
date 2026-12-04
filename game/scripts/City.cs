@@ -20,9 +20,9 @@ public static class City
     public const float OuterRadius = 100, InnerRadius = 60, CrownRadius = 30;
     public const float InnerHeight = 1.5f, CrownHeight = 3f;
 
-    public static readonly Vector3 GallowsPerch = new(82, 0, -23);
+    public static readonly Vector3 GallowsPerch = new(79, 0, -27);
     /// <summary>The warehouse the dock work carries crates to, by the east gate; and an old storehouse at the back of the Warrens, its door to the wall, that nobody goes into.</summary>
-    public static readonly Vector3 DockWarehouse = new(92.5f, 0, -14), OldStorehouse = new(-42, 0, -77);
+    public static readonly Vector3 DockWarehouse = new(91, 0, -9), OldStorehouse = new(-42, 0, -77);
     static readonly Vector3[] Reserved = [DockWarehouse, OldStorehouse];
     public static readonly Vector3 PlayerStart = new(78, 0, -6);
     public static readonly Vector3 Needle = new(210, 0, 70);
@@ -46,8 +46,8 @@ public static class City
         new("The Exchange", Vector3.Zero, InnerRadius, 2),
         new("Tristinwold", Vector3.Zero, OuterRadius + 2, 1),
         new("The Gallows Perch", GallowsPerch, 9, 10),
-        new("The Salt Barrel", new(40, 0, 78), 8, 10),
-        new("The Lantern Boys' Den", new(-50, 0, 72), 9, 10),
+        new("The Salt Barrel", new(39, 0, 75), 8, 10),
+        new("The Lantern Boys' Den", new(-46, 0, 66), 9, 10),
         new("St. Aubrel's Church", new(-80, 0, -40), 11, 10),
         new("The Drowned Chapel", new(118, 0, -182), 30, 10),
         new("The Watch House", new(70, 0, 55), 8, 10),
@@ -74,7 +74,7 @@ public static class City
         new("dock_thug", 1, new(133, 0, 15), 2), // and one on each of the other piers but the middle one, loafing at the far end
         new("dock_thug", 1, new(128, 0, -15), 2),
         new("dock_thug", 1, new(134, 0, -30), 2),
-        new("lantern_boy", 2, new(-50, 0, 72), 4),
+        new("lantern_boy", 2, new(-46, 0, 66), 4),
         new("drowned_hand", 2, new(150, 0, -110), 5),
         new("dock_thug", 2, new(-205, 0, 55), 6),
     ];
@@ -238,8 +238,8 @@ public static class City
 
         // Landmarks.
         Landmark(root, "tavern", "red", GallowsPerch, 9.5f, Mathf.Atan2(PlayerStart.X - GallowsPerch.X, PlayerStart.Z - GallowsPerch.Z), "The Gallows Perch"); // its door faces where you start
-        Landmark(root, "tavern", "blue", new Vector3(40, 0, 78), 7.5f, 2.6f, "The Salt Barrel");
-        Landmark(root, "barracks", "red", new Vector3(-50, 0, 72), 6.5f, 2.2f, "The Lantern Boys' Den");
+        Landmark(root, "tavern", "blue", new Vector3(39, 0, 75), 7.5f, 2.6f, "The Salt Barrel");
+        Landmark(root, "barracks", "red", new Vector3(-46, 0, 66), 6.5f, 2.2f, "The Lantern Boys' Den");
         Landmark(root, "barracks", "blue", new Vector3(70, 0, 55), 7, 2.4f, "The Watch House");
         Landmark(root, "church", "green", new Vector3(-74, 0, -37), 9, Mathf.DegToRad(20), "St. Aubrel's Church", keepClear: new Vector3(-80, 0, -40)); // in off the wall; the drowned one is out on the north shore
         Landmark(root, "tower_B", "blue", new Vector3(-40, InnerHeight, 0), 7, 1.6f, "The Magi Archive");
@@ -254,11 +254,19 @@ public static class City
         // Streets (after the landmarks, so they keep clear of them) of houses in each ring, crowded at the bottom, grander at the top.
         // Out to 90 and no further: a house's back (up to ~4.3 m behind its middle, and the eave past that) then stops
         // short of the town wall's inner face by a lane you can walk, not a sliver you get wedged in.
+        // On the upper ring, 41 to 51: a house's front then stands a lane off the Crown's wall, and its back a lane off the
+        // ring's own wall.
         Houses(root, rng, 68, 90, 0, 52, ["house", "house", "house", "cottage"]);
-        Houses(root, rng, 38, 54, InnerHeight, 18, ["house", "house", "tower"]);
+        Houses(root, rng, 41, 51, InnerHeight, 18, ["house", "house", "tower"]);
 
-        for (var i = 0; i < 6; i++) // the Warrens: a crush of ruins and hovels
-            Buildings.Place(root, i % 2 == 0 ? "ruin" : "cottage", new Vector3(-34 + i * 6.5f, 0, -84 - (i % 3) * 5), (float)rng.NextDouble() * Mathf.Tau, i, Surface.Thatch, 0.85f);
+        // The Warrens: a crush of ruins and hovels, each set a little askew, in two staggered rows with a lane between
+        // every one of them all the same.
+        for (var i = 0; i < 6; i++)
+        {
+            var at = i < 3 ? new Vector3(-28 + i * 12, 0, -70) : new Vector3(-22 + (i - 3) * 12, 0, -84);
+            Buildings.Place(root, i % 2 == 0 ? "ruin" : "cottage", at, ((float)rng.NextDouble() - 0.5f) * 0.6f + (i % 2) * Mathf.Pi, i, Surface.Thatch, 0.85f);
+            Placed.Add(at);
+        }
         Label(root, new Vector3(-20, 8, -82), "The Warrens");
         Buildings.Place(root, "storehouse", OldStorehouse, Facing(OldStorehouse) + Mathf.Pi, 31, Surface.Thatch);
         Placed.Add(OldStorehouse);
@@ -344,9 +352,21 @@ public static class City
         ramp.Rotation = new Vector3(0, -rad, -Mathf.Atan2(rise, length));
     }
 
+    /// <summary>
+    /// The clear way kept between any two buildings in the city, wall to wall: room to get between them every time,
+    /// in the biggest body a hero can wear (an aeronaut's golem, a beast, a giant's half-form).
+    /// </summary>
+    public const float Lane = 3;
+
+    /// <summary>
+    /// How far apart two houses of a street stand, middle to middle: the widest of them side by side, turned to face the
+    /// centre, with a lane between. (Any that still come too close, to each other or to anything else, Declutter takes down.)
+    /// </summary>
+    const float HouseSpacing = 12.5f;
+
     static void Houses(Node3D parent, Rng rng, float rMin, float rMax, float y, int count, string[] kinds)
     {
-        for (var placed = 0; placed < count;)
+        for (int placed = 0, tries = 0; placed < count && tries < count * 80; tries++) // a ring that's full is full
         {
             var angle = (float)(rng.NextDouble() * Mathf.Tau);
             if (Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle), -180, 180)) < 14 || Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle) - 180, -180, 180)) < 14 ||
@@ -354,7 +374,7 @@ public static class City
             var r = rMin + (float)rng.NextDouble() * (rMax - rMin);
             var pos = new Vector3(Mathf.Cos(angle) * r, y, Mathf.Sin(angle) * r);
             if (Zones.Any(z => z.Priority >= 9 && new Vector2(pos.X - z.Center.X, pos.Z - z.Center.Z).Length() < z.Radius + 5)) continue;
-            if (Placed.Any(p => new Vector2(p.X - pos.X, p.Z - pos.Z).Length() < 10.5f)) continue; // no two houses in the same spot
+            if (Placed.Any(p => new Vector2(p.X - pos.X, p.Z - pos.Z).Length() < HouseSpacing)) continue; // room between every two
             var roof = rng.Chance(0.6) ? Surface.ClayTile : rng.Chance(0.5) ? Surface.Slate : Surface.Shingle;
             var kind = rng.Pick(kinds);
             // A house on one of the spots kept for something else just isn't built, and the rest of the street stays where it was.
@@ -382,21 +402,32 @@ public static class City
     }
 
     /// <summary>
-    /// Takes down any house on the streets that runs into something put up besides them (a landmark, a shop, a guild's
-    /// yard, the warehouse, the Warrens): the streets are only filling, and give way. Run once the city's built.
+    /// Takes down any house on the streets that would leave less than a <see cref="Lane"/> between it and anything else:
+    /// something put up besides them (a landmark, a shop, a guild's yard, the warehouse, the Warrens, the town walls), or
+    /// another house of the streets. The streets are only filling, and give way. Run once the city's built.
     /// </summary>
     public static void Declutter(SceneTree tree)
     {
-        var all = tree.GetNodesInGroup(Buildings.Group).OfType<Node3D>().Where(n => GodotObject.IsInstanceValid(n) && n.IsInsideTree() && !Buildings.KindOf(n).StartsWith("disc:")).ToList();
-        var standing = all.Where(n => !n.HasMeta("filler")).Select(n => (Node: n, Feet: Buildings.Footprint(n, 1))).ToList(); // the house a little in from its edges against the others whole, so even touching counts
+        var all = Solid(tree);
+        var standing = all.Where(n => !n.HasMeta("filler")).Select(n => Buildings.Footprint(n, 1) is var f ? (Node: n, Feet: f, Room: Buildings.Grown(f, Lane)) : default).ToList();
         foreach (var house in all.Where(n => n.HasMeta("filler")))
         {
-            var feet = Buildings.Footprint(house, 1.05f); // a step out from its walls: a house that only touches another goes too
-            if (!standing.Any(s => s.Node.GlobalPosition.DistanceTo(house.GlobalPosition) < 40 && Buildings.Overlap(feet, s.Feet))) continue;
-            house.GetParent().RemoveChild(house);
-            house.QueueFree();
+            var whole = Buildings.Footprint(house, 1);
+            var room = Buildings.Grown(whole, Lane); // its walls, and a lane all round them
+            // Both ways round: two buildings turned to each other at an angle can be a lane apart measured square to one and not the other.
+            if (standing.Any(s => s.Node.GlobalPosition.DistanceTo(house.GlobalPosition) < 50 && (Buildings.Overlap(room, s.Feet) || Buildings.Overlap(whole, s.Room))))
+            {
+                house.GetParent().RemoveChild(house);
+                house.QueueFree();
+                continue;
+            }
+            standing.Add((house, whole, room)); // it stays: the next has to keep a lane from it too
         }
     }
+
+    /// <summary>Everything standing in the city that you'd walk into: its buildings and its walls (not the paving, the piers or the lamp posts).</summary>
+    public static List<Node3D> Solid(SceneTree tree) => tree.GetNodesInGroup(Buildings.Group).OfType<Node3D>()
+        .Where(n => GodotObject.IsInstanceValid(n) && n.IsInsideTree() && Buildings.KindOf(n) is var k && !k.StartsWith("disc:") && k is not ("pier" or "boardwalk" or "lantern")).ToList();
 
     /// <summary>The turn that puts a building's front door towards the city's centre.</summary>
     static float Facing(Vector3 at) => Mathf.Atan2(-at.X, -at.Z);

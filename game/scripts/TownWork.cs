@@ -100,10 +100,10 @@ public partial class Main
             ["the sea", "gossip"], "gruff", "Strong arms? There's always cargo.", ForemanAt.X, ForemanAt.Z), "worker");
         var keepers = new (Shop Shop, Vector3 At, string Look, Sex Sex, int Age, string Who, string Story, string Temper, bool Stall)[]
         {
-            (Shops.Fishmonger, new(64, 0, -13), "townsfolk", Sex.Male, 61, "fishmonger", "Bryn Saltmarsh fished the harbour for forty years before his knees gave out. Now he sells what the boats bring, and teaches anyone who'll listen how to catch their own.", "cheerful", true),
+            (Shops.Fishmonger, new(68, 0, -13), "townsfolk", Sex.Male, 61, "fishmonger", "Bryn Saltmarsh fished the harbour for forty years before his knees gave out. Now he sells what the boats bring, and teaches anyone who'll listen how to catch their own.", "cheerful", true),
             (Shops.Quarry, QuarryAt + new Vector3(7, 0, 5), "worker", Sex.Female, 45, "quarrymaster of Greyhollow", "Dagna Flint has dug stone and ore out of Greyhollow since the walls were half the height. She can tell iron from tin by the sound it makes.", "blunt", false),
             (Shops.Woodlot, WoodlotAt + new Vector3(6, 0, 6), "hunter", Sex.Male, 39, "forester", "Hollin Ashby marks the trees that can come down and plants two for each one that does. The shipwrights swear by his oak.", "warm", false),
-            (Shops.SaltBarrel, new(40, 0, 69), "drinker", Sex.Female, 52, "cook of the Salt Barrel", "Fenna Rook has fed sailors, Tongs and the Watch at the same tables for twenty years, and nobody's ever started a fight over her stew.", "warm", false),
+            (Shops.SaltBarrel, new(39, 0, 66), "drinker", Sex.Female, 52, "cook of the Salt Barrel", "Fenna Rook has fed sailors, Tongs and the Watch at the same tables for twenty years, and nobody's ever started a fight over her stew.", "warm", false),
         };
         foreach (var (shop, at, look, sex, age, who, story, temper, stall) in keepers)
         {

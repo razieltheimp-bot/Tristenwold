@@ -360,8 +360,8 @@ public partial class Main
         var swing = jib.CreateTween().SetLoops();
         swing.TweenProperty(jib, "rotation:y", 1.1f, 14).SetTrans(Tween.TransitionType.Sine);
         swing.TweenProperty(jib, "rotation:y", -0.7f, 14).SetTrans(Tween.TransitionType.Sine);
-        // The great clock in front of the warehouse: brass wheels going round in the open, and the Factor's board beneath.
-        var clock = new Vector3(84.5f, 0, -6.5f);
+        // The great clock behind the warehouse, standing up over its roof with a lane all round: brass wheels going round in the open.
+        var clock = new Vector3(91, 0, -17.5f);
         clock.Y = City.FloorAt(clock);
         var tower = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.4f, 8, 2.4f) }, MaterialOverride = BuildingMaterials.For(Surface.DarkStone), Position = clock + Vector3.Up * 4 };
         Buildings.Structure(tower, "the Brass Factor's clock");
