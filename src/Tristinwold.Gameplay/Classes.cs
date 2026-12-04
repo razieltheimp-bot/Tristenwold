@@ -204,7 +204,7 @@ public static class Classes
             new("bolt", "Nature's Bolt", "A bolt of your element at the foe you face, up to 28 m.", AttackKind.Spell, 10, 0.8, 25, 28),
             new("blast", "Wrath of the Wild", "A burst of your element where the foe stands, hurting everything near it.", AttackKind.Spell, 40, 6, 34, 28),
             Attune,
-            new("heart_of_the_storm", "Elemental Form", "Become a giant golem of an element for a while: rock, flame, lightning, water or ice, whichever you've set (K), else the one you're attuned to. Stronger and longer the higher its rank and your level.", AttackKind.Spell, 0, 0, 0.9, 0, Seconds: 25),
+            new("heart_of_the_storm", "Elemental Form", "Become a giant golem of an element for a while: rock, flame, lightning, water or ice, whichever you've set (K), else the one you're attuned to. Its body has health of its own, spent before yours, and struck down in it you stand back up out of it, whole. Stronger and longer the higher its rank and your level.", AttackKind.Spell, 0, 0, 0.9, 0, Seconds: 25),
             new("arcane_mastery", "Old Weather", "Stronger spells and a deeper well of mana.", AttackKind.Spell, 0, 0, 0.3, 0)),
         new("Shapeshifter", "Shapeshifter", Calling.Druid,
             "Fights as the beasts fight. Starts with the wolf, and learns any beast it studies, by fighting enough of them or by travelling with one as a companion: bear, boar, rat and on and on. Nothing undead, and no dragons. Its limit break merges it with a beast for a while.",

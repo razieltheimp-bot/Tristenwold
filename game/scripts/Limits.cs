@@ -29,6 +29,11 @@ public partial class Player
     string? _elemental;
     double _elementalMight = 1;
     DamageKind _elementWas;
+    double _barrier, _barrierMax;
+
+    /// <summary>The elemental body's own health while the form lasts, spent before the druid's: what's left of it, and all it had.</summary>
+    public double ElementalBarrier => _elemental is not null ? _barrier : 0;
+    public double ElementalBarrierMax => _elemental is not null ? _barrierMax : 0;
 
     /// <summary>The elemental druid's limit break: a giant of their chosen element, as strong and as long-lasting as their rank and level make it.</summary>
     bool ElementalForm(double seconds, double might)
@@ -38,12 +43,14 @@ public partial class Player
         _elemental = kind;
         _elementalMight = 1 + might;
         _elementWas = Element;
+        _barrierMax = _barrier = Stats.MaxHealth * Math.Clamp(0.75 + might * 0.5, 0.75, 1.5); // a giant's body: as much again as their own, near enough
         if (element != DamageKind.Physical) Element = element;
         Fit();
         Possess(() => Adorned(kind, Body.For($"elemental_{kind}")), 2.1f, seconds, () =>
         {
             if (kind == "water") Stats.Statuses.Remove(AutoStatus.Regen);
             _elemental = null;
+            _barrier = 0;
             Element = _elementWas;
             Fit();
             Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, element == DamageKind.Physical ? DamageKind.Poison : element, 1.6f);
@@ -52,6 +59,34 @@ public partial class Player
         if (kind == "water") Stats.Statuses.Add(AutoStatus.Regen); // the water closes over its wounds
         Said?.Invoke($"LIMIT BREAK: Elemental Form! You are {name}, for {seconds:0} seconds.");
         return true;
+    }
+
+    /// <summary>
+    /// A blow taken in Elemental Form: the elemental body takes what it can of it (after armour), and only what's left
+    /// over reaches the druid. <paramref name="dealt"/> is the whole of it, past what the druid had left to lose.
+    /// </summary>
+    void Soak(double before, double dealt)
+    {
+        if (_elemental is null || _barrier <= 0 || dealt <= 0) return;
+        var soaked = Math.Min(_barrier, dealt);
+        _barrier -= soaked;
+        var left = Math.Max(0, before - (dealt - soaked)); // what the druid keeps: only the rest of the blow reaches them
+        if (left > Stats.Health) Stats.Heal(left - Stats.Health);
+        if (_barrier <= 0) Said?.Invoke("The elemental body cracks and sheds its last strength: what hits you now hits you.");
+    }
+
+    /// <summary>
+    /// Killed in Elemental Form, the druid isn't: the element breaks apart round them and they stand up out of it,
+    /// themselves again and whole.
+    /// </summary>
+    void ElementBreaks()
+    {
+        var element = Element;
+        Unpossess(); // the form's own ending: their element and their own body back
+        Stats.Heal(Stats.MaxHealth);
+        LastHitBy = null;
+        Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, element == DamageKind.Physical ? DamageKind.Poison : element, 2.6f);
+        Said?.Invoke("The elemental body breaks apart around you, and you stand up out of the wreck of it, whole.");
     }
 
     /// <summary>

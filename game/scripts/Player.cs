@@ -405,7 +405,10 @@ public partial class Player : Fighter
             FallAndSlide(delta, Vector3.Zero);
             return;
         }
+        var hale = Stats.Health;
         Stats.Tick(delta, InFight);
+        Soak(hale, hale - Stats.Health); // burning, poison: the elemental body takes those too
+        if (Stats.Dead && _elemental is not null) ElementBreaks();
         TickSuit(delta);
         TickShadow(delta);
         TrackFall(delta);
@@ -1195,7 +1198,9 @@ public partial class Player : Fighter
             var hurt = Flight.FallDamage(_fallen);
             _fallen = 0;
             if (hurt <= 0) return;
+            var had = Stats.Health;
             Stats.Lose(hurt);
+            Soak(had, hurt);
             Figure.Hurt();
             Sound.At("move/land", GlobalPosition, 2, 0.7f);
             Said?.Invoke($"The ground comes up hard: {hurt:0} damage.");
@@ -1437,8 +1442,10 @@ public partial class Player : Fighter
         damage *= 1 - Math.Min(Forging.MostBlock, Pack.Ability("block"));
         var deflected = attack == AttackKind.Weapon && _rng.Chance(Math.Min(Forging.MostDeflect, Pack.Ability("deflect")) / 100);
         if (deflected) damage *= Forging.GlanceDamage; // armour that turns a blow
+        var before = Stats.Health;
         if (Hull is { } hull) hull(damage, kind, attack, crit, from); // the plates take it, and the hero's only shaken
-        else Stats.TakeHit(damage, kind, attack, crit, from.Stats);
+        else Soak(before, Stats.TakeHit(damage, kind, attack, crit, from.Stats).Dealt); // an elemental body takes it first
+        if (Stats.Dead && _elemental is not null) { ElementBreaks(); return; } // and dying in it, they stand back up
         if (Stats.Dead && Pack.Ability("undying") > 0 && Now >= _undyingAt) // the blade holds you at the edge, once a day
         {
             _undyingAt = Now + CityEconomy.DaySeconds;
@@ -1495,6 +1502,7 @@ public partial class Player : Fighter
 
     void GoDown()
     {
+        if (_elemental is not null) { ElementBreaks(); return; } // killed in Elemental Form, they stand back up out of it
         Dismount();
         Downed = true;
         _downTimer = 4;

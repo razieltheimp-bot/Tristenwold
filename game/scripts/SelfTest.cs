@@ -3633,14 +3633,28 @@ public partial class SelfTest(Main main) : Node
         main.AddEnemy(foe);
         foe.Carried = true; // it stands still for the test
         await Frames(5);
+        // The elemental body has health of its own, spent before the druid's.
+        p.Stats.Heal(1e9);
+        var barrier = p.ElementalBarrier;
+        Check(barrier >= p.Stats.MaxHealth * 0.75, $"the elemental body has health of its own ({barrier:0}, the druid {p.Stats.MaxHealth:0})");
+        p.TakeHit(p.Stats.MaxHealth * 0.3, DamageKind.Fire, AttackKind.Spell, false, foe);
+        Check(p.Stats.Health >= p.Stats.MaxHealth - 0.01 && p.ElementalBarrier < barrier, $"a blow comes off the elemental body, not the druid ({barrier - p.ElementalBarrier:0} off it)");
         var health = foe.Stats.Health;
         p.Stats.Restore(0, 0);
         var mana = p.Stats.Mana;
         Check(p.Swing() && foe.Stats.Health < health && p.Stats.Mana >= mana - 0.01, $"close up, the basic attack is a slam of its fists, no mana ({health - foe.Stats.Health:0} damage)");
-        foe.QueueFree();
         p.Unpossess();
         await Frames(10);
         Check(Math.Abs(p.Stats.SpellPower - spells) < 0.01, "and out of the form, its spells are as they were");
+        Check(p.ElementalBarrierMax == 0, "and the elemental body is gone with it");
+        // Killed in the form, the druid stands back up out of it, themselves and whole.
+        p.Stats.GainLimit(100);
+        Check(p.LimitBreak() && p.Possessing, "Elemental Form again");
+        await Frames(5);
+        p.TakeHit(1e7, DamageKind.Fire, AttackKind.Spell, false, foe);
+        await Frames(5);
+        Check(!p.Downed && !p.Possessing && p.Stats.Health >= p.Stats.MaxHealth - 0.01, $"struck dead in it, the druid stands back up out of the form at full health ({p.Stats.Health:0}/{p.Stats.MaxHealth:0}, downed {p.Downed})");
+        foe.QueueFree();
     }
 
     /// <summary>An aeronaut who takes up the shapeshifter's way keeps the golem and the harpoon, and can take the half-form as their one limit break.</summary>
