@@ -822,7 +822,7 @@ public partial class Hud : CanvasLayer
         _stamina.Value = p.Stats.Stamina / p.Stats.MaxStamina * 100;
         _limit.Value = p.Stats.Limit;
         _crowns.Text = $"Level {p.Hero.Level} {p.Class.Name}{(p.GuildTitle.Length > 0 ? $", {p.GuildTitle}" : "")}{(p.Hero.Points > 0 ? $" ({p.Hero.Points} to spend, K)" : "")}    {p.Crowns} crowns    {p.Meat} meat"
-            + (p.Class.Elemental ? $"    {p.Element}" : "") + (p.ElementalBarrierMax > 0 ? $"    ELEMENTAL BODY {p.ElementalBarrier:0}/{p.ElementalBarrierMax:0}" : "") + (p.Stats.LimitReady ? "    LIMIT READY (R)" : "");
+            + (p.Class.Elemental ? $"    {p.Element}" : "") + (p.ElementalBarrierMax > 0 ? $"    ELEMENTAL BODY {p.ElementalBarrier:0}/{p.ElementalBarrierMax:0}" : "") + (p.BeastBodyMax > 0 ? $"    BEAST BODY {p.BeastBody:0}/{p.BeastBodyMax:0}" : p.BeastMendingFor > 0 ? $"    beast body mending {p.BeastMendingFor:0}s" : "") + (p.Stats.LimitReady ? "    LIMIT READY (R)" : "");
         _area.Text = area;
         _status.Text = status;
         var now = Time.GetTicksMsec() / 1000.0;

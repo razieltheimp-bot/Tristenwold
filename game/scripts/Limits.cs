@@ -67,12 +67,33 @@ public partial class Player
     /// </summary>
     void Soak(double before, double dealt)
     {
-        if (_elemental is null || _barrier <= 0 || dealt <= 0) return;
-        var soaked = Math.Min(_barrier, dealt);
-        _barrier -= soaked;
+        if (dealt <= 0) return;
+        double soaked;
+        if (_elemental is not null && _barrier > 0)
+        {
+            soaked = Math.Min(_barrier, dealt);
+            _barrier -= soaked;
+            if (_barrier <= 0) Said?.Invoke("The elemental body cracks and sheds its last strength: what hits you now hits you.");
+        }
+        else if (_form is not null && _beastBody > 0) // a shapeshifter's beast body, the same
+        {
+            soaked = Math.Min(_beastBody, dealt);
+            _beastBody -= soaked;
+            if (_beastBody <= 0) Said?.Invoke("The beast's body is spent, torn and bleeding: what hits you now hits you.");
+        }
+        else return;
         var left = Math.Max(0, before - (dealt - soaked)); // what the druid keeps: only the rest of the blow reaches them
         if (left > Stats.Health) Stats.Heal(left - Stats.Health);
-        if (_barrier <= 0) Said?.Invoke("The elemental body cracks and sheds its last strength: what hits you now hits you.");
+    }
+
+    /// <summary>In a body that isn't their own (Elemental Form, a beast's shape), where being killed only throws them out of it.</summary>
+    bool InOtherBody => _elemental is not null || _form is not null;
+
+    /// <summary>Killed in another body: out of it, and back on their feet, whole.</summary>
+    void FormBreaks()
+    {
+        if (_elemental is not null) ElementBreaks();
+        else if (_form is not null) BeastBreaks();
     }
 
     /// <summary>

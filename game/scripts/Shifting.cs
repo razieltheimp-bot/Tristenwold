@@ -23,10 +23,53 @@ public partial class Player
 
     public string? Form => _form;
 
+    /// <summary>Seconds for a beast body to mend from nothing, out of it.</summary>
+    public const double BeastMends = 30;
+
+    double _beastBody = -1, _beastBodyMax; // -1: never yet worn
+    bool _beastMending;
+
+    /// <summary>
+    /// The beast body's own health, spent before the shapeshifter's: what's left of it, and all it has. It's the same
+    /// body whichever shape it takes (shifting doesn't make it whole), and it mends only while they're in their own.
+    /// </summary>
+    public double BeastBody => _form is not null ? Math.Max(0, _beastBody) : 0;
+    public double BeastBodyMax => _form is not null ? _beastBodyMax : 0;
+
+    /// <summary>Broken (killed in it), the beast body can't be worn again until it's whole.</summary>
+    public double BeastMendingFor => _beastMending ? Math.Max(0, (_beastBodyMax - _beastBody) / _beastBodyMax * BeastMends) : 0;
+
+    void TickBeastBody(double delta)
+    {
+        if (_form is not null || _beastBody < 0 || _beastBody >= _beastBodyMax) return;
+        _beastBody = Math.Min(_beastBodyMax, _beastBody + _beastBodyMax / BeastMends * delta);
+        if (_beastBody >= _beastBodyMax && _beastMending)
+        {
+            _beastMending = false;
+            Said?.Invoke("Your beast body is whole again: you can take its shape.");
+        }
+    }
+
+    /// <summary>
+    /// Killed in a beast's shape, the shapeshifter isn't: the beast falls away from them and they stand up out of it,
+    /// themselves again and whole; and the beast body has to mend before it can be worn again.
+    /// </summary>
+    void BeastBreaks()
+    {
+        LeaveBeastForm();
+        _beastBody = 0;
+        _beastMending = true;
+        Stats.Heal(Stats.MaxHealth);
+        LastHitBy = null;
+        Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, Tristinwold.Deviant.DamageKind.Poison, 2.4f);
+        Said?.Invoke($"The beast's body falls away from you, and you stand up out of it, yourself and whole. It needs {BeastMends:0} seconds to mend before you can wear it again.");
+    }
+
     /// <summary>On to the next shape studied, and after the last, back to their own body.</summary>
     void Shift(double might)
     {
         if (_possessing) return; // in a half-form: one body at a time
+        if (_form is null && _beastMending) { Said?.Invoke($"Your beast body is still mending: {BeastMendingFor:0} seconds more."); return; }
         var shapes = Shapes?.Invoke() ?? [];
         var next = _form is null ? shapes.FirstOrDefault() : shapes.SkipWhile(s => s != _form).Skip(1).FirstOrDefault();
         Effects.Burst(GetParent(), GlobalPosition + Vector3.Up, Tristinwold.Deviant.DamageKind.Poison, 1.6f);
@@ -48,6 +91,8 @@ public partial class Player
         _formMight = 1 + might;
         Stats.DamageMult *= _formMight;
         Stats.Armor += 20;
+        _beastBodyMax = Stats.MaxHealth * Math.Clamp(0.75 + might * 0.5, 0.75, 1.5); // a beast's bulk: as much again as their own, near enough
+        _beastBody = _beastBody < 0 ? _beastBodyMax : Math.Min(_beastBody, _beastBodyMax); // the same body as last time, as hurt as it was
         Said?.Invoke($"You take the shape: {Tristinwold.World.ForestBook.ShapeName(next)}.");
     }
 

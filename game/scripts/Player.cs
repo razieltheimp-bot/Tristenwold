@@ -408,8 +408,9 @@ public partial class Player : Fighter
         var hale = Stats.Health;
         Stats.Tick(delta, InFight);
         Soak(hale, hale - Stats.Health); // burning, poison: the elemental body takes those too
-        if (Stats.Dead && _elemental is not null) ElementBreaks();
+        if (Stats.Dead && InOtherBody) FormBreaks();
         TickSuit(delta);
+        TickBeastBody(delta);
         TickShadow(delta);
         TrackFall(delta);
         _rage -= delta;
@@ -1445,7 +1446,7 @@ public partial class Player : Fighter
         var before = Stats.Health;
         if (Hull is { } hull) hull(damage, kind, attack, crit, from); // the plates take it, and the hero's only shaken
         else Soak(before, Stats.TakeHit(damage, kind, attack, crit, from.Stats).Dealt); // an elemental body takes it first
-        if (Stats.Dead && _elemental is not null) { ElementBreaks(); return; } // and dying in it, they stand back up
+        if (Stats.Dead && InOtherBody) { FormBreaks(); return; } // and dying in it, they stand back up
         if (Stats.Dead && Pack.Ability("undying") > 0 && Now >= _undyingAt) // the blade holds you at the edge, once a day
         {
             _undyingAt = Now + CityEconomy.DaySeconds;
@@ -1502,7 +1503,7 @@ public partial class Player : Fighter
 
     void GoDown()
     {
-        if (_elemental is not null) { ElementBreaks(); return; } // killed in Elemental Form, they stand back up out of it
+        if (InOtherBody) { FormBreaks(); return; } // killed in Elemental Form or a beast's shape, they stand back up out of it
         Dismount();
         Downed = true;
         _downTimer = 4;

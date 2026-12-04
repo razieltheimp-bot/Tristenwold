@@ -114,7 +114,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--spread-only")) { await SpreadTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--kit-only")) { await KitTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--multiclass-only")) { await MulticlassTest(); Finish(0); return; }
-            if (OS.GetCmdlineUserArgs().Contains("--elemental-only")) { await ElementalFormTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--elemental-only")) { await ElementalFormTest(); await BeastBodyTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--seams-only")) { await SeamsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--standing-only")) { await StandingTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--artificer-only")) { await ArtificerTest(); Finish(0); return; }
@@ -3617,6 +3617,41 @@ public partial class SelfTest(Main main) : Node
     }
 
     /// <summary>An elemental druid in Elemental Form: a slam of its fists for what's close, and its spells as strong as its blows.</summary>
+    /// <summary>
+    /// A shapeshifter's beast body has health of its own, spent before theirs; shifting doesn't make it whole; struck dead
+    /// in it they stand back up as themselves, whole; and it mends before it can be worn again.
+    /// </summary>
+    async Task BeastBodyTest()
+    {
+        var p = main.PlayerNode;
+        p.Join("Shapeshifter");
+        p.Hero.Level = 10;
+        p.Fit();
+        main.ForestLog.Shapes = ["wolf", "bear"];
+        await Frames(10);
+        var foe = Enemy.Create(Bestiary.Get("bandit"), p.GlobalPosition - p.GlobalTransform.Basis.Z * 3 + Vector3.Up * 0.5f, 3);
+        main.AddEnemy(foe);
+        foe.Carried = true;
+        await Until(() => p.Cooldown("shift") <= 0, 4);
+        Check(p.UseMove(p.Class.Utility) && p.Form is not null, $"a shapeshifter takes a beast's shape ({p.Form})");
+        p.Stats.Heal(1e9);
+        var body = p.BeastBody;
+        Check(body >= p.Stats.MaxHealth * 0.75, $"the beast body has health of its own ({body:0}, the shapeshifter {p.Stats.MaxHealth:0})");
+        for (var i = 0; i < 20 && p.BeastBody >= body; i++) p.TakeHit(p.Stats.MaxHealth * 0.3, DamageKind.Fire, AttackKind.Spell, false, foe); // till one lands past its Animal Instinct
+        Check(p.Stats.Health >= p.Stats.MaxHealth - 0.01 && p.BeastBody < body, $"a blow comes off the beast body, not the shapeshifter ({body - p.BeastBody:0} off it)");
+        var hurt = p.BeastBody;
+        await Until(() => p.Cooldown("shift") <= 0, 4);
+        p.UseMove(p.Class.Utility); // on to the next shape: the same body, as hurt as it was
+        Check(p.Form is not null && p.BeastBody <= hurt + 1, $"a new shape is the same body, no more whole ({hurt:0} to {p.BeastBody:0})");
+        for (var i = 0; i < 20 && p.Form is not null; i++) p.TakeHit(1e7, DamageKind.Fire, AttackKind.Spell, false, foe);
+        await Frames(5);
+        Check(!p.Downed && p.Form is null && p.Stats.Health >= p.Stats.MaxHealth - 0.01, $"struck dead in it, the shapeshifter stands back up as themselves at full health ({p.Stats.Health:0}/{p.Stats.MaxHealth:0}, downed {p.Downed})");
+        await Until(() => p.Cooldown("shift") <= 0, 4);
+        p.UseMove(p.Class.Utility);
+        Check(p.Form is null && p.BeastMendingFor > 0, $"and the beast body has to mend before it's worn again ({p.BeastMendingFor:0} s)");
+        foe.QueueFree();
+    }
+
     async Task ElementalFormTest()
     {
         var p = main.PlayerNode;

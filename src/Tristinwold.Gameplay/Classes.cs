@@ -211,7 +211,7 @@ public static class Classes
             160, 90, 150, 40,
             new("flurry", "Claw and Fang", "Quick blows; every third one hits twice as hard.", AttackKind.Weapon, 0, 0.45, 15, 2.2),
             new("flying_kick", "Pounce", "Leap at a foe up to 10 m away and bring them down hard.", AttackKind.Weapon, 25, 6, 24, 10),
-            new("shift", "Beast Form", "Take the shape of a beast you've studied, cycling through them, and back to your own. Stronger, tougher, and it stays until you change.", AttackKind.Weapon, 0, 1.5, 0.35, 0),
+            new("shift", "Beast Form", "Take the shape of a beast you've studied, cycling through them, and back to your own. Stronger, tougher, and it stays until you change. The beast's body has health of its own, spent before yours and mended while you're yourself; struck down in it you stand back up as yourself, whole, and it needs a while to mend.", AttackKind.Weapon, 0, 1.5, 0.35, 0),
             new("half_form", "Half-Form", "The beast and your own people in one body, stronger than either, for a while, then back to yourself: the beast you're wearing when you call it, or the one you've worn the most. Your armour and weapon count three times over in it.", AttackKind.Weapon, 0, 0, 0.9, 0, Seconds: 25),
             new("evasion", "Animal Instinct", "A chance to slip any blow entirely.", AttackKind.Weapon, 0, 0, 0.15, 0)),
         new("Spiritcaller", "Spiritcaller", Calling.Druid,
