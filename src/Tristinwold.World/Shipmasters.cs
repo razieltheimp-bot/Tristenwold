@@ -225,6 +225,7 @@ public sealed partial class SeaBook
     public static bool TakeCommand(FleetShip f, Bond b)
     {
         if (f.Away || f.Mastered || !Keeping.CanKeep(b) || b.Sails is not null || b.Keeps is not null) return false;
+        b.Posted = null; // off the watch and down to the harbour
         (f.Master, f.MasterName, b.Sails, b.Following, f.Plan, f.Loop, f.Stop) = (b.Id, b.Name, f.Name, false, [], false, 0);
         return true;
     }

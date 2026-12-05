@@ -33,6 +33,7 @@ public partial class Main
         PullWagonShop();
         PullShipShop();
         TendKeepers();
+        TendWatchers();
         RestoreShops();
         TendStoreFronts();
         TendHallFronts();
@@ -879,6 +880,11 @@ public partial class Main
             foreach (var o in KeeperTalk(person)) yield return o;
             yield break;
         }
+        if (npc.Id.StartsWith(Watch.NpcMark))
+        {
+            foreach (var o in WatchTalk(person)) yield return o;
+            yield break;
+        }
         foreach (var o in GrowthTalk(person)) yield return o; // a refuge's people, about building it up
         if (npc.Id.StartsWith("syndicate:"))
         {
@@ -1114,7 +1120,7 @@ public partial class Main
         {
             var body = BodyOf(b);
             var kind = Bestiary.Get(b.KindId).Name.ToLowerInvariant();
-            var state = !b.Following ? (b.Sails is not null && ShipOf(b) is { } ship ? $"in command of {ship.Name}, {ship.Whereabouts(_guilds.PlaySeconds)}" : b.Keeps is { } keeps ? $"keeping shop {ShopCalled(keeps)}" : b.Hitched ? "hitched to your wagon" : _pursuits.House.IsHome ? "at home" : "waiting at the Gallows Perch") : body is null ? "lost" : body.State == EnemyState.Dead ? "down" : $"{body.Stats.Health:0}/{body.Stats.MaxHealth:0} health";
+            var state = !b.Following ? (b.Sails is not null && ShipOf(b) is { } ship ? $"in command of {ship.Name}, {ship.Whereabouts(_guilds.PlaySeconds)}" : b.Posted is { } post ? $"on watch at {WatchCalled(post)}" : b.Keeps is { } keeps ? $"keeping shop {ShopCalled(keeps)}" : b.Hitched ? "hitched to your wagon" : _pursuits.House.IsHome ? "at home" : "waiting at the Gallows Perch") : body is null ? "lost" : body.State == EnemyState.Dead ? "down" : $"{body.Stats.Health:0}/{body.Stats.MaxHealth:0} health";
             return $"{b.Name}: {(b.Undead ? "skeleton " : "")}{b.Stage} {(b.Role is BondRole.Pet or BondRole.Dragon ? kind : "")}, level {b.Level} ({b.Xp}/{Bond.XpToNext(b.Level)} xp), {state}{(b.Eats ? $", {b.Fed:0}% fed" : "")}. Knows: {(b.Skills.Any() ? string.Join(", ", b.Skills.Select(s => s.Name)) : "nothing yet")}.";
         }
         // Each of the company, and right under them what can be done for them.
@@ -1143,8 +1149,10 @@ public partial class Main
                 options.Add(($"Send word to {bond.Name} aboard {commands.Name}", () => ShipOrders(null, commands)));
                 continue;
             }
+            if (bond.Posted is not null) { options.AddRange(WatchOptions(bond)); continue; } // on watch: brought back, and nothing else till then
             options.AddRange(KeepingOptions(bond)); // an apprentice or squire can be set to keep shop
             if (bond.Keeps is not null) continue;
+            options.AddRange(WatchOptions(bond)); // or posted on watch at a place the hero rules
             if (bond.Following) options.Add(($"Send {bond.Name} home", () => { bond.Following = false; var body = BodyOf(bond); if (body is not null) { _companions.Remove(body); body.QueueFree(); } StableSpareMounts(); Save(); ShowParty(); }));
             else if (MayFollow(bond)) options.Add(($"Call {bond.Name}", () => { bond.Following = true; BringCompanion(bond); Save(); ShowParty(); }));
         }

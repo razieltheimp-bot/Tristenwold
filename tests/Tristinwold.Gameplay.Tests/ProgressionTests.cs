@@ -232,6 +232,35 @@ public class CorruptionTests
     }
 
     [Fact]
+    public void An_apprentice_on_watch_at_a_place_the_hero_rules_stays_off_the_road_till_brought_back()
+    {
+        var city = new CityEconomy();
+        var colony = city.CouncilOf(Halls.ColonyTown("Vann"));
+        colony.Colony = true;
+        colony.Heroes.Add("Vann");
+        var town = city.CouncilOf("c:3:4");
+        town.Heroes.Add("Vann");
+        town.Members["m1"] = "Old Brann";
+        town.Fallen.Add("m1"); // the last of its table drawn on: it answers to him
+        var shared = city.CouncilOf("c:5:6");
+        shared.Heroes.AddRange(["Vann", "Ysolde"]); // two at the table: nobody rules it
+        Assert.Equal(["c:3:4", Halls.ColonyTown("Vann")], Watch.Places(city, "Vann"));
+        Assert.Empty(Watch.Places(city, "Ysolde"));
+
+        var lad = new Bond { Name = "Brin", Role = BondRole.Apprentice, Following = true };
+        Assert.True(Watch.CanPost(lad));
+        Assert.False(Watch.CanPost(new Bond { Role = BondRole.Pet }), "a dog stands no watch");
+        Assert.False(Watch.CanPost(new Bond { Role = BondRole.Apprentice, Keeps = Keeping.Home }), "not while keeping shop");
+        lad.Posted = "c:3:4";
+        lad.Following = false;
+        Assert.False(Watch.CanPost(lad), "posted once is enough");
+        Assert.False(PartyRules.MayFollow([lad], lad, false, true), "they can't be called while they're on watch");
+        Assert.False(Homestead.Free(lad), "nor set to work at home");
+        var saved = System.Text.Json.JsonSerializer.Deserialize<Bond>(System.Text.Json.JsonSerializer.Serialize(lad))!;
+        Assert.Equal("c:3:4", saved.Posted);
+    }
+
+    [Fact]
     public void A_Warlock_raises_a_fallen_apprentice_as_bones_of_their_class_at_level_one_and_a_Sorcerer_raises_beasts()
     {
         var pupil = new Bond { Name = "Edda", KindId = "squire", Role = BondRole.Squire, Trains = "Paladin", Level = 7, Xp = 300, Race = "human", Gear = { [Slot.Weapon] = "iron_sword" } };

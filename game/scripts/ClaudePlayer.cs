@@ -976,6 +976,7 @@ public partial class Main
             CourtChoices(m); // Vann's court only
             m.Add(new("keep", "Keep doing what you're doing.", () => { }));
             m.RemoveAll(c => TooWild(c) || Wild(c)); // where the game's warned it off, until it's grown
+            m.RemoveAll(TooHardForTrainees); // and with a new apprentice at his side, nowhere they can't fight yet
             m.RemoveAll(Tired); // a door or an unprovoked fight already set off for three times in four minutes and never seen through
             // Indoors the world outside isn't a walk away: no wandering, no towns, no trips, no tracker (they only walked
             // it into a wall, and a hero who climbs up the wall to the roof, for an hour). The people, the room, the door.
@@ -1930,7 +1931,7 @@ public partial class Main
         double _campSince = -1;
 
         /// <summary>A choice that sets off somewhere: a place, a quest, a wander, an errand, or one of the court's marches.</summary>
-        static bool Trip(Choice c) => c.Kind is "head" or "quest" or "wander" or "trip" or "door" or "court-march" or "court-scout" or "court-rally" or "court-seat";
+        static bool Trip(Choice c) => c.Kind is "head" or "quest" or "wander" or "trip" or "door" or "court-march" or "court-scout" or "court-rally" or "court-seat" or "court-train" or "court-yard" or "court-harbour";
 
         void Decide(string? answer)
         {
@@ -2644,6 +2645,7 @@ public partial class Main
                 && (PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices))
                 Consider(25, "another apprentice");
             if (_gearWant is { } g && _clock - g.At < 1800) Consider(g.Price, g.What);
+            if (WantsShip) Consider(ShipCost, Game._sea.OwnShip ? "a ship for your fleet" : "a ship of your own, and one for your fleet");
             return want;
         }
 
@@ -4752,8 +4754,8 @@ public partial class Main
             WatchHoldings([.. Game._city.ColoniesOf(Me).Select(h => h.Name)], rules);
             var p = P.GlobalPosition;
             var prentices = Game.Bonds.Where(PartyRules.IsApprentice).ToList();
-            static string Post(Bond b) => b.Keeps is { Length: > 0 } shop ? $"keeping shop ({shop})" : b.Sails is { Length: > 0 } ship ? $"in command of the {ship}"
-                : "waiting at home";
+            string Post(Bond b) => b.Keeps is { Length: > 0 } shop ? $"keeping shop ({shop})" : b.Sails is { Length: > 0 } ship ? $"in command of the {ship}"
+                : b.Posted is { Length: > 0 } watch ? $"on watch at {Game.WatchCalled(watch)}" : "waiting at home";
             var s = new Status
             {
                 ApprenticesWithHim = prentices.Count(b => b.Following),
@@ -4803,6 +4805,7 @@ public partial class Main
                     TendSeat();
                     RaiseLieutenants();
                 }
+                TendPosts();
             }
             TendSay();
         }
@@ -5059,7 +5062,7 @@ public partial class Main
             if (P.InFight || Game._indoors is not null || Game._cave is not null || Game._atSea is not null) return;
 
             // Youths in sight, for the apprentice army (from level 3, 25 crowns to the family).
-            var room = PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices;
+            var room = (PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices) && RoomForRecruit;
             if (_rank != CourtRank.Agent && room && P.Hero.Level >= 3 && Affords(25))
                 foreach (var youth in Game._places.People.Where(x => !x.Captive && People.IsYouth(x.Npc) && x.GlobalPosition.DistanceTo(p) < 60
                              && _clock - _askedYouth.GetValueOrDefault(x.Npc.Id, -1e9) > 1800).Take(2).ToList())
@@ -5068,6 +5071,8 @@ public partial class Main
                     m.Add(new("court-recruit", $"Walk up to {youth.Npc.Name} (a youth of {youth.Npc.Age}, {M(youth.GlobalPosition.DistanceTo(p))}) and ask them to become your apprentice.",
                         () => { _askedYouth[who.Npc.Id] = _clock; TalkTo(who); }, $"recruit {youth.Npc.Id}", youth.GlobalPosition.DistanceTo(p), youth.GlobalPosition));
                 }
+
+            FleetAndTrainingChoices(m);
 
             var seat = _court.Seat.Length > 0 ? new Vector3((float)_court.SeatX, 0, (float)_court.SeatZ) : (Vector3?)null;
             if (_rank == CourtRank.Lord)
@@ -5154,6 +5159,162 @@ public partial class Main
             }
         }
 
+        // ---- his apprentices: trained up at his side, then posted out to the watch and the fleet --------------------------
+
+        /// <summary>The most apprentices he takes where he fights. More, and the deviants eat them (2026-12-04: three lost to Mok Z in four minutes).</summary>
+        const int WithHimMost = 3;
+
+        /// <summary>The level an apprentice must reach before he takes them where he fights: grown (level 6), or one under his own while he's young.</summary>
+        int ReadyLevel => Math.Clamp(P.Hero.Level - 1, 2, 6);
+
+        bool Raising => _rank is CourtRank.Lord or CourtRank.Lieutenant;
+
+        /// <summary>The apprentices at his side still too green to help: he trains them in easy country first.</summary>
+        List<Bond> Trainees() => Raising ? [.. Apprentices().Where(b => b.Level < ReadyLevel)] : [];
+
+        /// <summary>The hardest country his youngest can fight in, while he has a trainee at his side: their level and one more (never under 2).</summary>
+        int? TrainCap => Trainees() is { Count: > 0 } t ? Math.Max(2, t.Min(b => b.Level) + 1) : null;
+
+        /// <summary>A trip that would take a trainee through country too hard for them (the destination, or any stretch of the way).</summary>
+        bool TooHardForTrainees(Choice c)
+        {
+            if (TrainCap is not { } cap || c.To is not { } to || c.Kind == "court-train" || !Trip(c) && c.Kind != "court-hall-site") return false;
+            var from = P.GlobalPosition;
+            var steps = Math.Max(1, (int)(Flat(from, to) / 60));
+            for (var i = 1; i <= steps; i++)
+            {
+                var at = from.Lerp(to, (float)i / steps);
+                if (WorldGen.LevelAt(at.X, at.Z) > cap && WorldGen.LevelAt(at.X, at.Z) > WorldGen.LevelAt(from.X, from.Z) - 1) return true; // never on into worse; the way back out is allowed
+            }
+            return false;
+        }
+
+        /// <summary>Room for a youth: fewer than three at his side, or one of them ready to go out on watch to make room.</summary>
+        bool RoomForRecruit => !Raising || Apprentices() is var with && (with.Count < WithHimMost || with.Any(b => b.Level >= ReadyLevel));
+
+        /// <summary>Apprentices ready to command a ship: grown enough, and not at his side (on watch, or waiting at home).</summary>
+        List<Bond> SpareHands() => [.. Game.Bonds.Where(b => PartyRules.IsApprentice(b) && !b.Following && b.Sails is null && b.Keeps is null && b.Level >= ReadyLevel)
+            .OrderByDescending(b => b.Level)];
+
+        /// <summary>A ship of his fleet tied up with nobody in command.</summary>
+        FleetShip? Unmanned => Game._sea.Fleet.FirstOrDefault(f => !f.Mastered && !f.Away);
+
+        /// <summary>Vann wants another ship: a seat of his own first, a grown apprentice with nothing to command, and no ship lying idle.</summary>
+        bool WantsShip => _rank == CourtRank.Lord && P.Hero.Level >= 5 && (Game._city.ColoniesOf(Me).Any() || _court.Seat.Length > 0)
+            && Game._sea.Fleet.Count < SeaBook.MostFleet && Unmanned is null && SpareHands().Count > 0 && !Game._sea.Outlaw;
+
+        /// <summary>A sloop for the fleet and her four hands, and his own sloop first if he hasn't one (the yard only builds for a fleet once you've a ship).</summary>
+        int ShipCost => (Game._sea.OwnShip ? 0 : Game._sea.HullCost(ShipSize.Small)) + SeaBook.Hulls[ShipSize.Small].Price + SeaBook.HandsFor(ShipSize.Small) * SeaBook.HandWage;
+
+        double _yardTried = -1e9, _harbourTried = -1e9;
+
+        Person? Townsman(string id) => Game._townsfolk.FirstOrDefault(x => x.Npc.Id == id && IsInstanceValid(x));
+
+        /// <summary>To someone at the docks: talk to them if they're in sight, else walk down there.</summary>
+        Choice ToDocks(string kind, string id, Vector3 post, string label, string what, Action talked)
+        {
+            var p = P.GlobalPosition;
+            if (Townsman(id) is { } who && who.GlobalPosition.DistanceTo(p) < 60)
+                return new(kind, $"{label} ({M(who.GlobalPosition.DistanceTo(p))} {Way(p, who.GlobalPosition)}).", () => { talked(); TalkTo(who); }, $"{kind} talk", who.GlobalPosition.DistanceTo(p), who.GlobalPosition);
+            return new(kind, $"{label} ({M(Flat(p, post))} {Way(p, post)}).", () => Walk(post, what), kind, Flat(p, post), post);
+        }
+
+        /// <summary>The court's choices about its apprentices: back to easy country with a trainee, and Vann's fleet (the yard, the harbour master).</summary>
+        void FleetAndTrainingChoices(List<Choice> m)
+        {
+            var p = P.GlobalPosition;
+            if (TrainCap is { } cap && WorldGen.LevelAt(p.X, p.Z) > cap)
+            {
+                var green = Trainees().OrderBy(b => b.Level).First();
+                var easy = Game._world.SettlementsNear(p.X, p.Z, 5000)
+                    .Where(t => t.Kind is SettlementKind.City or SettlementKind.Town or SettlementKind.Hamlet && !t.Hostile && WorldGen.LevelAt(t.X, t.Z) <= cap)
+                    .OrderBy(t => t.DistanceTo(p.X, p.Z)).FirstOrDefault();
+                var to = easy is null ? Vector3.Zero : new Vector3((float)easy.X, 0, (float)easy.Z);
+                m.Add(new("court-train", $"Take {green.Name} (level {green.Level}, too green for country like this) back to easy country round {easy?.Name ?? "Tristinwold"} to train, till they reach level {ReadyLevel} ({M(Flat(p, to))} {Way(p, to)}).",
+                    () => Walk(to, $"taking {green.Name} back to easy country to train"), "train ground", Flat(p, to), to));
+            }
+            if (_rank != CourtRank.Lord || Game._sea.Outlaw) return;
+            if (Unmanned is { } idle && SpareHands().Count > 0 && _clock - _harbourTried > 600)
+                m.Add(ToDocks("court-harbour", HarbourMaster, HarbourPost, $"Go down to Captain Hale at the harbour and put {SpareHands()[0].Name} in command of {idle.Name}, with hands to sail her", "going down to the harbour master", () => _harbourTried = _clock));
+            else if (WantsShip && Affords(ShipCost) && _clock - _yardTried > 900)
+                m.Add(ToDocks("court-yard", Shipwright, ShipwrightPost, $"Go to Osric Tarr's shipyard and buy {(Game._sea.OwnShip ? "a sloop for your fleet" : "a sloop of your own, then one for your fleet")}, for {SpareHands()[0].Name} to command", "going to Osric's yard for a ship", () => _yardTried = _clock));
+        }
+
+        /// <summary>
+        /// In a conversation at the docks: Osric's sloop (his own first, then one for the fleet); Captain Hale's "My fleet",
+        /// the idle ship, her hands, and a grown apprentice put in command of her (the orders that follow are the court's
+        /// usual: past the charts). Never "Make her the ship I sail", never a trade-in.
+        /// </summary>
+        Choice? FleetClick(List<Choice> options)
+        {
+            if (_rank != CourtRank.Lord) return null;
+            Choice? Starts(string words) => options.FirstOrDefault(o => o.Key.StartsWith(words, StringComparison.Ordinal));
+            if (WantsShip)
+            {
+                if (!Game._sea.OwnShip && Starts("Sell me a sloop.") is { } own && Affords(ShipCost))
+                {
+                    _yardTried = _clock;
+                    GD.PrintErr($"[vann] Buying a sloop of his own, to build a fleet on: {own.Key}");
+                    Event("ship", $"{Me} bought a sloop of his own at Osric Tarr's yard, the first of a fleet.", false);
+                    return own;
+                }
+                if (Starts("Build me a sloop for my fleet.") is { } fleet && Affords(SeaBook.Hulls[ShipSize.Small].Price + SeaBook.HandsFor(ShipSize.Small) * SeaBook.HandWage))
+                {
+                    _yardTried = _clock;
+                    GD.PrintErr($"[vann] A sloop for the fleet: {fleet.Key}");
+                    Event("ship", $"{Me} had Osric Tarr build a sloop for his fleet, for {SpareHands().FirstOrDefault()?.Name ?? "an apprentice"} to command.", false);
+                    return fleet;
+                }
+            }
+            // A ship just given her master, with no way past the charts to send her: a quiet port to trade at instead.
+            if (Game._sea.Fleet.FirstOrDefault(f => f.Mastered && f.Plan.Count == 0 && Hud.TalkTitle.StartsWith($"{f.Name}, ", StringComparison.Ordinal)) is { } fresh
+                && !options.Any(o => o.Key.Contains("past the charts", StringComparison.Ordinal))
+                && options.FirstOrDefault(o => o.Key.StartsWith("Sail to ", StringComparison.Ordinal) && o.Key.Contains("quiet water", StringComparison.Ordinal)) is { } quiet)
+            {
+                GD.PrintErr($"[vann] {fresh.Name} sent to trade: {quiet.Key}");
+                return quiet;
+            }
+            if (Unmanned is not { } idle || SpareHands() is not { Count: > 0 } spare) return null;
+            if (Starts("My fleet.") is { } list) return list;
+            if (Starts($"{idle.Name}, a ") is { } her) return her;
+            if (idle.Hands < idle.Crew && Starts("Sign on hands.") is { } hands && Affords((idle.Crew - idle.Hands) * SeaBook.HandWage)) return hands;
+            foreach (var b in spare)
+                if (Starts($"Put {b.Name} in command of her.") is { } command)
+                {
+                    GD.PrintErr($"[vann] {b.Name} (level {b.Level}) takes command of {idle.Name}.");
+                    Event("ship", $"{Me} put his apprentice {b.Name} in command of {idle.Name}, a ship of his fleet.", true);
+                    return command;
+                }
+            return null;
+        }
+
+        /// <summary>
+        /// Every half minute: no more than three apprentices at his side, the greenest kept with him to train and the rest
+        /// (the most grown first) posted on watch at the places he rules, a few to each, or sent home when he rules nowhere.
+        /// </summary>
+        void TendPosts()
+        {
+            if (!Raising || P.InFight || Game._indoors is not null || Game._cave is not null || Game._atSea is not null) return;
+            var with = Apprentices();
+            if (with.Count <= WithHimMost) return;
+            var keep = with.OrderBy(b => b.Level >= ReadyLevel ? 1 : 0).ThenBy(b => b.Level < ReadyLevel ? b.Level : -b.Level).Take(WithHimMost).ToHashSet();
+            var places = Tristinwold.Gameplay.Watch.Places(Game._city, Me).ToList();
+            foreach (var b in with.Where(b => !keep.Contains(b)).OrderByDescending(b => b.Level))
+            {
+                var place = places.OrderBy(k => Game.Bonds.Count(x => x.Posted == k)).FirstOrDefault();
+                if (place is not null && Game.PostOnWatch(b, place))
+                {
+                    GD.PrintErr($"[vann] {b.Name} (level {b.Level}) goes on watch at {Game.WatchCalled(place)}: three at his side is enough.");
+                    Event("posted", $"{Me} posted his apprentice {b.Name} on watch at {Game.WatchCalled(place)}.", false);
+                }
+                else
+                {
+                    Game.SendHome(b);
+                    GD.PrintErr($"[vann] {b.Name} (level {b.Level}) sent home: three at his side is enough, and he rules nowhere to post them.");
+                }
+            }
+        }
+
         /// <summary>
         /// The court's pick, outside a conversation, when nothing's trying to kill it: found what can be founded, recruit
         /// the youths about, then go where its rank wants it. Null leaves it to the simple brain's to-do list and focus.
@@ -5162,8 +5323,10 @@ public partial class Main
         {
             if (_rank is null || foes > 0) return null;
             Choice? Of(string kind) => _menu.FirstOrDefault(c => c.Kind == kind && Reachable(c));
+            if (Of("court-train") is { } train) return train; // a new apprentice in country too hard for them: back to easy ground first
             if (Of("court-found") is { } found) return found;
             if (Of("court-recruit") is { } recruit && _dice.NextDouble() < 0.7) return recruit;
+            if ((Of("court-harbour") ?? Of("court-yard")) is { } fleet) return fleet;
             return _rank switch
             {
                 CourtRank.Lord => Of("court-march") ?? Of("court-scout"),
@@ -5178,8 +5341,9 @@ public partial class Main
             if (_rank is null or CourtRank.Agent) return null;
             var options = _menu.Where(c => c.Kind == "click" && !clicked.Contains(c.Key)).ToList();
             Choice? With(string words) => options.FirstOrDefault(o => o.Key.Contains(words, StringComparison.OrdinalIgnoreCase));
-            var room = PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices;
+            var room = (PartyRules.FreeApprentices(P.Class.Id) || Game.Bonds.Count(PartyRules.IsApprentice) < PartyRules.MaxApprentices) && RoomForRecruit;
             if (room && P.Hero.Level >= 3 && Affords(25) && With("Would you become my") is { } ask) { GD.PrintErr($"[vann] Taking on an apprentice: {Hud.TalkTitle}"); return ask; }
+            if (FleetClick(options) is { } fleet) return fleet;
             if ((With("Open the town's purse") ?? With("Open the colony's purse")) is { } purse) return purse;
             if (With("Collect what the council voted you") is { } owed) return owed;
             // A motion before the table: his court's own, and whatever fills their pockets or the town's, he backs; the rest he votes down.
@@ -5279,7 +5443,10 @@ public partial class Main
             WHAT VANN KNOWS (how this world works):
             - Apprentices: from level 3, any youth (11 to 16) in a town will follow you for 25 crowns to their family ("Would
               you become my apprentice?"). A Paladin, a Wizard or a Martial Artist may have as many as they like; others five.
-              They fight beside you, grow up, learn moves, and can keep shop or command a ship. They are mortal and they age.
+              They fight beside you, grow up, learn moves, and can keep shop, keep watch or command a ship. They are mortal
+              and they age. A new one is weak (full grown at level 6): take them back to easy country till they've grown
+              enough to help, and keep no more than three at your side. The rest go on watch at your colonies and the towns
+              you rule (company, P: "Post ... on watch at ..."), or into command of a ship of your fleet.
             - Keeping your crowns safe: crowns you carry can be lost (whatever strikes you down takes half, and a deviant
               grows on it). Any shop of yours an apprentice keeps (the counter at your home, your wagon, your ship, a colony's
               market stall) holds crowns in its till: talk to the keeper, "Keep some crowns in the till for me.", and leave

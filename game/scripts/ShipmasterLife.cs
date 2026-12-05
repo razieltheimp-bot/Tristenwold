@@ -21,6 +21,7 @@ public partial class Main
         if (b.Keeps is not null) StopKeeping(b);
         if (!SeaBook.TakeCommand(f, b)) { _hud.Toast($"{b.Name} can't take command of her just now.", 4); return; }
         if (BodyOf(b) is { } body) { _companions.Remove(body); body.QueueFree(); }
+        TendWatchers(); // off the watch, if they were on it
         Sound.Ui("quest", -6);
         _hud.Toast($"{b.Name} goes aboard {f.Name} and takes command. Give her a purse to trade with, then send {b.Name} orders: from here, or by word from anywhere through your company (P).", 10);
         Save();

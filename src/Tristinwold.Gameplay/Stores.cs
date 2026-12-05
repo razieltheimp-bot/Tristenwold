@@ -126,7 +126,7 @@ public static class Homestead
     }
 
     /// <summary>Whether a companion's free to work at home: not at the hero's heels, not in a wagon's shafts, and not keeping shop somewhere else.</summary>
-    public static bool Free(Bond b) => !b.Following && !b.Hitched && b.Sails is null && b.Keeps is null or Keeping.Home;
+    public static bool Free(Bond b) => !b.Following && !b.Hitched && b.Sails is null && b.Posted is null && b.Keeps is null or Keeping.Home;
 
     /// <summary>What each worked station does in this much time: what came of it, in the chest now.</summary>
     public static List<(string Id, int N)> Tick(House h, int workers, double seconds)
@@ -258,6 +258,23 @@ public static class Keeping
 
     /// <summary>Who can keep shop: the hero's people, not their beasts or machines.</summary>
     public static bool CanKeep(Bond b) => b.Role is BondRole.Squire or BondRole.Apprentice;
+}
+
+/// <summary>
+/// The hero's people on watch: an apprentice or a squire posted to a place the hero rules (a colony of theirs, or a town
+/// whose table they hold alone), standing about its heart, out of the hero's fights, till they're brought back.
+/// </summary>
+public static class Watch
+{
+    /// <summary>How a watcher is told from other folk to talk to.</summary>
+    public const string NpcMark = "watch:";
+
+    /// <summary>Who can be posted: the hero's people, not their beasts or machines, and not anyone keeping shop or at sea.</summary>
+    public static bool CanPost(Bond b) => Keeping.CanKeep(b) && b.Sails is null && b.Keeps is null && b.Posted is null;
+
+    /// <summary>The places that are the hero's to post someone to: the councils they rule (a colony's is its founder's from the first day).</summary>
+    public static IEnumerable<string> Places(CityEconomy city, string hero) =>
+        city.Councils.Where(c => c.Value.Ruler == hero).Select(c => c.Key).Order(StringComparer.Ordinal);
 }
 
 /// <summary>

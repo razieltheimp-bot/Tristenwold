@@ -51,6 +51,17 @@ public class ShipmasterTests
     }
 
     [Fact]
+    public void An_apprentice_on_watch_comes_off_it_to_take_command()
+    {
+        var w = new Waters();
+        w.Lad.Posted = "colony:Vann";
+        w.Lad.Following = false;
+        Assert.True(SeaBook.TakeCommand(w.Ship, w.Lad));
+        Assert.Null(w.Lad.Posted);
+        Assert.Equal(w.Ship.Name, w.Lad.Sails);
+    }
+
+    [Fact]
     public void An_apprentice_takes_command_and_is_away_from_the_company_till_brought_ashore()
     {
         var w = new Waters();

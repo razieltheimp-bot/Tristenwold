@@ -6316,6 +6316,27 @@ public partial class SelfTest(Main main) : Node
         main.StopKeepingForTest(lad);
         Check(city.StoreOf(main.ColonyShopKeyForTest) is null && !main.ColonyStallDrawnForTest, "brought back, Wyn packs the stall away");
 
+        // An apprentice posted on watch at the colony: off the road, standing in its yard, and back with a word.
+        if (colony is not null)
+        {
+            var brin = new Bond { Id = "test/brin", KindId = "apprentice", Role = BondRole.Apprentice, Name = "Brin", Race = "human", JoinAge = 14, Following = true, Level = 4 };
+            main.AddBondForTest(brin);
+            Check(main.WatchPlacesForTest().Contains(colony.Town), $"the colony is a place you can post your people on watch ({string.Join(", ", main.WatchPlacesForTest())})");
+            Check(main.PostOnWatch(brin, colony.Town) && brin.Posted == colony.Town && !brin.Following, "Brin goes to keep watch there, away from your side");
+            var yard = new Vector3((float)colony.X, 0, (float)colony.Z);
+            await Teleport(yard);
+            var watching = main.WatcherForTest(brin);
+            Check(watching is not null && new Vector2(watching.GlobalPosition.X - yard.X, watching.GlobalPosition.Z - yard.Z).Length() < 8, $"and stands in the colony's yard ({watching?.GlobalPosition}, the yard at {yard})");
+            if (watching is not null)
+            {
+                main.Talk(watching);
+                Check(main.HudNode.Choose("Come back with me.") && brin.Posted is null && main.WatcherForTest(brin) is null, "a word, and Brin comes back off the watch");
+                main.HudNode.EndTalk();
+            }
+            main.RemoveBondForTest(brin);
+            foreach (var c3 in p.Companions().ToList()) c3.QueueFree();
+        }
+
         // A second colony, out in other open country: a hero may found as many as they can find room for.
         Vector3? second = null;
         for (var x = 5400; x >= -5400 && second is null; x -= 600)

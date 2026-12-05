@@ -128,7 +128,7 @@ public partial class Main
         var options = new List<(string, Action)>();
         // One of the company can take command of her, and sail her on the hero's orders.
         foreach (var b in _bonds.Where(b => Keeping.CanKeep(b) && b.Sails is null && b.Keeps is null).ToList())
-            options.Add(($"Put {b.Name} in command of her. (level {b.Level}; they'll sail and trade on your orders)", () => GiveCommand(person, f, b)));
+            options.Add(($"Put {b.Name} in command of her. (level {b.Level}{(b.Posted is { } watch ? $", on watch at {WatchCalled(watch)}" : "")}; they'll sail and trade on your orders)", () => GiveCommand(person, f, b)));
         if (f.Hands < f.Crew) options.Add(($"Sign on hands. ({f.Hands}/{f.Crew}; {SeaBook.HandWage} crowns a hand)", () => HireHands(person, f)));
         if (f.Crewed && f.Hull >= SeaBook.Seaworthy)
             foreach (var port in Seas.Ports.Where(p => p.Leagues <= 3).OrderBy(p => p.Leagues).Take(6))
