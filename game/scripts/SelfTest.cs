@@ -5683,10 +5683,11 @@ public partial class SelfTest(Main main) : Node
         await Frames(10);
         main.GoDeepForTest("trench", trench);
         await Frames(20);
-        Check(main.IndoorsNode?.Kind == "trench" && main.DeepFolkForTest.Count == 5 && main.DeepFolkForTest.All(f => f.Npc.Race == "dwarf"), $"down in {trench.City}, the dwarves of the deep");
+        Check(main.IndoorsNode?.Kind == "trench" && main.DeepFolkForTest.Count == 6 && main.DeepFolkForTest.All(f => f.Npc.Race == "dwarf"), $"down in {trench.City}, the dwarves of the deep");
         main.Talk(main.DeepFolkForTest.First(f => f.Npc.Id.EndsWith(":thane")));
         Check(hud.Choose("Where do the dwarves come from") && hud.TalkText.Contains("came up out of these roads"), "the thane tells you every dwarf came up from here");
         hud.EndTalk();
+        await DwarfCityTest(trench);
         var act = main.DeepActionForTest(main.DeepRoadSignForTest);
         act?.Act();
         Check(act?.Verb.StartsWith("take the deep road") == true && hud.Options.Count(o => o.StartsWith("Up to")) == trench.Mines.Count + (trench.Home ? 1 : 0), $"the deep road climbs to every mine over it ({string.Join(", ", hud.Options)})");
@@ -5714,7 +5715,25 @@ public partial class SelfTest(Main main) : Node
         main.GoDeepForTest("trench", Deeps.Parse(main.World, r.Trench));
         await Frames(20);
         var demons = main.DeepFoesForTest.Where(e => e.Faction == "hell").ToList();
-        Check(demons.Count == 7 && main.DeepFoesForTest.Count(e => e.Allied) == 3, "the demons are in the streets, and the dwarves are holding");
+        Check(demons.Count >= 20 && demons.Count(e => e.DeviantId is not null) == 2 && demons.Select(e => e.Kind.Id).Distinct().Count() >= 3
+              && demons.Max(e => e.Stats.MaxHealth) > demons.Min(e => e.Stats.MaxHealth) * 2 && main.DeepFoesForTest.Count(e => e.Allied) == 3,
+            $"the city is overrun: {demons.Count} demons of every kind and strength ({string.Join(", ", demons.GroupBy(e => e.Stats.Name).Select(g => $"{g.Count()} {g.Key}"))}), and the dwarves are holding");
+        // The mine it's coming up is full of them too.
+        var raidMine = trench.Mines.First();
+        (r.Mine, r.MineName) = (raidMine.Id, raidMine.Name);
+        var shaftSeed = (int)Math.Abs(WorldGen.StableHash(raidMine.Id) % 1_000_000);
+        main.Shafts[shaftSeed] = raidMine;
+        main.GoInsideForTest("mineshaft", shaftSeed, p.GlobalPosition);
+        await Frames(20);
+        var inShaft = main.ShaftFoes.Where(e => IsInstanceValid(e) && e.Faction == "hell").ToList();
+        Check(main.IndoorsNode?.Kind == "mineshaft" && inShaft.Count >= 14 && inShaft.Count(e => e.DeviantId is not null) == 2 && inShaft.Select(e => e.Kind.Id).Distinct().Count() >= 3,
+            $"and {raidMine.Name}, the mine they're coming up, is full of demons: {string.Join(", ", inShaft.GroupBy(e => e.Stats.Name).Select(g => $"{g.Count()} {g.Key}"))}");
+        main.GoOutsideForTest();
+        await Frames(10);
+        Check(main.ShaftFoes.Count == 0, "(and they're gone when you leave it)");
+        main.GoDeepForTest("trench", Deeps.Parse(main.World, r.Trench));
+        await Frames(20);
+        demons = main.DeepFoesForTest.Where(e => e.Faction == "hell").ToList();
         foreach (var e in demons) e.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
         await Frames(10);
         main.TendDeepsForTest();
@@ -5744,6 +5763,91 @@ public partial class SelfTest(Main main) : Node
         Check(city.Demons is null, "and when the demons are dead, it's over");
         Check(DemonRaids.HeavenPercent == 30 && Enumerable.Range(0, 400).Count(i => DemonRaids.HeavenAnswers($"raid-{i}")) is > 80 and < 160, "heaven answers about three raids in ten");
         p.Stats.Heal(1e9);
+    }
+
+    /// <summary>A dwarf city's own: its forge, its stores, its tavern, the thane's work, a home there; and its people can be killed, and replaced.</summary>
+    async Task DwarfCityTest(Trench trench)
+    {
+        var p = main.PlayerNode;
+        var hud = main.HudNode;
+        var city = main.Economy;
+        var folk = main.DeepFolkForTest;
+        var smith = folk.First(f => Shops.Of(f.Npc.Id) is { Forge: true });
+        main.Talk(smith);
+        Check(hud.Options.Any(o => o.StartsWith("Let me see what you have")) && hud.Options.Count(o => o.StartsWith("Can I use your forge")) == 1,
+            $"{trench.City} has a forge, and its smith sells and lets you at the fire ({string.Join(" / ", hud.Options)})");
+        hud.EndTalk();
+        var store = folk.First(f => Shops.Of(f.Npc.Id) is { Forge: false } shop && shop.Sells.Contains("travel_rations"));
+        main.Talk(store);
+        Check(hud.Choose("Let me see what you have"), $"and a general store: {Shops.Of(store.Npc.Id)?.Name}");
+        hud.EndTalk();
+        p.GlobalPosition = Main.DeepForgeForTest + new Vector3(1, 0.4f, 0);
+        await Frames(3);
+        Check(main.InSmithyNowForTest, "the forge is open to the hall: you can work at it");
+        p.GlobalPosition = Main.DeepTavernForTest + new Vector3(0, 0.4f, -1);
+        await Frames(3);
+        Check(main.InTavernNowForTest, "and a tavern, where nobody fights");
+        p.GlobalPosition = main.IndoorsNode!.WayIn;
+        await Frames(3);
+
+        // The thane's own work: a nest in the old roads.
+        var thane = folk.First(f => f.Npc.Id.EndsWith(":thane"));
+        var purse = p.Crowns;
+        main.Talk(thane);
+        Check(hud.Choose("Is there work for me") && main.NestFoesForTest.Count >= 5 && main.NestFoesForTest.All(e => e.Faction == "hell"), $"the thane has work: a nest of {main.NestFoesForTest.Count} demons in the old roads");
+        hud.EndTalk();
+        foreach (var e in main.NestFoesForTest) e.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
+        await Frames(10);
+        main.TendNestForTest();
+        main.Talk(thane);
+        Check(main.NestClearedForTest && hud.Choose("The nest in the old roads is cleared") && p.Crowns > purse, $"cleared, the thane pays ({p.Crowns - purse} crowns)");
+        hud.EndTalk();
+
+        // A home under the earth.
+        var saga = main.SagaForTest;
+        main.Talk(thane);
+        Check(hud.Choose($"Make {trench.City} my home") && saga.Home?.Id == trench.Id, $"any hero can make {trench.City} their home");
+        hud.EndTalk();
+        main.GoOutsideForTest();
+        await Frames(10);
+        var wake = main.WakeSpotForTest();
+        Check(main.IndoorsNode?.Kind == "trench" && main.DeepTrenchForTest?.Id == trench.Id && wake.DistanceTo(main.IndoorsNode.WayIn) < 1, "and they wake there when they fall");
+        await Frames(20);
+        folk = main.DeepFolkForTest;
+        main.Talk(folk.First(f => f.Npc.Id.EndsWith(":thane")));
+        Check(hud.Choose("I'll wake somewhere else") && saga.Home is null, "until they choose somewhere else");
+        hud.EndTalk();
+
+        // Anyone can be killed: by demons, raiders, heroes. Someone else takes their place.
+        var lore = folk.First(f => f.Npc.Id.EndsWith(":lorekeeper"));
+        var (loreId, loreName) = (lore.Npc.Id, lore.Npc.Name);
+        var gen = city.Generation(loreId);
+        var raider = Enemy.Create(Bestiary.Get("raider"), lore.GlobalPosition + new Vector3(1.2f, 0.3f, 0), 1);
+        main.AddEnemy(raider);
+        p.GlobalPosition = lore.GlobalPosition + new Vector3(3, 0.4f, 0);
+        raider.Provoke(p);
+        Person.ResurveyForTest();
+        await Until(() => lore.Health < lore.MaxHealth, 8);
+        Check(lore.Health < lore.MaxHealth, $"a raider in reach of {loreName} strikes them too ({lore.Health:0}/{lore.MaxHealth:0})");
+        raider.QueueFree();
+        lore.Harm(1e6, "a demon", false);
+        Check(lore.Dead && lore.Hidden && city.Generation(loreId) == gen + 1, $"{loreName} can be killed, and the post changes hands for everyone");
+        lore.ReturnNowForTest();
+        await Until(() => !lore.Dead, 4);
+        Check(!lore.Dead && lore.Npc.Id == loreId && lore.Npc.Name != loreName && lore.Npc.Occupation.Contains("ancestors"), $"a while later someone else has the post: {lore.Npc.Name}, {lore.Npc.Occupation} (holder {lore.Generation + 1} of the post)");
+        // The hero can strike someone down: a crime.
+        var guard = folk.First(f => f.Npc.Id.EndsWith(":guard"));
+        var bounty = main.Standing.Bounty;
+        p.GlobalPosition = guard.GlobalPosition + new Vector3(0, 0.4f, 1.4f);
+        p.Face(guard.GlobalPosition);
+        p.CoolForTest();
+        p.Stats.Heal(1e9);
+        await Frames(2);
+        p.Swing();
+        Check(guard.Health < guard.MaxHealth && main.Standing.Bounty >= bounty + Main.AssaultBounty, $"the hero can strike anyone: the guard's hurt ({guard.Health:0}/{guard.MaxHealth:0}), and there's a price on the hero's head for it");
+        main.Standing.Bounty = bounty;
+        p.GlobalPosition = main.IndoorsNode!.WayIn;
+        await Frames(3);
     }
 
     /// <summary>Korrin let out of his tank, the city shut, his two forms, and back in the tank; Ronacse at the breach, his meteors, and his true face.</summary>

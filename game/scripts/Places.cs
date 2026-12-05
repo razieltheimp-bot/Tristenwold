@@ -9,7 +9,7 @@ namespace Tristinwold.Game;
 /// <summary>Someone you can talk to, dressed for their work.</summary>
 public partial class Person : StaticBody3D
 {
-    public required Npc Npc { get; init; }
+    public required Npc Npc { get; set; }
     public bool Captive { get; init; }
 
     /// <summary>How they look, if not as their trade suggests (a guild teacher in their class's kit).</summary>
@@ -40,11 +40,8 @@ public partial class Person : StaticBody3D
 
     public override void _Ready()
     {
-        var look = Look ?? LookFor(Npc, Captive);
-        Figure = (Humans.BuiltOn(look) is { } drifter ? Tristinwold.Game.Figure.Human(look, drifter) : null)
-            ?? (Humans.Enabled ? Tristinwold.Game.Figure.Human(look, Npc.Race, Npc.Sex, Ageing.Stage(Npc.Race, Math.Max(1, Npc.Age)), (ulong)WorldGen.StableHash(Npc.Id)) : null)
-            ?? Tristinwold.Game.Body.For(look);
-        AddChild(Figure);
+        TakeOver(); // whoever holds this post now, if the first one's been killed (see Succession)
+        BuildFigure();
         AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = 0.38f, Height = 1.75f }, Position = new Vector3(0, 0.88f, 0) });
         Nameplates.Adopt(_plate);
         AddChild(_plate);
@@ -89,6 +86,7 @@ public partial class Person : StaticBody3D
     /// </summary>
     public override void _Process(double delta)
     {
+        if (Mortality(delta)) return;
         if (!Captive && Afraid(delta)) return;
         if (Rounds is { Length: > 1 } rounds) { Walk(rounds, delta); return; }
         if (_strolling) { Stroll(delta); return; }
@@ -236,7 +234,7 @@ public partial class Person : StaticBody3D
     public const float RunSpeed = 6.8f;
 
     /// <summary>Gone indoors out of a raid: not in the street to talk to.</summary>
-    public bool Hidden => _fear == Fear.Indoors;
+    public bool Hidden => _fear == Fear.Indoors || Dead;
     /// <summary>Running from a raid, hiding from one, or cowering by a guard.</summary>
     public bool Sheltering => _fear is Fear.Fleeing or Fear.Indoors or Fear.Cowering;
     /// <summary>Gone in, rather than to a guard (for tests).</summary>

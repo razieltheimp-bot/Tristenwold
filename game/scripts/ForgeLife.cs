@@ -27,7 +27,7 @@ public partial class Main
     /// <summary>Any town's smith will let a hero at the fire, not only Hulda.</summary>
     IEnumerable<(string, Action)> ForgeTalk(Person person)
     {
-        if (Shops.All.Any(s => s.Id == person.Npc.Id) || !person.Npc.Occupation.Contains("smith", StringComparison.OrdinalIgnoreCase)) yield break;
+        if (Shops.Of(person.Npc.Id) is not null || !person.Npc.Occupation.Contains("smith", StringComparison.OrdinalIgnoreCase)) yield break;
         yield return ("Can I use your forge?", () => { if (Serves(person)) OfferForge(person, "Mind the tongs."); });
     }
 }

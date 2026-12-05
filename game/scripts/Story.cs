@@ -60,6 +60,7 @@ public partial class Main
     /// <summary>Where the ring brings the hero back: the quay for a sailor, home for anyone with one, and the Perch for the rest.</summary>
     Vector3 WakeSpot()
     {
+        if (!_sea.OnACrew && !_pursuits.House.IsHome && WakeInTrench() is { } below) return below; // a dwarf city's their home: under the earth
         var at = _sea.OnACrew ? WakeDock.At : _pursuits.House.IsHome ? HousePlotAt + new Vector3(0, 0, 8) : _story.Home is { } home ? InTown(home) : City.PlayerStart;
         _terrain.EnsureAround(at, 1);
         return _sea.OnACrew ? at : at with { Y = City.FloorAt(at) + 1 };

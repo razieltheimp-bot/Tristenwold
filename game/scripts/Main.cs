@@ -36,7 +36,7 @@ public partial class Main : Node3D
     string _area = "", _sentArea = "", _savePath = "";
     bool _sheltered;
     /// <summary>Inside a tavern, a city's or any town's: the one place nobody may attack the hero.</summary>
-    bool InTavern => _indoors is { IsTavern: true } || _area is "The Gallows Perch" or "The Salt Barrel" or "The Gilded Flagon" or "The Scholar's Rest";
+    bool InTavern => _indoors is { IsTavern: true } || InDeepTavern || _area is "The Gallows Perch" or "The Salt Barrel" or "The Gilded Flagon" or "The Scholar's Rest";
     string? _deviantJson;
     bool _limitWasReady;
     double _clock, _lastScore, _fightMusicUntil, _lastRespawnCheck, _lastReveal, _lastPlaces, _lastSave, _lastMoved, _lastTold, _councilsAt = double.MinValue;
@@ -404,6 +404,7 @@ public partial class Main : Node3D
         Poise.Hero = _player; // the creatures' eyes follow the hero
         _player.Said += text => _hud.Toast(text);
         _player.Sheltered = () => InTavern; // nobody lays a hand on anyone in a tavern
+        WireMortals();
         _player.LimitUsed += (a, c) => _hud.LimitBanner(a.Name, a.Text, c);
         _player.WentDown += StruckDown;
         _player.Struck += (enemy, hit, kind) =>

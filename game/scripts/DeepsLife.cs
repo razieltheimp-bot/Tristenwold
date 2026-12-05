@@ -117,10 +117,15 @@ public partial class Main
         for (var z = -14f; z < 24; z += 12)
             foreach (var side in new[] { -1f, 1f })
                 room.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.4f, BottomRadius = 1.9f, Height = 14 }, MaterialOverride = rock, Position = stage + new Vector3(side * 15.5f, 7, z) });
+        // Its houses down both sides of the hall: the forge, the general store and the tavern among them, under their signs.
         for (var i = 0; i < 6; i++)
         {
             var at = stage + new Vector3(i % 2 == 0 ? -9 : 9, 0, -11 + i / 2 * 11);
-            Buildings.Place(room, i == 2 ? "smithy" : "house", at, i % 2 == 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2, seed + i);
+            var kind = i switch { 2 => "smithy", 3 => "store", 5 => "tavern", _ => "house" };
+            Buildings.Place(room, kind, at, i % 2 == 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2, seed + i);
+            if (i is 2 or 3 or 5)
+                room.AddChild(new Label3D { Text = i == 2 ? $"The Forge of {t.City}" : i == 3 ? $"{t.City} Stores" : $"The {TavernOf(t)}", Position = at + new Vector3(i % 2 == 0 ? 4.5f : -4.5f, 5.2f, 0),
+                    Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 44, OutlineSize = 8, PixelSize = 0.009f, Modulate = new Color("#ffd27a") });
         }
         foreach (var z in new[] { -12f, 6f, 20f })
         {
@@ -168,38 +173,66 @@ public partial class Main
         room.AddChild(Placed(Lairfolk.Light("#ff3020", 2.2f, 10, flicker: 0.3f), mouth + new Vector3(0, 1, -0.5f)));
         room.AddChild(new Label3D { Text = "Down to the Dark Depths", Position = mouth + new Vector3(0, 5.5f, -1.5f), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 40, OutlineSize = 8, PixelSize = 0.008f, Modulate = new Color("#ff8a6a") });
         // The dwarves of the city.
-        (string Role, string Job, string Look, Vector3 At)[] folk =
+        // The smith and the storekeeper are shops like any town's (a forge to work at, and the general goods); the
+        // brewer keeps the tavern.
+        var smithSex = rng.Chance(0.5) ? Sex.Male : Sex.Female;
+        var smithName = Names.Person(rng, smithSex);
+        var storeSex = rng.Chance(0.5) ? Sex.Male : Sex.Female;
+        var storeName = Names.Person(rng, storeSex);
+        var forge = Shops.ForTown(t.Id, TownTrade.Smith, $"The Forge of {t.City}", smithName);
+        var stores = Shops.ForTown(t.Id, TownTrade.General, $"{t.City} Stores", storeName);
+        (string Id, string Role, string Name, Sex Sex, string Job, string Look, Vector3 At)[] folk =
         [
-            ("thane", $"thane of {t.City}", "aldric", stage + new Vector3(0, 0, -4)),
-            ("smith", $"smith of {t.City}", "worker", stage + new Vector3(-5, 0, -10)),
-            ("brewer", $"brewer of {t.City}", "drinker", stage + new Vector3(5, 0, 2)),
-            ("lorekeeper", $"keeper of the ancestors' hall in {t.City}", "scholar", stage + new Vector3(-4, 0, 10)),
-            ("guard", $"of the guard of {t.City}", "guard", stage + new Vector3(3, 0, 20)),
+            ($"deep:{t.Id}:thane", "thane", t.Thane, rng.Chance(0.5) ? Sex.Male : Sex.Female, $"thane of {t.City}", "aldric", stage + new Vector3(0, 0, -4)),
+            (forge.Id, "smith", smithName, smithSex, $"smith of {t.City}", "worker", stage + new Vector3(-5, 0, 2.5f)),
+            (stores.Id, "storekeeper", storeName, storeSex, $"storekeeper of {t.City}", "worker", stage + new Vector3(5, 0, -2.5f)),
+            ($"deep:{t.Id}:brewer", "brewer", "", Sex.Male, $"brewer and keeper of the {TavernOf(t)}", "drinker", TavernDoor),
+            ($"deep:{t.Id}:lorekeeper", "lorekeeper", "", Sex.Male, $"keeper of the ancestors' hall in {t.City}", "scholar", stage + new Vector3(-4, 0, 10)),
+            ($"deep:{t.Id}:guard", "guard", "", Sex.Male, $"of the guard of {t.City}", "guard", stage + new Vector3(3, 0, 20)),
         ];
-        foreach (var (role, job, look, at) in folk)
+        foreach (var (id, role, named, given, job, look, at) in folk)
         {
-            var sex = rng.Chance(0.5) ? Sex.Male : Sex.Female;
-            var name = role == "thane" ? t.Thane : Names.Person(rng, sex);
-            var npc = new Npc($"deep:{t.Id}:{role}", name, sex, 60 + rng.Next(140), job, t.Id, t.City, $"{name} of {t.City}, in the Deep Trenches, where the dwarves have always been.", ["the deep", "the ancestors"], "gruff",
-                "Up from the surface? It's been a while since one of you came down the old roads.", at.X, at.Z, Race: "dwarf");
+            var sex = named.Length > 0 ? given : rng.Chance(0.5) ? Sex.Male : Sex.Female;
+            var name = named.Length > 0 ? named : Names.Person(rng, sex);
+            var greeting = role switch
+            {
+                "smith" => forge.Greeting, "storekeeper" => stores.Greeting,
+                "brewer" => "Sit down, surface-dweller. The ale's dark and the fire's warm, and nobody fights in here.",
+                _ => "Up from the surface? It's been a while since one of you came down the old roads.",
+            };
+            var npc = new Npc(id, name, sex, 60 + rng.Next(140), job, t.Id, t.City, $"{name} of {t.City}, in the Deep Trenches, where the dwarves have always been.", ["the deep", "the ancestors"], "gruff",
+                greeting, at.X, at.Z, Race: "dwarf");
             _deepFolk.Add(MeetAt(npc, look, stage.Y));
         }
-        // A raid at the gates: demons in the streets, and the city's guard holding them.
-        if (_city.Demons is { Surfaced: false } r && r.Trench == t.Id) PeopleTheRaid(stage, room);
+        _deepNest = null;
+        // A raid: demons all through the city, its people holding where they can.
+        if (_city.Demons is { } r && r.Trench == t.Id) PeopleTheRaid(stage, room);
     }
 
+    /// <summary>The dwarf city's tavern, by its city: a name of its own.</summary>
+    static string TavernOf(Trench t) => $"{new[] { "Anvil", "Lamp", "Deep", "Black", "Last", "Iron", "Ember", "Ancestors'" }[t.Seed % 8]} {new[] { "Cup", "Barrel", "Stair", "Hearth", "Seam", "Tankard" }[t.Seed / 8 % 6]}";
+
+    /// <summary>The tavern's door, and the room in front of it the dwarves keep the peace in (like any tavern: nobody fights).</summary>
+    static Vector3 TavernDoor => Indoors.StageAt + new Vector3(5, 0, 11);
+    /// <summary>At a dwarf city's forge: its fire's open to the hall, by the smith (and the anvil's there, as in any smithy).</summary>
+    bool InDeepForge => _indoors?.Kind == "trench" && _player.GlobalPosition.DistanceTo(DeepForgeAt with { Y = _player.GlobalPosition.Y }) < 6f;
+    static Vector3 DeepForgeAt => Indoors.StageAt + new Vector3(-5, 0, 2.5f);
+
+    bool InDeepTavern => _indoors?.Kind == "trench" && _player.GlobalPosition.DistanceTo(TavernDoor with { Y = _player.GlobalPosition.Y }) < 5.5f;
+
+    /// <summary>
+    /// The city overrun: demons all down its hall and in its side rooms, every kind and strength, two deviants at their
+    /// head, going for the dwarves as well as the hero; the city's guard holding the middle of the hall.
+    /// </summary>
     void PeopleTheRaid(Vector3 stage, Indoors room)
     {
+        var spots = new List<Vector3>();
+        spots.AddRange(SpotsAbout(stage + new Vector3(0, 0.4f, -18), 7)); // in at the far end, from the Depths' tunnel
+        spots.AddRange(SpotsAbout(stage + new Vector3(0, 0.4f, 6), 5)); // in the middle of the hall, among the houses
+        spots.AddRange(SpotsAbout(stage + new Vector3(0, 0.4f, 30), 4)); // and at the way in, behind them
+        foreach (var m in room.SideRooms.Take(4)) spots.AddRange(SpotsAbout(room.RoomSpan(m).At + Vector3.Up * 0.4f, 2)); // and through the old roads
+        foreach (var e in DemonHorde(spots, 8, deviants: 2, foe: Deep)) _deepFoes.Add(e); // (they find the hero soon enough)
         var level = Math.Max(8, _player.Hero.Level);
-        for (var i = 0; i < 7; i++)
-        {
-            var at = stage + new Vector3(-4.5f + i % 4 * 3, 0.4f, -17 + i / 4 * 3); // in at the far end of the city's hall
-            var e = Enemy.Create(Bestiary.Get(i < 3 ? "demon_grunt" : "imp"), at, Northwood.DangerFor(level), look: i < 3 ? "demon_grunt" : null);
-            (e.Faction, e.Foe, e.Roam) = (Hell, Deep, 10);
-            AddEnemy(e);
-            e.Provoke(_player);
-            _deepFoes.Add(e);
-        }
         for (var i = 0; i < 3; i++)
         {
             var at = stage + new Vector3(-3 + i * 3, 0.4f, -6);
@@ -210,7 +243,7 @@ public partial class Main
             e.RefreshPlate();
             _deepFoes.Add(e);
         }
-        _hud.Toast($"{_deepTrench!.City} is burning. Demons up out of the Depths are in the streets, and the dwarves are holding the gate hall. Help them!", 9);
+        _hud.Toast($"{_deepTrench!.City} is overrun. Demons up out of the Depths are everywhere: in the hall, in the houses, in the old roads, deviants at their head. The dwarves are holding the middle of the hall. Help them!", 10);
     }
 
     /// <summary>The Dark Depths: a great cavern, red-lit, with the Rift at the far end and Duragon on his throne of bone before it.</summary>
@@ -304,19 +337,23 @@ public partial class Main
         var id = person.Npc.Id;
         if (!id.StartsWith("deep:") || _deepTrench is not { } t) yield break;
         var role = id[(id.LastIndexOf(':') + 1)..];
-        var raid = _city.Demons is { Surfaced: false } r && r.Trench == t.Id;
+        var raid = _city.Demons is { } r && r.Trench == t.Id;
         switch (role)
         {
             case "thane":
                 yield return ("Where do the dwarves come from?", () => Say(person, $"\"Here. Every dwarf on your surface, the mountain clans and the ones in your towns alike, came up out of these roads, a long time ago. Some of us stayed. {t.City} has stood since before your city had a name.\""));
                 yield return ("What's below?", () => Say(person, "\"The Dark Depths. One dark under all the world, and every trench has a road down to it. There's a rift down there now, under your Tristinwold, and the hells are coming through it. They come up our roads first. They always come up our roads first.\""));
-                if (raid) yield return ("How can I help?", () => Say(person, "\"Get into the gate hall and kill every demon you find. My guard's holding, but not for long.\""));
+                if (raid) yield return ("How can I help?", () => Say(person, "\"Kill every demon in my city. They're in the hall, in the houses, in the old roads. My guard's holding the middle, but not for long.\""));
+                else foreach (var o in NestTalk(person, t)) yield return o;
+                foreach (var o in DeepHomeTalk(person, t)) yield return o;
                 break;
             case "smith":
                 yield return ("What do you sell?", () => DeepWares(person, ["iron_ingot", "silver_ingot", "gold_ingot", "warding_draught"]));
                 break;
             case "brewer":
-                yield return ("Something to drink?", () => DeepWares(person, ["ale", "honey_cake", "stamina_brew"]));
+                yield return ("Something to drink?", () => DeepWares(person, ["ale", "honey_cake", "stamina_brew", "travel_rations"]));
+                yield return ("Any news from below?", () => Say(person, raid ? "\"News? Look around you!\"" : _city.Demons is { } d ? $"\"Demons are up in {d.City}, under {d.MineName}. We hear it through the stone.\"" : $"\"Quiet, for now. {(_city.RaidFocus is { } f ? $"They say the demons keep coming up the road under {(f == DemonRaids.Greyhollow ? "Greyhollow" : _world.Find(f)?.Name ?? "a mine of yours")}, where you surface-folk go down most." : "They'll be back. They always come up our roads first.")}\""));
+                foreach (var o in DeepHomeTalk(person, t)) yield return o;
                 break;
             case "lorekeeper":
                 yield return ("Tell me about the ancestors.", () => Say(person, "\"They dug down, not up. Down to where the stone is warm and the gems grow. Then they found what's under the stone, and they built the gates, and they've been holding them since. Your Immortals aren't the only ones who don't stay dead, you know: our ancestors walk the halls down here on the bad nights.\""));
@@ -351,6 +388,7 @@ public partial class Main
         TendHeaven(delta);
         if ((_deepTick -= delta) > 0) return;
         _deepTick = 1;
+        TendDeepNest();
         // Down in a trench under attack: clear the streets, and the raid's broken.
         if (_indoors?.Kind == "trench" && _city.Demons is { Surfaced: false } r && r.Trench == _deepTrench?.Id && _deepFoes.Count > 0
             && _deepFoes.Where(e => IsInstanceValid(e) && e.Faction == Hell).All(e => e.State == EnemyState.Dead))

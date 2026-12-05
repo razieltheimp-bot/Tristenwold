@@ -15,7 +15,7 @@ public partial class Main
 
     const int ShiftPieces = 5, ShiftBonus = 10, PracticePerPiece = 8;
 
-    bool InSmithy => _indoors?.Kind == "smithy";
+    bool InSmithy => _indoors?.Kind == "smithy" || InDeepForge; // or at a dwarf city's forge, open to its hall
 
     /// <summary>Where the anvil stands in a smithy's room: across from the counter, so the smith isn't in the way of it.</summary>
     public static Vector3 Anvil => Indoors.StageAt + new Vector3(-3, 0, 2);

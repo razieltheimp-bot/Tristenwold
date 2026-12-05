@@ -234,6 +234,7 @@ public partial class Cave(Main main, MineBook book) : Node3D
     static Material? _rock;
 
     readonly List<Enemy> _dens = [], _wave = [];
+    bool _raided;
     readonly Rng _rng = new((ulong)DateTime.UtcNow.Ticks);
     Node3D? _tam;
     OmniLight3D? _lamp;
@@ -430,6 +431,15 @@ public partial class Cave(Main main, MineBook book) : Node3D
     /// <summary>What lives in the mine: rats above, and the dead past the breach once it's been won.</summary>
     void Populate()
     {
+        // The demon raid's coming up Greyhollow: demons in every chamber the hero can reach, deviants among them.
+        if (!_raided && main.RaidUp(DemonRaids.Greyhollow))
+        {
+            _raided = true;
+            var spots = new List<Vector3>();
+            foreach (var r in Greyhollow.Rooms.Where(r => r.Id != "adit" && r.Length == 0 && (book.DeepOpen || !r.Deep)))
+                spots.AddRange(Main.SpotsAbout(At(r.X, r.Z) + Vector3.Up * 0.5f, 4, (float)Math.Min(2.6, r.Radius * 0.2)));
+            _dens.AddRange(main.MineHorde(spots));
+        }
         foreach (var d in Greyhollow.Dens.Where(d => book.DeepOpen || !Greyhollow.Room(d.Room).Deep))
         {
             var r = Greyhollow.Room(d.Room);

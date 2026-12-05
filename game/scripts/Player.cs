@@ -538,7 +538,37 @@ public partial class Player : Fighter
         return new Moved(Class.Look, Avatar, Stats.Name, p.X, p.Y, p.Z, Figure.GlobalRotation.Y, Frozen ? 0 : GroundSpeed, Figure.Recent, Figure.Beat, Hidden, Safe, Downed, Gear: Wardrobe.GearText(Pack.Worn));
     }
 
-    public bool Swing() => Mount is not null ? DragonStrike() : (_elemental is not null || _merged > Now && _possessing) && InFront(5.5, 70).Any() ? Slam() : Use(Class.Primary);
+    public bool Swing() => Mount is not null ? DragonStrike() : (_elemental is not null || _merged > Now && _possessing) && InFront(5.5, 70).Any() ? Slam() : StrikeBystander() || Use(Class.Primary);
+
+    /// <summary>The townsfolk within reach and in front (see <see cref="Person.Harm"/>): the game says who's there.</summary>
+    public Func<Vector3, Vector3, double, Person?>? Bystander { get; set; }
+    /// <summary>The hero's struck someone (not a foe): a townsman, a shopkeeper, a quest giver. The game makes a crime of it.</summary>
+    public event Action<Person, double, bool>? StruckPerson;
+
+    /// <summary>
+    /// The basic strike, at someone who isn't a foe: no foe ahead and in reach, but a person is, and the hero swings
+    /// anyway. It hurts them like anyone; enough of it and they're dead (see <see cref="Person"/>). Not in a tavern.
+    /// </summary>
+    bool StrikeBystander()
+    {
+        var a = Class.Primary;
+        if (Downed || Safe || Cooldown(a.Id) > 0 || a.Power <= 0) return false;
+        var range = Math.Max(2.4, Math.Min(a.Range > 0 ? a.Range : 2.4, 14));
+        if (Target(range, a.Range > 6 ? 30 : 70) is not null) return false; // a foe there: the strike's for them
+        if (Bystander?.Invoke(GlobalPosition, -GlobalTransform.Basis.Z, range) is not { } person) return false;
+        if (!Stats.Spend(a.Pays, a.Cost)) return false;
+        _ready[a.Id] = Now + CooldownFor(a);
+        _actingUntil = Now + Math.Min(0.6, Math.Max(0.3, a.Cooldown));
+        Face(person.GlobalPosition);
+        var baseDamage = a.Power * Hero.MovePower(a.Id) * Hero.LevelPower(false) + (a.Pays == AttackKind.Weapon ? Pack.Power * GearCounts : 0);
+        var damage = Stats.Outgoing(a.Pays, baseDamage, _rng, out _);
+        if (a.Range > 6 || a.Pays != AttackKind.Weapon) { Figure.Cast(); Effects.Bolt(GetParent(), GlobalPosition + Vector3.Up * 1.4f, person.GlobalPosition + Vector3.Up * 1.2f, a.Kind, 0.08f); }
+        else { Figure.Attack(); Sound.At(Class.Id == "MartialArtist" ? "melee/punch" : "melee/swing", GlobalPosition + Vector3.Up, -6); }
+        var alive = !person.Dead;
+        person.Harm(damage, Stats.Name, true);
+        StruckPerson?.Invoke(person, damage, alive && person.Dead);
+        return true;
+    }
 
     /// <summary>A move from the quick keys: the class's basic strike goes by way of <see cref="Swing"/>, so it's the dragon's breath in the saddle.</summary>
     public bool UseMove(Ability a) => a == Class.Primary ? Swing() : Use(a);

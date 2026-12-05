@@ -39,6 +39,7 @@ public partial class Main
     {
         if (!Shafts.TryGetValue(seed, out var s)) return;
         _shaftHere = s;
+        if (RaidTheShaft(room, s, back)) return; // the demon raid's coming up this one
         var rng = new Rng((ulong)WorldGen.StableHash(ShaftKey(s)) ^ 0x1057);
         switch (TroubleAt(s))
         {
@@ -68,13 +69,15 @@ public partial class Main
         foreach (var e in _shaftFoes.Where(IsInstanceValid)) e.QueueFree();
         _shaftFoes.Clear();
         _shaftHere = null;
+        _shaftDemons = false;
     }
 
     void TendShaft()
     {
         if (_shaftFoes.Count == 0 || _shaftHere is not { } s || _shaftFoes.Any(e => IsInstanceValid(e) && e.State != EnemyState.Dead)) return;
         _shaftFoes.Clear();
-        ShaftCleared(s, $"The last of the dead in {s.Name} falls.");
+        ShaftCleared(s, _shaftDemons ? $"The last demon in {s.Name} falls." : $"The last of the dead in {s.Name} falls.");
+        _shaftDemons = false;
     }
 
     void ShaftCleared(Settlement s, string said)

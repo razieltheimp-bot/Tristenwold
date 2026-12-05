@@ -165,6 +165,8 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction DepthsVia(string mine) => new("depths_via", mine);
     /// <summary>A gang pushed out of Tristinwold by a hero doing the Watch's work: its house is a barracks now (see <see cref="Gangs"/>).</summary>
     public static CityAction GangOut(string gang) => new("gang_out", gang);
+    /// <summary>Someone in the world was killed (by demons, raiders, or a hero): someone else takes their place (see Succession, in the world library).</summary>
+    public static CityAction NpcFell(string npc, string? by) => new("npc_fell", npc, Contract: by);
     public static CityAction DuragonSpoilsTaken(string hero, int fall) => new("duragon_spoils", hero, N: fall);
     /// <summary>One of the six Sins (see <see cref="Sins"/>): killed, or a hero beaten; and crowns taken into Greed's hoard.</summary>
     public static CityAction SinFell(string sin, string by) => new("sin_fell", sin, Contract: by);
@@ -783,6 +785,7 @@ public sealed partial class CityEconomy
             case "duragon_struck": return DuragonStruck(a.Item);
             case "depths_via": return WentDown(a.Item);
             case "gang_out": return PushedOut(a.Item);
+            case "npc_fell": return NpcFell(a.Item, a.Contract);
             case "duragon_spoils": return SpoilsTaken(a.Item, a.N);
             case "sin_fell": return SinFell(a.Item, a.Contract);
             case "sin_won": return SinWon(a.Item, a.Contract);
