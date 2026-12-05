@@ -74,7 +74,7 @@ public partial class Main
             _drawn = true;
             _hud.FightReady(true);
             var near = _visitors.StandIns.Any(e => e.GlobalPosition.DistanceTo(_player.GlobalPosition) < 30);
-            _hud.Toast("You're ready to fight other players: your blows reach any of them now (their names go red). Hold B to stand down. Nobody fights in a tavern."
+            _hud.Toast("You're ready to fight: your blows reach other players now (their names go red), and townsfolk too, though that's a crime. Hold B to stand down. Nobody fights in a tavern."
                 + (!near && _visitors.AnyHiddenWithin(_player.GlobalPosition, 30 * (float)AbilityScores.Spotting(_player.Hero)) ? " Someone's about in the shadows, though: you can't pick them out to strike." : !near ? " There's nobody about just now." : ""), 6);
             return;
         }
@@ -88,8 +88,8 @@ public partial class Main
         _drawn = false;
         _hud.FightReady(false);
         _hud.Toast(_heroFeuds.Values.Any(t => t > _clock)
-            ? "You stop picking fights. Anyone already fighting you, you can still hit back."
-            : "You stop fighting other players.", 6);
+            ? "You stop picking fights, and leave townsfolk be. Any player already fighting you, you can still hit back."
+            : "You stop fighting. Your blows won't reach other players or townsfolk now.", 6);
     }
 
     /// <summary>Another player about, within reach of a fight.</summary>

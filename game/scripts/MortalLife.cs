@@ -6,7 +6,7 @@ namespace Tristinwold.Game;
 
 /// <summary>
 /// Everyone can be killed (see <see cref="Person"/> and <see cref="Succession"/>): demons up from the Rift, raiders,
-/// bandits, or the hero. Killed, someone else takes their place a while later, the same work and the same errands, a
+/// bandits, or the hero (only while ready to fight, B, as with other players). Killed, someone else takes their place a while later, the same work and the same errands, a
 /// new name and face; and that's kept for the whole server, so a post that's changed hands in one hero's world has in
 /// everyone's. For a hero who does the killing, it's a crime: a bounty, infamy, and the town remembers.
 /// </summary>
@@ -28,8 +28,13 @@ public partial class Main
     /// <summary>Everyone about who can be struck: the town's people, the hand-placed ones, the dwarf cities' folk.</summary>
     IEnumerable<Person> Mortals => _places.People.Concat(_townsfolk).Where(p => IsInstanceValid(p) && !p.Hidden && p.Mortal);
 
+    /// <summary>
+    /// Who the hero's basic strike would land on, if not a foe. Only while ready to fight (B), the same switch that
+    /// lets a hero's blows reach other players: otherwise a swing near townsfolk just swings.
+    /// </summary>
     Person? BystanderAhead(Vector3 at, Vector3 forward, double range)
     {
+        if (!_drawn) return null;
         Person? best = null;
         var near = (float)range + 0.6f;
         foreach (var p in Mortals)

@@ -5835,7 +5835,7 @@ public partial class SelfTest(Main main) : Node
         lore.ReturnNowForTest();
         await Until(() => !lore.Dead, 4);
         Check(!lore.Dead && lore.Npc.Id == loreId && lore.Npc.Name != loreName && lore.Npc.Occupation.Contains("ancestors"), $"a while later someone else has the post: {lore.Npc.Name}, {lore.Npc.Occupation} (holder {lore.Generation + 1} of the post)");
-        // The hero can strike someone down: a crime.
+        // The hero can strike someone down, but only once ready to fight (B), as with other players: a crime.
         var guard = folk.First(f => f.Npc.Id.EndsWith(":guard"));
         var bounty = main.Standing.Bounty;
         p.GlobalPosition = guard.GlobalPosition + new Vector3(0, 0.4f, 1.4f);
@@ -5843,8 +5843,15 @@ public partial class SelfTest(Main main) : Node
         p.CoolForTest();
         p.Stats.Heal(1e9);
         await Frames(2);
+        if (main.DrawnForTest) main.StandDownForTest();
         p.Swing();
-        Check(guard.Health < guard.MaxHealth && main.Standing.Bounty >= bounty + Main.AssaultBounty, $"the hero can strike anyone: the guard's hurt ({guard.Health:0}/{guard.MaxHealth:0}), and there's a price on the hero's head for it");
+        Check(guard.Health >= guard.MaxHealth && main.Standing.Bounty == bounty, $"not ready to fight (B), a swing by the guard doesn't touch him ({guard.Health:0}/{guard.MaxHealth:0})");
+        main.DrawOnHeroesForTest();
+        p.CoolForTest();
+        p.Stats.Restore(p.Stats.MaxMana, p.Stats.MaxStamina);
+        p.Swing();
+        Check(main.DrawnForTest && guard.Health < guard.MaxHealth && main.Standing.Bounty >= bounty + Main.AssaultBounty, $"after B, the hero can strike anyone: the guard's hurt ({guard.Health:0}/{guard.MaxHealth:0}), and there's a price on the hero's head for it");
+        main.StandDownForTest();
         main.Standing.Bounty = bounty;
         p.GlobalPosition = main.IndoorsNode!.WayIn;
         await Frames(3);
