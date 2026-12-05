@@ -36,7 +36,7 @@ public partial class Main
     {
         // Greyhollow, at the bottom of the deep past the old face: the way down to the trench under Tristinwold.
         if (_cave is not null && _mine.Broken && pos.DistanceTo(Cave.DeepDoorAt) < 4)
-            return ("open the dwarf door down to the Deep Trenches", () => { var out_ = MineDoor + new Vector3(0, 0, 3); _ = LeaveMine(); _outside = out_; GoDeep("trench", Deeps.Get(_world, 0, 0)); });
+            return ("open the dwarf door down to the Deep Trenches", () => { var out_ = MineDoor + new Vector3(0, 0, 3); _ = LeaveMine(); _outside = out_; _cameDown = DemonRaids.Greyhollow; GoDeep("trench", Deeps.Get(_world, 0, 0)); });
         if (_indoors is null) return null;
         var stage = Indoors.StageAt;
         var deep = _indoors.Kind switch { "mineshaft" => 36f, "trench" => 110f, "depths" => 150f, _ => 0f };
@@ -44,9 +44,13 @@ public partial class Main
         switch (_indoors.Kind)
         {
             case "mineshaft" when pos.DistanceTo(_indoors.DeepDoorAt with { Y = pos.Y }) < 3.2f && Shafts.TryGetValue(_indoors.Seed, out var mine):
-                return ("open the dwarf door down to the Deep Trenches", () => GoDeep("trench", Deeps.Under(_world, mine.X, mine.Z)));
+                return ("open the dwarf door down to the Deep Trenches", () => { _cameDown = mine.Id; GoDeep("trench", Deeps.Under(_world, mine.X, mine.Z)); });
             case "trench" when pos.DistanceTo(back with { Y = pos.Y }) < 4:
-                return ("take the tunnel down to the Dark Depths", () => GoDeep("depths", null));
+                return ("take the tunnel down to the Dark Depths", () =>
+                {
+                    if (_cameDown is { } via) DoCity(CityAction.DepthsVia(via)); // the road the heroes take to the Rift: past three Sins, the demons come up it
+                    GoDeep("depths", null);
+                });
             case "trench" when pos.DistanceTo(DeepRoadSign with { Y = pos.Y }) < 3:
                 return ("take the deep road to another mine", DeepRoads);
             case "depths" when pos.DistanceTo(DeepRoadSign with { Y = pos.Y }) < 3:
@@ -59,6 +63,9 @@ public partial class Main
     Vector3 DeepRoadSign => Indoors.StageAt + new Vector3(4, 0, (_indoors?.Kind == "depths" ? 150 : 110) / 2f - 8);
 
     /// <summary>Down a level: the room above goes at once (so it can't undo the new one's sky), and the new one's built.</summary>
+    /// <summary>The mine this hero came down to the Trenches by (its settlement id, or Greyhollow), for the count of the roads to the Rift.</summary>
+    string? _cameDown;
+
     void GoDeep(string kind, Trench? trench)
     {
         if (_player.Mount is not null) { Sound.Ui("error"); _hud.Toast("Not on a mount. Leave it up top.", 4); return; }
@@ -89,6 +96,7 @@ public partial class Main
             ($"Up to {t.City}{(t.Home ? ", under Tristinwold" : t.Mines.Count > 0 ? $", under {t.Mines[0].Name}" : "")}", (Action)(() =>
             {
                 _outside = MouthOf(t.Home ? null : t.Mines.FirstOrDefault());
+                _cameDown = t.Home ? DemonRaids.Greyhollow : t.Mines.FirstOrDefault()?.Id;
                 GoDeep("trench", t);
             }))).ToList();
         ways.Add(("Stay down here.", _hud.EndTalk));
@@ -359,15 +367,26 @@ public partial class Main
     {
         if (_city.Demons is not null || _city.Day < _city.NextRaid) return;
         var p = _player.GlobalPosition;
-        var trenches = Deeps.Around(_world, p.X, p.Z, 1).Where(t => t.Mines.Count > 0 || t.Home).ToList();
-        if (trenches.Count == 0) return;
-        var t = trenches[_city.Day % trenches.Count];
-        var mine = t.Mines.Count > 0 && !(t.Home && _city.Day % 2 == 0) ? t.Mines[_city.Day % t.Mines.Count] : null;
+        Trench t;
+        Settlement? mine;
+        // More than three of the Sins out: the demons come up the road the heroes most take down to their lord.
+        if (_city.RaidFocus is { } focus && (focus == DemonRaids.Greyhollow || _world.Find(focus) is not null))
+        {
+            mine = focus == DemonRaids.Greyhollow ? null : _world.Find(focus);
+            t = mine is null ? Deeps.Get(_world, 0, 0) : Deeps.Under(_world, mine.X, mine.Z);
+        }
+        else
+        {
+            var trenches = Deeps.Around(_world, p.X, p.Z, 1).Where(x => x.Mines.Count > 0 || x.Home).ToList();
+            if (trenches.Count == 0) return;
+            t = trenches[_city.Day % trenches.Count];
+            mine = t.Mines.Count > 0 && !(t.Home && _city.Day % 2 == 0) ? t.Mines[_city.Day % t.Mines.Count] : null;
+        }
         var mouth = MouthOf(mine);
         var town = mine is null ? null : _world.SettlementsNear(mine.X, mine.Z, 1600).Where(s => s.Kind is SettlementKind.Town or SettlementKind.Hamlet or SettlementKind.City && !s.Hostile).MinBy(s => s.DistanceTo(mine.X, mine.Z));
         DoCity(CityAction.RaidBegan(new DemonRaid
         {
-            Id = $"raid-{t.Id}-{_city.Day}", Trench = t.Id, City = t.City, Mine = mine?.Id ?? "greyhollow", MineName = mine?.Name ?? "the Greyhollow mine",
+            Id = $"raid-{t.Id}-{_city.Day}", Trench = t.Id, City = t.City, Mine = mine?.Id ?? DemonRaids.Greyhollow, MineName = mine?.Name ?? "the Greyhollow mine",
             X = mouth.X, Z = mouth.Z, Town = mine is null ? ReputationBook.Capital : town?.Id ?? "", TownName = mine is null ? "Tristinwold" : town?.Name ?? "the country round it",
         }));
     }

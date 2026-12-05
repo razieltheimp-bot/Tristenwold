@@ -13,6 +13,7 @@ public partial class Main
         {
             var book = _standing.Reputation;
             book.Charm = AbilityScores.Repute(_player.Hero); // a good word goes further for a hero people warm to
+            book.Day = _city.Day; // what people remember, they remember by the day
             return book;
         }
     }

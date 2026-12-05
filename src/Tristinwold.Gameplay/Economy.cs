@@ -161,6 +161,10 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction DuragonWon() => new("duragon_won");
     /// <summary>A hero struck Duragon: a share of his chest is theirs if he dies this fight.</summary>
     public static CityAction DuragonStruck(string hero) => new("duragon_struck", hero);
+    /// <summary>A hero went down to the Dark Depths by this mine (its settlement id, or Greyhollow): past three Sins out, the raids come up the busiest.</summary>
+    public static CityAction DepthsVia(string mine) => new("depths_via", mine);
+    /// <summary>A gang pushed out of Tristinwold by a hero doing the Watch's work: its house is a barracks now (see <see cref="Gangs"/>).</summary>
+    public static CityAction GangOut(string gang) => new("gang_out", gang);
     public static CityAction DuragonSpoilsTaken(string hero, int fall) => new("duragon_spoils", hero, N: fall);
     /// <summary>One of the six Sins (see <see cref="Sins"/>): killed, or a hero beaten; and crowns taken into Greed's hoard.</summary>
     public static CityAction SinFell(string sin, string by) => new("sin_fell", sin, Contract: by);
@@ -777,6 +781,8 @@ public sealed partial class CityEconomy
             case "duragon_fell": return DuragonFell(a.Item);
             case "duragon_won": DuragonWins++; return true;
             case "duragon_struck": return DuragonStruck(a.Item);
+            case "depths_via": return WentDown(a.Item);
+            case "gang_out": return PushedOut(a.Item);
             case "duragon_spoils": return SpoilsTaken(a.Item, a.N);
             case "sin_fell": return SinFell(a.Item, a.Contract);
             case "sin_won": return SinWon(a.Item, a.Contract);

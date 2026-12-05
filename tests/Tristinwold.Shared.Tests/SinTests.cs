@@ -14,6 +14,24 @@ public class SinTests
     }
 
     [Fact]
+    public void Past_three_Sins_out_the_demons_raid_up_the_road_heroes_most_take_to_the_Rift()
+    {
+        var city = CityEconomy.Start(1);
+        Assert.True(city.Apply(CityAction.DepthsVia("s:4:7")));
+        Assert.True(city.Apply(CityAction.DepthsVia("s:4:7")));
+        Assert.True(city.Apply(CityAction.DepthsVia(DemonRaids.Greyhollow)));
+        Assert.False(city.Apply(CityAction.DepthsVia("")));
+        Assert.Equal(2, city.DepthsVia["s:4:7"]);
+        for (var i = 0; i < DemonRaids.FocusAfterSins; i++) KillDuragon(city);
+        Assert.Null(city.RaidFocus); // three out: they still come up wherever they like
+        KillDuragon(city);
+        Assert.Equal("s:4:7", city.RaidFocus);
+        city.Day = city.NextRaid;
+        Assert.True(city.Apply(CityAction.RaidBegan(new DemonRaid { Id = "raid-x", Trench = "t", City = "Deepholm", Mine = "s:4:7", MineName = "the Black Pit" })));
+        Assert.Contains(city.News, n => n.Contains("the road the heroes take down to the Rift"));
+    }
+
+    [Fact]
     public void Each_death_of_Duragon_lets_the_next_Sin_out_in_order_and_then_nothing_more()
     {
         var city = CityEconomy.Start(1);

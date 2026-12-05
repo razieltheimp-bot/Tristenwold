@@ -207,11 +207,15 @@ public partial class Main
     void TakeSpoils(HeroSpoils s)
     {
         if (HeroChests.FromSpoils(s.From) is { } chest) { ChestSpoils(s, chest.Owner, chest.Place); return; } // a chest broken into, not a hero beaten
+        _heroFeuds.Remove(s.From);
+        if (s.Again) { Murdered(s.From, false); return; } // beaten again within the hour: the server's said there's nothing to win, but murder's still murder
         foreach (var i in s.Items) _player.Pack.Add(i.Id, i.N);
         _player.Crowns += s.Crowns + s.GearCrowns + s.Bounty;
-        _heroFeuds.Remove(s.From);
+        // Experience for it, awake or asleep: a share of a level of theirs (an older server doesn't say theirs: this hero's own, then).
+        var xp = Hero.XpForHero(s.Level > 0 ? s.Level : _player.Hero.Level);
+        GainXp(xp);
         var items = s.Items.Select(i => (i.Id, i.N)).ToList();
-        _hud.Toast($"You've beaten {_visitors.NameOf(s.From) ?? s.From}. Yours for it: {Gameplay.Spoils.Tell(items, s.Crowns, s.GearCrowns, s.Bounty)}.", 10);
+        _hud.Toast($"You've beaten {_visitors.NameOf(s.From) ?? s.From}. Yours for it: {Gameplay.Spoils.Tell(items, s.Crowns, s.GearCrowns, s.Bounty)}, and {xp} experience.", 10);
         Murdered(s.From, s.Bounty > 0);
     }
 

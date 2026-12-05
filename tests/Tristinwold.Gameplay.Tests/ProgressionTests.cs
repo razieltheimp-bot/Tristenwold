@@ -232,6 +232,15 @@ public class CorruptionTests
     }
 
     [Fact]
+    public void Beating_another_hero_is_worth_a_share_of_a_level_of_theirs()
+    {
+        Assert.Equal((int)Math.Round(Hero.XpToNext(10) * Hero.BeatenHeroShare), Hero.XpForHero(10));
+        Assert.True(Hero.XpForHero(20) > Hero.XpForHero(5), "a stronger hero is worth more");
+        Assert.Equal(Hero.XpForHero(1), Hero.XpForHero(0)); // a level nobody said: worth a first-level hero
+        Assert.True(Hero.XpForHero(1) >= 10);
+    }
+
+    [Fact]
     public void An_apprentice_on_watch_at_a_place_the_hero_rules_stays_off_the_road_till_brought_back()
     {
         var city = new CityEconomy();

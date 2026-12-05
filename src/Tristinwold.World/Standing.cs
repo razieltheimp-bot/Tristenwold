@@ -42,6 +42,9 @@ public sealed class WatchBook
     public int Earned { get; set; }
     public int Dismissals { get; set; }
     public Patrol? Patrol { get; set; }
+    /// <summary>The gang house (see Gangs) Captain Vale has sent the hero to clear, if any; and whether they've cleared it, to report.</summary>
+    public string? GangJob { get; set; }
+    public bool GangCleared { get; set; }
 
     public const int ToWatchman = 3, ToSergeant = 8, SergeantArrests = 4, ToCaptain = 15, CaptainArrests = 10, CaptainLevel = 8;
     /// <summary>A beat's pay: so much for walking it, more by rank, and a reward for every arrest.</summary>
@@ -131,6 +134,7 @@ public sealed class WatchBook
         if (!In) return;
         Rank = WatchRank.None;
         Patrol = null;
+        (GangJob, GangCleared) = (null, false);
         Dismissals++;
     }
 

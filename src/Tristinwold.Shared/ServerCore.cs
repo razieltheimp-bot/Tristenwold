@@ -210,6 +210,7 @@ public sealed partial class ServerCore
             return
             [
                 new(killer, new Notice(NoticeKind.World, $"You've beaten {player} again, but there's nothing more to win from them for {wait} minute{(wait == 1 ? "" : "s")}.")),
+                new(killer, new HeroSpoils(player, [], 0, 0, 0, LevelOf(player), Again: true)), // still a fall: murder is murder, the hour or no
                 new(null, new Notice(NoticeKind.World, $"{killer} has cut down {player}."), Except: killer),
             ];
         }
@@ -219,13 +220,16 @@ public sealed partial class ServerCore
             .Select(i => new SpoilItem(Clip(i.Id, 80), Fair(i.N))).ToList();
         return
         [
-            new(killer, new HeroSpoils(player, items, Fair(f.Crowns), Fair(f.GearCrowns), Fair(f.Bounty))),
+            new(killer, new HeroSpoils(player, items, Fair(f.Crowns), Fair(f.GearCrowns), Fair(f.Bounty), LevelOf(player))),
             new(null, new Notice(NoticeKind.World, $"{killer} has cut down {player}{(f.Bounty > 0 ? $", and collects the {Fair(f.Bounty)} crowns on {player}'s head" : "")}."), Except: killer),
         ];
     }
 
     /// <summary>The highest level a game can claim for its hero.</summary>
     const int MostLevel = 1000;
+
+    /// <summary>A hero's level, as their game last said it (0 if it never has).</summary>
+    int LevelOf(string player) => State.Groups.TryGetValue(player, out var g) ? Math.Clamp(g.Level, 0, MostLevel) : 0;
 
     /// <summary>The strongest hero playing now, by what their games have said (0 if none has).</summary>
     int StrongestOnline() => State.Groups.Values.Where(g => _online.Contains(g.Player)).Select(g => g.Level).DefaultIfEmpty(0).Max();

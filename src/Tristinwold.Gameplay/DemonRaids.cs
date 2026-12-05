@@ -41,6 +41,12 @@ public static class DemonRaids
 
     /// <summary>The demon lord over the Seven, by the Rift: he starts stronger than any of them.</summary>
     public const int DuragonLeast = 25;
+
+    /// <summary>With more Sins than this out of the Rift, the raids come up the road the heroes most take down to fight him.</summary>
+    public const int FocusAfterSins = 3;
+
+    /// <summary>The Greyhollow mine under Tristinwold, by its name among the mines heroes go down.</summary>
+    public const string Greyhollow = "greyhollow";
 }
 
 public sealed partial class CityEconomy
@@ -52,6 +58,25 @@ public sealed partial class CityEconomy
     public int DuragonBack { get; set; }
 
     public bool DuragonDown => DuragonBack > Day;
+
+    /// <summary>How many times heroes have gone down to the Dark Depths by each mine (its settlement id, or <see cref="DemonRaids.Greyhollow"/>).</summary>
+    public Dictionary<string, int> DepthsVia { get; set; } = [];
+
+    /// <summary>
+    /// The mine the demons make for, once more than three of the Sins are out: the one the heroes have most often come down
+    /// to fight their lord. Before that, null: the raids come up wherever they like.
+    /// </summary>
+    public string? RaidFocus => SinsReleased > DemonRaids.FocusAfterSins
+        ? DepthsVia.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key).FirstOrDefault()
+        : null;
+
+    bool WentDown(string? mine)
+    {
+        if (mine is not { Length: > 0 and <= 80 }) return false;
+        if (!DepthsVia.ContainsKey(mine) && DepthsVia.Count >= 300) return false; // a book of mines, not an endless one
+        DepthsVia[mine] = DepthsVia.GetValueOrDefault(mine) + 1;
+        return true;
+    }
     /// <summary>He comes back from every death a level up (and a step stronger and more demonic: see <see cref="Sins.DuragonMight"/>).</summary>
     public int DuragonLevel => DemonRaids.DuragonLeast + 2 * DuragonWins + DuragonDeaths;
 
@@ -60,7 +85,9 @@ public sealed partial class CityEconomy
         if (r is null || Demons is not null || Day < NextRaid || r.Id.Length is 0 or > 60 || r.Trench.Length == 0) return false;
         (r.Started, r.Surfaced) = (Day, false);
         Demons = r;
-        News.Add($"Demons out of the Dark Depths are at the gates of {r.City}, the dwarf city in the Deep Trenches under {r.MineName}.");
+        News.Add(r.Mine == RaidFocus
+            ? $"Demons out of the Dark Depths are coming up the road the heroes take down to the Rift: they're at the gates of {r.City}, under {r.MineName}, and they'll keep coming that way."
+            : $"Demons out of the Dark Depths are at the gates of {r.City}, the dwarf city in the Deep Trenches under {r.MineName}.");
         return true;
     }
 

@@ -891,6 +891,7 @@ public partial class Main : Node3D
         TendMine(delta);
         TendIndoors();
         TendStanding(delta);
+        TendGangs(delta);
         TendArtificer(delta);
         TendBar();
         TendDrifters(delta);

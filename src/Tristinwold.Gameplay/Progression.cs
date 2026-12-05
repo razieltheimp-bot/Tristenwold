@@ -35,6 +35,12 @@ public sealed partial class Hero
     /// <summary>Experience needed to go from a level to the next.</summary>
     public static int XpToNext(int level) => (int)Math.Round(80 * Math.Pow(level, 1.4));
 
+    /// <summary>The share of a level's experience that beating another hero is worth, awake or asleep, by their level.</summary>
+    public const double BeatenHeroShare = 0.15;
+
+    /// <summary>What beating a hero of this level is worth: a share of what their own next level takes (once an hour for the same hero).</summary>
+    public static int XpForHero(int level) => Math.Max(10, (int)Math.Round(XpToNext(Math.Max(1, level)) * BeatenHeroShare));
+
     /// <summary>Adds experience; returns how many levels it brought (each one a skill point).</summary>
     public int Gain(int xp)
     {

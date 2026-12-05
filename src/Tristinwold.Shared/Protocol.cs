@@ -251,7 +251,11 @@ public sealed record Seen(string Player, Moved Where) : Message;
 public sealed record HeroStruck(string From, double Damage, DamageKind Kind, Gameplay.AttackKind Attack, bool Crit) : Message;
 
 /// <summary>This hero put another player's hero down: what's theirs for it (see <see cref="HeroFell"/>).</summary>
-public sealed record HeroSpoils(string From, IReadOnlyList<SpoilItem> Items, int Crowns, int GearCrowns, int Bounty) : Message;
+/// <remarks>
+/// <paramref name="Level"/> is the beaten hero's level, for the experience it's worth (0 from an older server).
+/// <paramref name="Again"/>: beaten again within the hour, so nothing to win, but it's still a fall (and murder, if it was).
+/// </remarks>
+public sealed record HeroSpoils(string From, IReadOnlyList<SpoilItem> Items, int Crowns, int GearCrowns, int Bounty, int Level = 0, bool Again = false) : Message;
 
 /// <summary>
 /// Every player who's gone, asleep where they left: drawn where they stand, shifting about a little, and there to be

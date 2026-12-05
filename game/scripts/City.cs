@@ -1,6 +1,7 @@
 using Godot;
 using Tristinwold.Deviant;
 using Tristinwold.World;
+using Gangs = Tristinwold.Gameplay.Gangs;
 
 namespace Tristinwold.Game;
 
@@ -31,6 +32,22 @@ public static class City
     public static readonly Vector3 WestForge = new(-82, 0, 30), Sundries = new(-20, 0, 84);
     public static readonly Vector3 GiltAnvil = new(-8, InnerHeight, -46), HarrowGoods = new(-36, InnerHeight, 28);
     public static readonly Vector3 GildedFlagon = new(38, InnerHeight, 26), ScholarsRest = new(-14, InnerHeight, 44);
+    /// <summary>Old Saffron's and Wren's shops: off the market road and into houses of their own, on the east side the Watch keeps.</summary>
+    public static readonly Vector3 Apothecary = new(58, 0, -54), Menagerie = new(72, 0, 30);
+
+    /// <summary>
+    /// The gangs' houses in the outer ring (see <see cref="Gangs"/>), on the west and north sides the Watch leaves them; and
+    /// the refugee camps outside the walls where each goes when it's pushed out.
+    /// </summary>
+    public static readonly Dictionary<string, (Vector3 House, Vector3 Camp)> GangPlaces = new()
+    {
+        [Gangs.LanternBoys.Id] = (new(-46, 0, 66), new(-138, 0, 58)),
+        [Gangs.Ravenscrew.Id] = (new(-60, 0, -58), new(-128, 0, -72)),
+        [Gangs.DrownedHand.Id] = (new(24, 0, -80), new(-150, 0, -30)),
+    };
+
+    /// <summary>The name over each gang's house, to change when the Watch has it.</summary>
+    public static readonly Dictionary<string, Label3D> GangSigns = [];
 
     /// <summary>Where a shopkeeper stands: out front towards the city's centre, and to one side of the door.</summary>
     public static Vector3 Frontage(Vector3 at)
@@ -48,6 +65,10 @@ public static class City
         new("The Gallows Perch", GallowsPerch, 9, 10),
         new("The Salt Barrel", new(39, 0, 75), 8, 10),
         new("The Lantern Boys' Den", new(-46, 0, 66), 9, 10),
+        new("Ravenscrew House", new(-60, 0, -58), 9, 10),
+        new("The Drowned Hand's Lodge", new(24, 0, -80), 9, 10),
+        new("Saffron's Remedies", Apothecary, 7, 10),
+        new("Wren's Menagerie", Menagerie, 7, 10),
         new("St. Aubrel's Church", new(-80, 0, -40), 11, 10),
         new("The Drowned Chapel", new(118, 0, -182), 30, 10),
         new("The Watch House", new(70, 0, 55), 8, 10),
@@ -74,7 +95,6 @@ public static class City
         new("dock_thug", 1, new(133, 0, 15), 2), // and one on each of the other piers but the middle one, loafing at the far end
         new("dock_thug", 1, new(128, 0, -15), 2),
         new("dock_thug", 1, new(134, 0, -30), 2),
-        new("lantern_boy", 2, new(-46, 0, 66), 4),
         new("drowned_hand", 2, new(150, 0, -110), 5),
         new("dock_thug", 2, new(-205, 0, 55), 6),
     ];
@@ -239,7 +259,13 @@ public static class City
         // Landmarks.
         Landmark(root, "tavern", "red", GallowsPerch, 9.5f, Mathf.Atan2(PlayerStart.X - GallowsPerch.X, PlayerStart.Z - GallowsPerch.Z), "The Gallows Perch"); // its door faces where you start
         Landmark(root, "tavern", "blue", new Vector3(39, 0, 75), 7.5f, 2.6f, "The Salt Barrel");
-        Landmark(root, "barracks", "red", new Vector3(-46, 0, 66), 6.5f, 2.2f, "The Lantern Boys' Den");
+        foreach (var gang in Gangs.All) // the gangs' houses (see GangLife)
+        {
+            var at = GangPlaces[gang.Id].House;
+            var house = Landmark(root, "barracks", gang == Gangs.LanternBoys ? "red" : gang == Gangs.Ravenscrew ? "gold" : "blue", at, 6.5f,
+                gang == Gangs.LanternBoys ? 2.2f : Facing(at), gang.House);
+            if (house.GetParent()?.GetChildren().OfType<Label3D>().LastOrDefault() is { } sign) GangSigns[gang.Id] = sign;
+        }
         Landmark(root, "barracks", "blue", new Vector3(70, 0, 55), 7, 2.4f, "The Watch House");
         Landmark(root, "church", "green", new Vector3(-74, 0, -37), 9, Mathf.DegToRad(20), "St. Aubrel's Church", keepClear: new Vector3(-80, 0, -40)); // in off the wall; the drowned one is out on the north shore
         Landmark(root, "tower_B", "blue", new Vector3(-40, InnerHeight, 0), 7, 1.6f, "The Magi Archive");
@@ -251,13 +277,16 @@ public static class City
         Landmark(root, "store", "blue", HarrowGoods, 8, Facing(HarrowGoods), "Harrow & Daughters");
         Landmark(root, "tavern", "red", GildedFlagon, 8, Facing(GildedFlagon), "The Gilded Flagon");
         Landmark(root, "tavern", "blue", ScholarsRest, 8, Facing(ScholarsRest), "The Scholar's Rest");
+        Landmark(root, "store", "green", Apothecary, 8, Facing(Apothecary), "Saffron's Remedies");
+        Landmark(root, "store", "gold", Menagerie, 8, Facing(Menagerie), "Wren's Menagerie");
         // Streets (after the landmarks, so they keep clear of them) of houses in each ring, crowded at the bottom, grander at the top.
         // Out to 90 and no further: a house's back (up to ~4.3 m behind its middle, and the eave past that) then stops
         // short of the town wall's inner face by a lane you can walk, not a sliver you get wedged in.
         // On the upper ring, 41 to 51: a house's front then stands a lane off the Crown's wall, and its back a lane off the
         // ring's own wall.
-        Houses(root, rng, 68, 90, 0, 52, ["house", "house", "house", "cottage"]);
-        Houses(root, rng, 41, 51, InnerHeight, 18, ["house", "house", "tower"]);
+        // Fewer than there were: a street of empty houses is a lot to draw for nothing in them.
+        Houses(root, rng, 68, 90, 0, StreetHouses, ["house", "house", "house", "cottage"]);
+        Houses(root, rng, 41, 51, InnerHeight, UpperHouses, ["house", "house", "tower"]);
 
         // The Warrens: a crush of ruins and hovels, each set a little askew, in two staggered rows with a lane between
         // every one of them all the same.
@@ -363,6 +392,9 @@ public static class City
     /// centre, with a lane between. (Any that still come too close, to each other or to anything else, Declutter takes down.)
     /// </summary>
     const float HouseSpacing = 12.5f;
+
+    /// <summary>How many houses go up on the streets of the lower ring and the upper (before Declutter takes down any too close).</summary>
+    public const int StreetHouses = 30, UpperHouses = 10;
 
     static void Houses(Node3D parent, Rng rng, float rMin, float rMax, float y, int count, string[] kinds)
     {

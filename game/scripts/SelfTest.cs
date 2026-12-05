@@ -70,6 +70,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--forge-only")) { await TheForge(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--legends-only")) { await TheLegends(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--streets-only")) { await StreetsClear(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--city-only")) { await StreetsClear(); await TheCityRings(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--quickkeys-only")) { await TheQuickKeys(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--pirates-only")) { await ThePirates(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--isle-only")) { await TheIsleTest(); Finish(0); return; }
@@ -6565,7 +6566,122 @@ public partial class SelfTest(Main main) : Node
             }
         Check(tight.Count == 0, $"a {City.Lane}m lane between every two buildings in Tristinwold, and between them and the walls: {(tight.Count == 0 ? "all clear" : $"{tight.Count} too close: " + string.Join("; ", tight.Take(40)))}");
         var houses = near.Count(n => n.HasMeta("filler"));
-        Check(houses >= 35, $"and the streets are still built up: {houses} houses standing");
+        // Fewer than there were (so less to draw), but still a street: about two in three of those put up stand.
+        Check(houses >= (City.StreetHouses + City.UpperHouses) * 0.55 && houses <= City.StreetHouses + City.UpperHouses, $"and the streets are still built up, if less than they were: {houses} houses standing");
+    }
+
+    /// <summary>
+    /// Tristinwold's rings: shops in houses of their own; the gangs' crews at their houses and at each other in the
+    /// street; the inner ring's gates turning back those without leave, and a price on anyone seen inside without it;
+    /// a gang house cleared for the Watch, and a squad in it; and what the folk remember of the hero.
+    /// </summary>
+    async Task TheCityRings()
+    {
+        var (p, hud, s, city, r) = (main.PlayerNode, main.HudNode, main.Standing, main.Economy, main.ReputationLog);
+        p.Stats.Heal(1e9);
+        Person Who(string id) => main.Locals.First(x => x.Npc.Id == id);
+
+        // The apothecary and the menagerie in houses of their own, their keepers at the door and behind the counter.
+        foreach (var (shop, at) in new[] { (Shops.Apothecary, City.Apothecary), (Shops.Menagerie, City.Menagerie) })
+        {
+            var keeper = Who(shop.Id);
+            Check(keeper.GlobalPosition.DistanceTo(City.Frontage(at) with { Y = keeper.GlobalPosition.Y }) < 2 && main.ShopDoors.TryGetValue((int)(at.X * 13 + at.Z), out var door) && door.Npc.Id == shop.Id,
+                $"{shop.Name} has a house of its own, {keeper.Npc.Name} at its door and behind its counter");
+        }
+
+        // A crew at each gang house, of that gang.
+        foreach (var gang in Gangs.All)
+        {
+            await Teleport(City.GangPlaces[gang.Id].House + new Vector3(0, 0, 0) - City.GangPlaces[gang.Id].House.Normalized() * 30);
+            main.TendGangsForTest();
+            Check(main.GangCrewsForTest.TryGetValue(gang.Id, out var crew) && crew.Crew.Count == 3 && crew.Crew.All(e => e.Faction == gang.Id && e.Stats.Name == gang.Member),
+                $"{gang.Name} keep a crew at {gang.House}");
+        }
+
+        // Two gangs at it in the street, with no hero in it, and the Watch staying out of it.
+        var fight = main.Skirmish(Gangs.LanternBoys, Gangs.Ravenscrew);
+        await Teleport(fight + fight.Normalized() * -25);
+        await Until(() => main.SkirmishForTest.Any(e => e.Rival is { } x && x.Faction != e.Faction), 15);
+        Check(main.SkirmishForTest.Count(e => e.Foe is not null) >= 2 && main.SkirmishForTest.Any(e => e.Rival is { } x && x.Faction != e.Faction),
+            $"the Lantern Boys and the Ravenscrew go for each other in the street ({main.SkirmishForTest.Count} at it)");
+        foreach (var e in main.SkirmishForTest.ToList()) e.QueueFree();
+
+        // The inner ring's gates: a stranger to the city is turned back at the gate.
+        main.InnerRingKept = true;
+        r.Towns[ReputationBook.Capital] = 0;
+        r.Country = 0;
+        s.Bounty = 0;
+        Check(!main.InnerRingLetsIn, "a stranger to the city hasn't leave for the inner ring");
+        await Teleport(new Vector3(68, 0, -2));
+        main.KeepInnerRingForTest();
+        p.GlobalPosition = new Vector3(57.5f, City.InnerHeight + 0.2f, 0);
+        main.KeepInnerRingForTest();
+        Check(new Vector2(p.GlobalPosition.X, p.GlobalPosition.Z).Length() > City.InnerRadius && hud.Heard("Not you"), $"the watchman on the inner east gate turns them back ({p.GlobalPosition.X:0},{p.GlobalPosition.Z:0})");
+        // Inside anyway, and seen: ten crowns on their head.
+        await Teleport(new Vector3(22, City.InnerHeight, -14));
+        await Frames(10);
+        main.KeepInnerRingForTest();
+        Check(s.Bounty == Main.InnerRingFine && hud.Heard("without leave"), $"seen in the inner ring without leave by the Watch in the Exchange: {s.Bounty} crowns on their head");
+        s.Bounty = 0;
+        await Frames(10);
+        // With a good name in the city, the gate lets them through.
+        (r.Towns[ReputationBook.Capital], r.Country) = (Main.InnerRingRegard, Main.InnerRingRegard); // the city's own view, and what it hears
+        await Teleport(new Vector3(68, 0, -2));
+        main.KeepInnerRingForTest();
+        p.GlobalPosition = new Vector3(57.5f, City.InnerHeight + 0.2f, 0);
+        main.KeepInnerRingForTest();
+        Check(main.InnerRingLetsIn && new Vector2(p.GlobalPosition.X, p.GlobalPosition.Z).Length() < City.InnerRadius && s.Bounty == 0, "liked in the city (+2), they go through the gate, and nobody minds");
+        main.InnerRingKept = false;
+        r.Towns[ReputationBook.Capital] = 0;
+
+        // The Watch's work: a gang house cleared, and a squad in it.
+        s.Watch.Join();
+        var captainSpot = Main.WatchHouseAt + new Vector3(1.5f, 0, 1.5f);
+        await Teleport(captainSpot);
+        main.Talk(Who(Main.WatchCaptain));
+        Check(hud.Choose("Send me to clear a gang house") && s.Watch.GangJob == Gangs.LanternBoys.Id, "Captain Vale sends a hero of the Watch to clear the Lantern Boys' Den");
+        hud.EndTalk();
+        var den = City.GangPlaces[Gangs.LanternBoys.Id].House;
+        await Teleport(den - den.Normalized() * 20);
+        main.TendGangsForTest();
+        Check(main.HouseCrewForTest.Count == 5 && main.HouseCrewForTest[0].Named, $"the den's crew is waiting, the one who runs it at their head ({main.HouseCrewForTest.Count})");
+        foreach (var e in main.HouseCrewForTest.ToList()) e.TakeHit(1e9, DamageKind.Sun, AttackKind.Spell, false, p);
+        await Frames(10);
+        main.TendGangsForTest();
+        Check(s.Watch.GangCleared && hud.Heard("is cleared"), "all of them down, the house is cleared");
+        var crowns = p.Crowns;
+        await Teleport(captainSpot);
+        main.Talk(Who(Main.WatchCaptain));
+        Check(hud.Choose($"{Gangs.LanternBoys.House} is cleared") && city.GangOut(Gangs.LanternBoys.Id) && p.Crowns == crowns + Gangs.ClearPay && s.Watch.GangJob is null,
+            $"reported, the Lantern Boys are out of the city for everyone, and Vale pays {Gangs.ClearPay} crowns");
+        hud.EndTalk();
+        Check(r.Memory(Main.WatchCaptain).Any(m => m.Contains("cleared The Lantern Boys' Den")), $"and Vale remembers it: {string.Join(" | ", r.Memory(Main.WatchCaptain))}");
+        await Teleport(den - den.Normalized() * 30);
+        await Until(() => main.WatchNode.Guards.Count(g => g.GlobalPosition.DistanceTo(den) < 25) >= 2, 15);
+        Check(main.WatchNode.Guards.Count(g => g.GlobalPosition.DistanceTo(den) < 25) >= 2, "a squad of the Watch keeps the den now");
+        main.SignBarracksForTest();
+        Check(City.GangSigns.TryGetValue(Gangs.LanternBoys.Id, out var sign) && sign.Text.StartsWith("Watch Barracks"), "and the sign over it says so");
+        await Teleport(City.GangPlaces[Gangs.LanternBoys.Id].Camp + new Vector3(30, 0, 0));
+        main.TendGangsForTest();
+        Check(main.GangCrewsForTest.TryGetValue(Gangs.LanternBoys.Id, out var camp) && camp.At.DistanceTo(City.GangPlaces[Gangs.LanternBoys.Id].Camp) < 1 && camp.Crew.Count == 3,
+            "the Lantern Boys are out at their refugee camp past the walls");
+
+        // What the folk remember: trust, the last three things, and the town as it is.
+        var saffron = Who(Shops.Apothecary.Id);
+        r.People.Remove(saffron.Npc.Id);
+        r.Memories.Remove(saffron.Npc.Id);
+        r.Helped(saffron.Npc.Id, saffron.Npc.Name, "brought her moonpetal");
+        r.Robbed(saffron.Npc.Id, saffron.Npc.Name, "lifted coin from her till");
+        r.Helped(saffron.Npc.Id, saffron.Npc.Name);
+        r.Helped(saffron.Npc.Id, saffron.Npc.Name, "saved her shop from a fire");
+        Check(r.Memory(saffron.Npc.Id).Count == ReputationBook.Remembered && r.Memory(saffron.Npc.Id)[^1].Contains("saved her shop") && !r.Memory(saffron.Npc.Id).Any(m => m.Contains("moonpetal")),
+            $"{saffron.Npc.Name} remembers the last three things: {string.Join(" | ", r.Memory(saffron.Npc.Id))}");
+        Check(r.Memory(saffron.Npc.Id).Any(m => m.Contains("(-40 trust)")), "a theft costs forty trust");
+        await Teleport(saffron.GlobalPosition + new Vector3(1.5f, 0, 1.5f));
+        main.Talk(saffron);
+        Check(hud.Choose("What do you make of me") && hud.TalkText.Contains("Trust") && hud.TalkText.Contains("lifted coin") && hud.TalkText.Contains("taken back some of the outer ring"),
+            $"asked, she says what she makes of you: {hud.TalkText}");
+        hud.EndTalk();
     }
 
     /// <summary>The two great blades, Soren's siege, and armour that blasts people away.</summary>

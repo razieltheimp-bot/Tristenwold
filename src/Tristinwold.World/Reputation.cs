@@ -29,6 +29,38 @@ public sealed class ReputationBook
     /// <summary>How well each town hears the country's talk, from 0 (not at all) to 1.</summary>
     public Dictionary<string, double> Links { get; set; } = [];
     public double Country { get; set; }
+    /// <summary>
+    /// What each person remembers of the hero, by their id: the last few things that stuck, newest last, as one line
+    /// each ("Day 12: robbed them (-40 trust)"). Their ledger of the hero, with <see cref="People"/> as its score.
+    /// </summary>
+    public Dictionary<string, List<string>> Memories { get; set; } = [];
+
+    /// <summary>How many things one person remembers of the hero, and how many people keep a ledger at all.</summary>
+    public const int Remembered = 3, LedgersKept = 400;
+
+    /// <summary>The day it is, for what people remember. Set by the game.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int Day { get; set; }
+
+    /// <summary>A person's regard as trust, from -100 to 100 (twenty to a point of regard).</summary>
+    public static int Trust(double regard) => (int)Math.Round(Math.Clamp(regard, Least, Most) * 20);
+
+    /// <summary>What a person remembers of the hero, oldest first.</summary>
+    public IReadOnlyList<string> Memory(string id) => Memories.TryGetValue(id, out var m) ? m : [];
+
+    /// <summary>Something that stuck with someone, with how far it moved them.</summary>
+    public void Remember(string id, string what, double by)
+    {
+        if (what.Length == 0) return;
+        if (!Memories.TryGetValue(id, out var list))
+        {
+            if (Memories.Count >= LedgersKept) Memories.Remove(Memories.Keys.MinBy(k => Math.Abs(People.GetValueOrDefault(k)))!); // whoever feels least either way forgets first
+            list = Memories[id] = [];
+        }
+        var line = $"Day {Day}: {what}";
+        if (list.Count > 0 && list[^1].StartsWith(line, StringComparison.Ordinal)) return; // the same thing twice in a day is one memory
+        list.Add($"{line} ({Trust(by):+0;-0} trust)");
+        if (list.Count > Remembered) list.RemoveRange(0, list.Count - Remembered);
+    }
 
     /// <summary>The most anyone can think of whoever has Arachnicalibur in hand, however good they've been.</summary>
     public const double WebMark = -1;
@@ -77,24 +109,25 @@ public sealed class ReputationBook
     /// <summary>How much further a good word goes for this hero than for most (their charisma). Set by the game; the bad travels as it always does.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public double Charm { get; set; } = 1;
 
-    void Regard(string id, string name, double by)
+    void Regard(string id, string name, double by, string what = "")
     {
         if (by > 0) by *= Charm;
         People[id] = Clamp(People.GetValueOrDefault(id) + by);
         Names[id] = name;
+        Remember(id, what, by);
     }
 
-    public void Helped(string id, string name) => Regard(id, name, HelpRegard);
-    public void Refused(string id, string name) => Regard(id, name, RefuseRegard);
-    public void Robbed(string id, string name) => Regard(id, name, RobRegard);
-    public void Harmed(string id, string name) => Regard(id, name, HarmRegard);
+    public void Helped(string id, string name, string what = "did a job for them") => Regard(id, name, HelpRegard, what);
+    public void Refused(string id, string name) => Regard(id, name, RefuseRegard, "turned down their job");
+    public void Robbed(string id, string name, string what = "robbed them") => Regard(id, name, RobRegard, what);
+    public void Harmed(string id, string name, string what = "did them harm") => Regard(id, name, HarmRegard, what);
 
-    /// <summary>A bit of business done with someone: a little goodwill, up to a point.</summary>
-    public void TradedWith(string id, string name)
+    /// <summary>A bit of business done with someone: a little goodwill, up to a point (and remembered, once a day).</summary>
+    public void TradedWith(string id, string name, string what = "did business with them")
     {
-        if (Traded.GetValueOrDefault(id) >= TradeRegard) return;
+        if (Traded.GetValueOrDefault(id) >= TradeRegard) { Remember(id, what, 0); return; }
         Traded[id] = Traded.GetValueOrDefault(id) + TradedRegard;
-        Regard(id, name, TradedRegard);
+        Regard(id, name, TradedRegard, what);
     }
 
     /// <summary>A trip's trade with a town: it hears more of the country's talk. What changed, if it's enough to notice.</summary>

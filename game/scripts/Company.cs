@@ -916,6 +916,8 @@ public partial class Main
         foreach (var o in SeaTalk(person)) yield return o;
         foreach (var o in IsleTalk(person)) yield return o;
         foreach (var o in StandingTalk(person)) yield return o;
+        foreach (var o in GangTalk(person)) yield return o;
+        foreach (var o in LedgerTalk(person)) yield return o;
         foreach (var o in ArtificerTalk(person)) yield return o;
         foreach (var o in ShadowTalk(person)) yield return o;
         foreach (var o in MineTalk(person)) yield return o;

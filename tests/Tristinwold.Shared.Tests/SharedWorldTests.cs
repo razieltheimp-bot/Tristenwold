@@ -153,7 +153,11 @@ public class SharedWorldTests
 
         // Beat her again within the hour: nothing more. An hour on, it pays again.
         var again = server.Handle("Mira", new HeroFell("Joe", [new("healing_potion", 3)], 120, 45, 0));
-        Assert.Empty(To<HeroSpoils>(again, "Joe"));
+        var repeat = Assert.Single(To<HeroSpoils>(again, "Joe")); // a fall all the same (murder is murder), with nothing to win
+        Assert.True(repeat.Again);
+        Assert.Equal((0, 0, 0), (repeat.Crowns, repeat.GearCrowns, repeat.Bounty));
+        Assert.Empty(repeat.Items);
+        Assert.True(Assert.IsType<HeroSpoils>(Wire.Decode(Wire.Encode(repeat))).Again);
         Assert.Contains(again, o => o.To == "Joe" && o.Message is Notice n && n.Text.Contains("nothing more to win"));
         Assert.Single(To<HeroSpoils>(server.Handle("Joe", new HeroFell("Mira", [], 5, 0, 0)), "Mira")); // the other way round is its own count
         now = now.AddMinutes(61);
@@ -238,7 +242,7 @@ public class SharedWorldTests
         server.Handle("Joe", new SleepSpot(10, 0, -3, 0, 500, 100, false));
         server.Disconnect("Joe");
         var again = server.Handle("Dax", new StrikeHero("Joe", 1000, DamageKind.Physical, AttackKind.Weapon, true));
-        Assert.Empty(To<HeroSpoils>(again, "Dax"));
+        Assert.True(Assert.Single(To<HeroSpoils>(again, "Dax")) is { Again: true, Crowns: 0 });
         Assert.Contains(again, o => o.To == "Dax" && o.Message is Notice n && n.Text.Contains("nothing more to win"));
     }
 

@@ -371,15 +371,13 @@ public partial class Main
             $"{shop.Keeper} pays half today's price{(_city.Discount > 0 ? ", and a little more to someone the Exchange speaks well of" : "")}. Worn gear isn't for sale; take it off first.", [.. options]);
     }
 
-    /// <summary>The market on the road in from the east gate, right by the Gallows Perch: four stalls and their keepers.</summary>
+    /// <summary>The market on the road in from the east gate, right by the Gallows Perch: two stalls and their keepers; and the shops in houses of their own about the city.</summary>
     void AddMarket()
     {
         var stalls = new (Shop Shop, Vector3 At, string Look, Sex Sex, int Age, string Who, string Story, string Temper)[]
         {
             (Shops.Provisions, new(68, 0, 13), "worker", Sex.Male, 52, "provisioner", "Hollis Brandt has sold bread and rope on the Gallows road for thirty years. He knows every company that's walked out the east gate, and which ones came back.", "warm"),
             (Shops.Smithy, new(78.75f, 0, 13), "warmaster", Sex.Female, 44, "smith of the Anvil Gate", "Hulda Ironhand learned her trade in the Sunken Forge's shadow, from a dwarf who never said where he came from. Her forge is open to anyone who'll pay for the coal.", "blunt"),
-            (Shops.Apothecary, new(89.5f, 0, 13), "priest", Sex.Female, 71, "apothecary", "Old Saffron has gathered herbs in the wilds since before the war. She pays fair for what you pick, and teaches anyone patient enough to grind it.", "kindly"),
-            (Shops.Menagerie, new(79.5f, 0, -13), "hunter", Sex.Female, 38, "beastkeeper", "Wren Halloway was raised by a ranger who brought home every orphaned thing he found. She still does. She'll sell you anything she's raised, except the ones that won't leave her.", "dry"),
         };
         foreach (var (shop, at, look, sex, age, who, story, temper) in stalls)
         {
@@ -393,6 +391,9 @@ public partial class Main
             (Shops.Sundries, City.Sundries, "worker", Sex.Female, 58, "shopkeeper", "Odette Pell keeps the south wall's corner shop, and with it a fair record of who owes what to whom.", "warm"),
             (Shops.GiltAnvil, City.GiltAnvil, "warmaster", Sex.Female, 41, "smith of the inner ring", "Sera Quillon makes blades for people who'd rather be seen with one than use it, and is too proud to make them badly.", "blunt"),
             (Shops.HarrowGoods, City.HarrowGoods, "worker", Sex.Female, 63, "shopkeeper", "Tamsin Harrow and her daughters supply half the inner ring's households, and know what the other half are eating.", "kindly"),
+            // Moved off the market road into houses of their own, east of it, where the Watch keeps the peace.
+            (Shops.Apothecary, City.Apothecary, "priest", Sex.Female, 71, "apothecary", "Old Saffron has gathered herbs in the wilds since before the war. She pays fair for what you pick, and teaches anyone patient enough to grind it.", "kindly"),
+            (Shops.Menagerie, City.Menagerie, "hunter", Sex.Female, 38, "beastkeeper", "Wren Halloway was raised by a ranger who brought home every orphaned thing he found. She still does. She'll sell you anything she's raised, except the ones that won't leave her.", "dry"),
         };
         foreach (var (shop, at, look, sex, age, who, story, temper) in fronts)
         {

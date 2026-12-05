@@ -85,13 +85,16 @@ public sealed partial class ServerCore
         var outgoing = new List<Outgoing> { new(null, SleepersMessage()) };
         var pair = $"{player}|{s.Player}";
         if (_spoiled.TryGetValue(pair, out var last) && now - last < SpoilsEvery)
+        {
             outgoing.Add(new(player, new Notice(NoticeKind.World, $"You've cut down {s.Name} where they slept, but there's nothing more to win from them so soon.")));
+            outgoing.Add(new(player, new HeroSpoils(s.Player, [], 0, 0, 0, LevelOf(s.Player), Again: true))); // still a fall, and still murder
+        }
         else
         {
             _spoiled[pair] = now;
             var share = (int)Math.Floor(s.Crowns * SleeperShare);
             s.Taken += share;
-            outgoing.Add(new(player, new HeroSpoils(s.Player, [], share, 0, 0)));
+            outgoing.Add(new(player, new HeroSpoils(s.Player, [], share, 0, 0, LevelOf(s.Player))));
         }
         outgoing.Add(new(null, new Notice(NoticeKind.World, $"{player} has cut down {s.Name} where they slept."), Except: player));
         return outgoing;
