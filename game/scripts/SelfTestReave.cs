@@ -45,7 +45,8 @@ public partial class SelfTest
         var wasRelics = p.Pack.Count("void_relic");
         book.Reaved.Clear();
         Main.HelmEyes = false;
-        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Voids, sea.Fuel) = (true, "the Wren", ShipSize.Medium, 100, null, true, true, true, 5000);
+        // Not sealed yet: the helm's two views are an open ship's, the hero at the wheel on her quarterdeck. She's sealed before she goes up.
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Voids, sea.Fuel) = (true, "the Wren", ShipSize.Medium, 100, null, true, true, false, 5000);
         (sea.ShipX, sea.ShipZ) = (Main.ShipBerth.X, Main.ShipBerth.Z);
 
         // ---- the helm's two views ----
@@ -76,7 +77,14 @@ public partial class SelfTest
         await Hold(20);
         Check(!Main.HelmEyes && p.SeenSeated && p.Figure.Visible && Mathf.Abs(p.ViewForTest.Arm - OwnVessel.HelmView.Back) < 0.01f, "V again: back out behind her stern");
 
-        // ---- out past the sky: her fighters, and her deck ----
+        // ---- out past the sky: her fighters, and her bridge ----
+        main.LeaveWheelForTest();
+        await Hold(5);
+        sea.Voids = true; // the yard seals her: no mast, and her wheel's below now
+        await Hold(5);
+        main.BoardVesselForTest();
+        await Hold(5);
+        Check(main.AboardShip && ship.Closed && !ship.Masted && !p.Figure.Visible, $"sealed, she's driven from her bridge: no mast, and nobody seen out on her (mast {ship.Masted}, figure {p.Figure.Visible})");
         main.TryAscendForTest();
         await Hold(20);
         Check(main.InVoid && main.AboardShip, $"out into the dark ({main.IndoorsNode?.Kind})");
@@ -88,17 +96,19 @@ public partial class SelfTest
             $"a pinnace has two fighters slung at her sides ({main.FightersForTest}, {main.FighterAtForTest(0)?.DistanceTo(ship.GlobalPosition):0.0} m from her)");
         main.LeaveWheelForTest();
         await Hold(20);
-        Check(main.InVoid && !main.AboardShip && p.Seat is null && ship.OnDeck(p.GlobalPosition) && p.GlobalPosition.Y > ship.GlobalPosition.Y,
-            $"the wheel let go out there: the hero's on their feet on her quarterdeck ({p.GlobalPosition - ship.GlobalPosition})");
-        Check(main.VesselVerbForTest == "take the wheel", $"E by the wheel takes it again ({main.VesselVerbForTest})");
-        p.GlobalPosition = ship.DeckSpot;
-        await Hold(20);
-        Check(ship.OnDeck(p.GlobalPosition) && main.VesselVerbForTest is null, $"walked down onto her main deck: solid under them, and no stepping ashore out here ({main.VesselVerbForTest})");
+        var inside = main.ShipInsideNode;
+        Check(main.InVoid && !main.AboardShip && p.Seat is null && inside is not null && inside.Holds(p.GlobalPosition) && !ship.OnDeck(p.GlobalPosition),
+            $"the wheel let go out there: the hero's on their feet on her bridge, below decks ({p.GlobalPosition - ship.GlobalPosition})");
+        Check(main.ShipInsideActionForTest(p.GlobalPosition)?.Verb == "take the wheel" && main.VesselVerbForTest is null, $"E by the wheel takes it again ({main.ShipInsideActionForTest(p.GlobalPosition)?.Verb})");
+        if (inside is not null)
+        {
+            p.GlobalPosition = inside.FootOfLadder;
+            await Hold(20);
+            Check(inside.Holds(p.GlobalPosition) && Mathf.Abs(p.GlobalPosition.Y - inside.FootOfLadder.Y) < 0.7f, "walked down her hall to the ladder: solid under them");
+        }
         p.GlobalPosition = ship.GlobalPosition + new Vector3(30, 2, 0);
         await Hold(20);
-        Check(ship.OnDeck(p.GlobalPosition), $"nobody goes over her rail into the dark: they're back on her deck ({ship.ToLocal(p.GlobalPosition)}, aboard {ship.Aboard}, valid {GodotObject.IsInstanceValid(ship)}, same {main.VesselNode == ship})");
-        p.GlobalPosition = ship.BesideWheel;
-        await Hold(20);
+        Check(inside is not null && inside.Holds(p.GlobalPosition), $"nobody goes out into the dark: they're back on her bridge (aboard {ship.Aboard}, valid {GodotObject.IsInstanceValid(ship)}, same {main.VesselNode == ship})");
         main.BoardVesselForTest();
         await Hold(20);
         Check(main.AboardShip && main.InVoid, "and the wheel again");
@@ -109,7 +119,9 @@ public partial class SelfTest
         await Hold(20);
         main.LeaveWheelForTest();
         await Hold(20);
-        Check(main.FightersForTest == 0 && main.AboardShip, $"a sloop has none, and there's no getting up from her wheel out here: she's the fighter ({main.FightersForTest})");
+        Check(main.FightersForTest == 0 && !main.AboardShip && main.BelowDecks, $"a sloop has none (she's her own fighter), and a bridge below like any other ({main.FightersForTest})");
+        main.BoardVesselForTest();
+        await Hold(10);
         sea.Size = ShipSize.Medium;
         await Hold(20);
 
@@ -138,7 +150,7 @@ public partial class SelfTest
         Check(main.VoidHelmActionForTest()?.Verb == "break off from the fight" && hud.HellsLineShowing?.Contains("still flying") == true, $"the wheel offers to break off ({main.VoidHelmActionForTest()?.Verb})");
         main.LeaveWheelForTest();
         await Hold(20);
-        Check(!main.AboardShip && ship.OnDeck(p.GlobalPosition) && main.ReavingForTest.On, "the hero can leave the wheel and watch from her deck: the fighters do her fighting");
+        Check(!main.AboardShip && main.BelowDecks && main.ShipInsideNode is { ScreensLive: true } && main.ReavingForTest.On, "the hero can leave the wheel and watch on her bridge's screen: the fighters do her fighting");
         main.BoardVesselForTest();
         var hulls = main.ReaverHullsForTest;
         Step(12);
@@ -171,8 +183,8 @@ public partial class SelfTest
         Step(30);
         main.TendVoidForTest();
         main.TendVoidForTest();
-        Check(!main.ReavingForTest.On && main.ReavingForTest.Docked == 2 && main.VoidNearForTest != hulk.Id && main.VoidHelmActionForTest()?.Verb == "keep the wheel",
-            $"the fighters dock, and the hulk's stripped and dark: nothing to close with ({main.ReavingForTest}; {main.VoidHelmActionForTest()?.Verb})");
+        Check(!main.ReavingForTest.On && main.ReavingForTest.Docked == 2 && main.VoidNearForTest != hulk.Id && main.VoidHelmActionForTest() is null && main.VoidWheelForTest() is null,
+            $"the fighters dock, and the hulk's stripped and dark: nothing to close with, and E at the wheel just lets go of it ({main.ReavingForTest}; {main.VoidHelmActionForTest()?.Verb})");
         city.Day += Reaving.Back;
         main.TendVoidForTest();
         main.TendVoidForTest();
@@ -238,7 +250,10 @@ public partial class SelfTest
         // ---- as it was ----
         if (ship is not null) ship.GlobalPosition = ship.GlobalPosition with { Y = OwnVessel.Floor(ship.GlobalPosition) };
         await Frames(5);
-        main.LeaveWheelForTest();
+        main.LeaveWheelForTest(); // below, on her bridge
+        await Frames(5);
+        main.UpTheHatchForTest(); // and up onto her deck
+        await Frames(5);
         (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Voids, sea.Fuel, sea.ShipX, sea.ShipZ) = wasSea;
         (p.Crowns, city.Day, Main.HelmEyes, city.VoidDay, city.VoidBy, book.Flights) = (wasCrowns, wasDay, wasEyes, wasVoidDay, wasVoidBy, wasFlights);
         book.Reaved.Clear();

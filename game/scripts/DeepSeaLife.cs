@@ -60,8 +60,9 @@ public static class SunkenGate
 
 /// <summary>
 /// The deep sea, and what's past it (see <see cref="DeepSea"/>, <see cref="Elderwild"/>). A ship a Saboteur has made
-/// over goes down wherever the water's deep (C at the wheel), into a sea trench: a maze of drowned caves with old air
-/// in them, where the ship lies in a pool and the hero goes on on foot, past what lives down there and its sea-chests,
+/// over goes down wherever the water's deep (C at the wheel, which is below on her bridge: see ShipInside), into a
+/// sea trench: a maze of drowned caves with old air in them, where the ship lies in a pool. The hero's inside her
+/// when she comes up in it, and climbs out through her hatch to go on on foot, past what lives down there and its sea-chests,
 /// to the hall at the far end where the Sunken Gate stands and its Warden keeps it. Through the Gate is the beach of
 /// the Elderwild. The first hero ever to step out onto it is remembered, and from that day the camps and tribes begin
 /// to come; until then there's not a hearth in it. A hero who's been through knows the dry way from pool to Gate.
@@ -116,10 +117,14 @@ public partial class Main
         CrewAtEase();
         ShipShopUnderWay(false);
         _outside = ship.BesideWheel;
-        GoTrench(DeepSea.TrenchSeed(at.X, at.Z), atGate: false);
+        // She comes up in the trench's pool with the hero still on her bridge: the hatch is aft, and the trench is outside it.
+        _trenchSeed = DeepSea.TrenchSeed(at.X, at.Z);
+        _trenchDanger = Northwood.DangerFor(DeepSea.Level(book.UpX, book.UpZ));
+        EnterShipInside(Lies.Trench, atWheel: true);
         _hud.Banner(DeepSea.TrenchName(_trenchSeed).ToUpperInvariant(), $"The tanks fill, the light goes green and then goes out, and {_sea.ShipName} sinks into the deep. A long way down her brass eye finds a cleft in the sea floor, and inside it, air. She comes up in a black pool.", 9);
-        if (book.Dives == 1)
-            _hud.Toast("A sea trench: caves that have held their air since before there were ships. Something keeps a gate at the far end of it. Your ship waits in the pool behind you.", 12);
+        _hud.Toast(book.Dives == 1
+            ? "A sea trench: caves that have held their air since before there were ships. Something keeps a gate at the far end of it. Her hatch is at the after end of her hall: climb out through it. The wheel takes her up again."
+            : "Her hatch is at the after end of her hall. The wheel takes her up again.", book.Dives == 1 ? 14 : 6);
     }
 
     void GoTrench(int seed, bool atGate)
@@ -202,10 +207,10 @@ public partial class Main
         {
             if (Flat2(pos, _poolAt) < 7.5f)
             {
-                if (!book.Through) return ($"go back aboard {_sea.ShipName} and take her up", SurfaceFromTrench);
+                if (!book.Through) return ($"go back aboard {_sea.ShipName}", () => EnterShipInside(Lies.Trench, atWheel: false));
                 return ($"the pool, and {_sea.ShipName} in it", () => _hud.Talk("The pool", $"{_sea.ShipName} lies in the black water with her brass eye lit. You know the dry way from here to the Gate now.",
                 [
-                    ($"Go aboard and take her up.", SurfaceFromTrench),
+                    ($"Go aboard, down her hatch.", () => EnterShipInside(Lies.Trench, atWheel: false)),
                     ("Take the way you know to the Sunken Gate.", () => WayYouKnow(toGate: true)),
                     ("Not yet.", _hud.EndTalk),
                 ]));
@@ -285,7 +290,7 @@ public partial class Main
         room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.5f, Height = 1.5f, IsHemisphere = true }, MaterialOverride = brass, Position = _poolAt + Vector3.Up * 2.4f });
         room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.45f, Height = 0.9f }, MaterialOverride = glass, Position = _poolAt + new Vector3(0, 1.6f, -1.75f) });
         room.AddChild(Lairfolk.Placed(Lairfolk.Light("#ffd870", 2.2f, 26, flicker: 0.05f), _poolAt + new Vector3(0, 3.2f, -2.5f)));
-        Sign3D(room, _poolAt + Vector3.Up * 5, $"{_sea.ShipName}\n(E: go aboard, and up)", "#ffe0a0", 40);
+        Sign3D(room, _poolAt + Vector3.Up * 5, $"{_sea.ShipName}\n(E: go aboard)", "#ffe0a0", 40);
 
         // Every side cave has its glow, its weed and coral, and an old sea-chest off some ship that came down the hard way.
         for (var i = 0; i < room.SideRooms.Count; i++)

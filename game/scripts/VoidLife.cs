@@ -8,7 +8,9 @@ namespace Tristinwold.Game;
 /// <summary>
 /// The dark between the worlds (see <see cref="TheVoid"/>). A flying ship an Ether-Aeronaut has sealed, held at the top
 /// of the sky with Space still down, goes up and out of it. Out there she's flown free in every direction: W and S for
-/// her rockets, A and D to bring her round, Space and C to rise and sink. The home world hangs behind her; other
+/// her rockets, A and D to bring her round, Space and C to rise and sink. She's flown from the wheel on her bridge,
+/// below decks: nobody's out on her planks out there, and letting go of the wheel leaves the hero standing in her
+/// (see ShipInside). The home world hangs behind her; other
 /// worlds hang where they are, each with its name beside it, and there's no end to them. C (or E) close by a world
 /// sets her down on it. A barren world is anyone's; a living one has people of its own who'll take a gift for land;
 /// another power's port sells a charter; an empire's seat takes a tariff, or a fight. A colony planted on any of
@@ -76,7 +78,7 @@ public partial class Main
             ? $"The sky goes from blue to black, the wind stops, and {_sea.ShipName} is hanging over the whole world with nothing under her keel. Nobody has ever been here. There are other worlds out there, and some of them have lights on."
             : $"The sky goes from blue to black, the wind stops, and {_sea.ShipName} hangs over the whole world with nothing under her keel.", first ? 12 : 8);
         if (book.Flights == 1)
-            _hud.Toast("W and S for her rockets, A and D to bring her round, Space and C to rise and sink. Every world has its name beside it. Close by one, C (or E) sets her down on it; close by home, it takes her back down into the sky.", 14);
+            _hud.Toast("W and S for her rockets, A and D to bring her round, Space and C to rise and sink. Every world has its name beside it. Close by one, C sets her down on it; close by home, it takes her back down into the sky. E lets go of the wheel: you're on her bridge, with her hall and her rooms aft of you.", 14);
         Save();
     }
 
@@ -103,6 +105,7 @@ public partial class Main
             CrewTo(ship.DeckSpot, ship);
             BoardVessel();
         }
+        if (_player.Seat is { } seat) _player.GlobalPosition = seat(); // up with her at once: a hero left a frame behind is a hero the room thinks has walked out
         _player.ResetPhysicsInterpolation();
         _voidTick = 0;
         TendVoid(0);
@@ -135,7 +138,24 @@ public partial class Main
         return true;
     }
 
+    /// <summary>
+    /// E at the wheel in the dark. With nothing near it lets go of the wheel, as it does at sea. Close by a world, a
+    /// hulk or home (or in a fight) it asks which: that, or letting go of the wheel.
+    /// </summary>
     (string Verb, Action Act)? VoidHelmAction()
+    {
+        if (VoidNearAction() is not { } near) return null;
+        var say = char.ToUpperInvariant(near.Verb[0]) + near.Verb[1..] + ".";
+        return ($"{near.Verb}, or let go of the wheel", () => _hud.Talk($"{_sea.ShipName}'s wheel", "Your hands are on her wheel.",
+        [
+            (say, () => { _hud.EndTalk(); near.Act(); }),
+            ("Let go of the wheel, and stay on her bridge.", () => { _hud.EndTalk(); LeaveWheel(); }),
+            ("Keep the wheel.", _hud.EndTalk),
+        ]));
+    }
+
+    /// <summary>What there is to do from the wheel about whatever she's close by, if she's close by anything.</summary>
+    (string Verb, Action Act)? VoidNearAction()
     {
         if (!InVoid) return null;
         if (InReaveFight) return ("break off from the fight", () => BreakOff($"You put {_sea.ShipName}'s helm over and leave the reavers astern. They don't follow."));
@@ -145,7 +165,7 @@ public partial class Main
             "home" => ("take her back down into the sky", () => VoidSetDown()),
             "orbital" => ("put in at your orbital colony", () => VoidSetDown()),
             { } id when _voidWorlds.TryGetValue(id, out var w) => ($"set her down on {w.World.Name}", () => VoidSetDown()),
-            _ => ("keep the wheel", () => _hud.Toast("Nothing near enough to set down on. Every world has its name beside it and how far off it is: steer for one, and C (or E) close by it sets her down.", 7)),
+            _ => null,
         };
     }
 
@@ -170,7 +190,7 @@ public partial class Main
             GoAboard();
             BoardVessel();
         }
-        _hud.Toast($"The black goes blue again, and there's wind in {_sea.ShipName}'s rigging. Home, and a long way up.{(_sea.Fuel <= 0 ? " There's no fire in her: she's coming down gently." : "")}", 7);
+        _hud.Toast($"The black goes blue again, and there's wind over {_sea.ShipName}'s hull. Home, and a long way up.{(_sea.Fuel <= 0 ? " There's no fire in her: she's coming down gently." : "")}", 7);
         Save();
     }
 
@@ -252,7 +272,10 @@ public partial class Main
     {
         var stage = Indoors.StageAt;
         City.ShutOutSky(new Color("#39415a"), 0.6f, 0, new Color("#020206"));
-        City.BelowName = p => p.Y > Indoors.Threshold ? "The dark between the worlds" : null;
+        City.BelowName = p => p.Y > Indoors.Threshold ? BelowDecks ? $"Below decks, {_sea.ShipName}" : "The dark between the worlds" : null;
+        // Below decks: her hall, her rooms and her bridge, hung well under her where nothing outside looks. The floor underfoot is theirs down there.
+        City.Below = p => p.Y > Indoors.Threshold ? p.Y < stage.Y + InsideUnder.Y / 2 ? stage.Y + InsideUnder.Y : stage.Y : null;
+        _inside = NewInside(room, stage + InsideUnder, live: true);
         _voidWorlds.Clear();
         _voidStations.Clear();
         room.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-32, 40, 0), LightEnergy = 1.3f, LightColor = new Color("#fff2dc") });
@@ -300,10 +323,15 @@ public partial class Main
         return root;
     }
 
+    /// <summary>The names hung beside the worlds are drawn on a layer of their own: her bridge's eye always sees them, the hero's own eyes only from the wheel
+    /// (below decks they'd show through her plating).</summary>
+    public const uint FarNames = 1u << 9;
+
     static Label3D WorldLabel(Node3D room, string colour)
     {
         var label = new Label3D
         {
+            Layers = FarNames,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FixedSize = true, NoDepthTest = true, PixelSize = 0.0011f, FontSize = 30, OutlineSize = 8, Modulate = new Color(colour),
         };
         room.AddChild(label);
@@ -358,11 +386,16 @@ public partial class Main
         if (_indoors is not { Kind: VoidKind } room) { TendStarWorld(delta); return; }
         var book = _standing.Void;
         var here = VoidAt;
-        // The hero stays aboard: there's nothing past her rail.
-        if (_vessel is { } ship && IsInstanceValid(ship) && (_player.GlobalPosition.Y < Indoors.StageAt.Y - 25 || !ship.Aboard && !ship.OnDeck(_player.GlobalPosition)))
+        // The hero stays inside her: at her wheel, or about her hall and rooms. There's nothing to breathe on her deck.
+        if (_vessel is { } ship && IsInstanceValid(ship) && _inside is { } inside && IsInstanceValid(inside))
         {
-            _player.GlobalPosition = ship.DeckSpot;
-            _player.Velocity = Vector3.Zero;
+            inside.Shown = !ship.Aboard;
+            _player.Camera.CullMask = ship.Aboard ? _player.Camera.CullMask | FarNames : _player.Camera.CullMask & ~FarNames;
+            if (!ship.Aboard && !inside.Holds(_player.GlobalPosition))
+            {
+                _player.GlobalPosition = inside.BesideWheel;
+                _player.Velocity = Vector3.Zero;
+            }
         }
         if ((_voidTick -= delta) <= 0)
         {
@@ -410,9 +443,9 @@ public partial class Main
             var prompt = _voidNear switch
             {
                 not null when hulk is not null => $"E: close with {hulk.Name} ({hulk.Reavers} reavers, level {hulk.Level}). They stay in her unless you do.",
-                "home" => "C (or E): take her back down into the sky",
-                "orbital" => "C (or E): put in at your orbital colony",
-                { } id when _voidWorlds.TryGetValue(id, out var w) => $"C (or E): set her down on {w.World.Name}",
+                "home" => "C: take her back down into the sky",
+                "orbital" => "C: put in at your orbital colony",
+                { } id when _voidWorlds.TryGetValue(id, out var w) => $"C: set her down on {w.World.Name}",
                 _ => nearest is null ? "Nothing in sight but home. Out past it there are more." : $"Nearest: {nearest.Name}, {nearest.What}, {Math.Max(0, nearest.DistanceTo(book.X, book.Y, book.Z) - nearest.Radius):N0} off ({Bearing(new Vector3((float)nearest.X, (float)nearest.Y, (float)nearest.Z))})",
             };
             if (!InReaveFight) _hud.HellsLine($"The dark between the worlds, {home:N0} from home\n{prompt}");
@@ -880,6 +913,12 @@ public partial class Main
         _voidWorlds.Clear();
         _voidStations.Clear();
         EndReaving();
+        if (kind == VoidKind)
+        {
+            _inside = null;
+            _player.Camera.CullMask |= FarNames;
+            foreach (var c in _companions.Where(IsInstanceValid)) c.Visible = true; // whoever was below while she flew
+        }
         (_voidHome, _voidHomeLabel, _voidDust, _voidNear) = (null, null, null, null);
         _hud.HellsLine(null);
     }
@@ -893,7 +932,8 @@ public partial class Main
     public bool VoidStationDrawnForTest(string owner) => _voidStations.ContainsKey(owner);
     public void TendVoidForTest() { _voidTick = 0; _starTick = 0; _hulkTick = 0; TendVoid(0.01); }
     public (string Verb, Action Act)? VoidActionForTest(Vector3 at) => VoidAction(at);
-    public (string Verb, Action Act)? VoidHelmActionForTest() => VoidHelmAction();
+    public (string Verb, Action Act)? VoidHelmActionForTest() => VoidNearAction();
+    public (string Verb, Action Act)? VoidWheelForTest() => VoidHelmAction();
     public StarWorld? StarWorldForTest => _starWorld;
     public Vector3 StarShipForTest => _starShipAt;
     public Vector3 StarHeartForTest => _starHeartAt;

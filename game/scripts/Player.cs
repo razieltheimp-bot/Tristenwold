@@ -192,9 +192,12 @@ public partial class Player : Fighter
         (_arm.SpringLength, _arm.Position) = behind is { } b ? (b.Back, new Vector3(0, b.Up, 0)) : (0, Vector3.Zero);
         SeenSeated = behind is not null;
         if (SeenSeated && _firstPerson) See(); // first person or not, at a wheel they're seen from behind (back to their own eyes when they let go)
-        Figure.Visible = SeenSeated;
+        Figure.Visible = SeenSeated && !Unseen;
         Velocity = Vector3.Zero;
     }
+
+    /// <summary>At a wheel that's below decks (a ship with a closed hull): the view's her own, and the hero isn't drawn standing out on her.</summary>
+    public bool Unseen { get; set; }
 
     /// <summary>At a wheel already: through their own eyes (null), or seen from behind and above.</summary>
     public void SeatView((float Back, float Up)? behind)
@@ -202,7 +205,7 @@ public partial class Player : Fighter
         if (Seat is null) return;
         (_arm.SpringLength, _arm.Position) = behind is { } b ? (b.Back, new Vector3(0, b.Up, 0)) : (0, Vector3.Zero);
         SeenSeated = behind is not null;
-        Figure.Visible = SeenSeated;
+        Figure.Visible = SeenSeated && !Unseen;
     }
 
     /// <summary>Sat (or stood at a wheel) where the camera's behind them, and they can be seen.</summary>
@@ -213,6 +216,7 @@ public partial class Player : Fighter
         if (Seat is null) return;
         Seat = null;
         SeenSeated = false;
+        Unseen = false;
         (_arm.SpringLength, _arm.Position) = _armWas;
         Figure.Visible = true;
         GlobalPosition = at;

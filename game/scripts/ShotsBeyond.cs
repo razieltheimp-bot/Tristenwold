@@ -65,6 +65,21 @@ public partial class Shots
         GetTree().Quit();
     }
 
+    /// <summary>Below decks in a closed hull: her bridge, the chart, her hall, and each room from its doorway.</summary>
+    static async Task BelowDecks(Main main, string prefix, Func<string, Vector3, Vector3, Task> seen)
+    {
+        if (main.ShipInsideNode is not { } inside) { GD.Print("nothing below decks"); return; }
+        inside.TendNow();
+        var (wheel, foot) = (inside.WheelAt, inside.FootOfLadder);
+        await seen($"{prefix}-her-bridge", wheel + new Vector3(1.3f, 0.9f, 4.6f), wheel + new Vector3(0, 0.5f, -2));
+        await seen($"{prefix}-the-chart", wheel + new Vector3(2.4f, 0.6f, 0.4f), wheel + new Vector3(-4.2f, 0.6f, -1.4f));
+        await seen($"{prefix}-her-glass", wheel + new Vector3(-2.4f, 0.6f, 0.4f), wheel + new Vector3(4.2f, 0.6f, -1.4f));
+        await seen($"{prefix}-her-hall-from-the-ladder", foot + new Vector3(0.5f, 1.5f, 0.9f), wheel + new Vector3(0, 0.3f, 0));
+        await seen($"{prefix}-her-hall-from-the-bridge", wheel + new Vector3(0.4f, 0.7f, 2.6f), foot + new Vector3(0, 1.2f, 0));
+        foreach (var ((name, at), door) in inside.Rooms.Zip(inside.Doors))
+            await seen($"{prefix}-{name.ToLowerInvariant().Replace(' ', '-')}", new Vector3(foot.X + (door.X - foot.X) * 0.55f, door.Y + 1.5f, door.Z + 0.6f), at + Vector3.Up * 0.8f);
+    }
+
     async Task BeyondSea()
     {
         var (p, sea, world) = (main.PlayerNode, main.Sea, main.World);
@@ -117,9 +132,18 @@ public partial class Shots
         ship.Halt();
         await Wait(90);
         await Shot("03-deep-water-from-the-helm");
+        if (main.VesselNode is { } made) // made over for the deep: no mast, a hatch, a screw under her stern
+        {
+            Vector3 Hull(float x, float y, float z) => made.GlobalPosition + made.GlobalTransform.Basis * new Vector3(x, y, z);
+            await Seen("03b-made-over-for-the-deep", Hull(13, 7, 11), Hull(0, 1.5f, -1));
+            await Seen("03c-her-hatch", Hull(4.5f, 5, -0.5f), Hull(0, 1.8f, -3.2f));
+        }
         main.TryDiveForTest();
         await Wait(90);
-        if (main.IndoorsNode is { } trench)
+        await BelowDecks(main, "03d-the-deep", Seen);
+        if (main.ShipInsideNode is { } sub) main.ShipInsideActionForTest(sub.LadderAt)?.Act(); // out through her hatch
+        await Wait(60);
+        if (main.IndoorsNode is { Kind: Main.SeaTrenchKind } trench)
         {
             Still(main.TrenchFoesForTest);
             await Shot("04-sea-trench-by-the-pool");
@@ -239,6 +263,19 @@ public partial class Shots
         p.GlobalPosition = new Vector3(138, 2, 0);
         await Wait(40);
         main.BoardVesselForTest();
+        await Wait(30);
+        if (main.VesselNode is { } home) // sealed, at home: no mast, her hatch, her rockets, her eye
+        {
+            Vector3 Hull(float x, float y, float z) => home.GlobalPosition + home.GlobalTransform.Basis * new Vector3(x, y, z);
+            await Seen("18-sealed-for-the-dark-at-home", Hull(13, 7, 11), Hull(0, 1.5f, -1));
+            await Seen("18b-her-hatch-and-her-eye", Hull(4.5f, 5, 0.5f), Hull(0, 1.8f, -4.5f));
+            main.LeaveWheelForTest(); // at home her wheel's below too
+            await Wait(40);
+            await BelowDecks(main, "19-at-home", Seen);
+            var take = main.ShipInsideNode is { } under ? main.ShipInsideActionForTest(under.WheelAt) : null;
+            take?.Act();
+            await Wait(60);
+        }
         main.TryAscendForTest();
         await Wait(60);
         if (!main.InVoid || main.VesselNode is not { } ship) { GD.Print("not in the void"); GetTree().Quit(); return; }
@@ -253,13 +290,11 @@ public partial class Shots
         await Seen("21-the-dark-her-fighters-at-her-sides", Ship(16, 9, 12), Ship(0, 3, -1));
         await Seen("22-the-dark-the-ship-and-home", Ship(-22, 9, 30), Ship(0, 4, -20));
         main.LeaveWheelForTest();
-        await Wait(40);
-        p.GlobalPosition = ship.DeckSpot;
-        p.LookToward(0.5f, -0.15f);
         await Wait(60);
-        await Shot("23-the-dark-walking-her-deck");
-        p.GlobalPosition = ship.BesideWheel;
-        await Wait(20);
+        await Shot("23-the-dark-off-the-wheel-on-her-bridge");
+        cam.CullMask &= ~Main.FarNames; // as the hero sees it below decks: the worlds' names are on her screen, not hung in the air
+        await BelowDecks(main, "23-the-dark", Seen);
+        cam.CullMask |= Main.FarNames;
         main.BoardVesselForTest();
         await Wait(20);
 
@@ -304,16 +339,11 @@ public partial class Shots
             await Duel($"27-the-dark-the-fight-{i + 1}", i % 3);
         }
         main.LeaveWheelForTest();
-        await Wait(30);
-        p.GlobalPosition = ship.DeckSpot;
         await Wait(40);
-        {
-            var mark = main.NearestCraftForTest ?? Ship(0, 6, -60);
-            var to = (mark - p.GlobalPosition).Normalized();
-            await Seen("28-the-dark-watching-the-fight-from-her-deck", p.GlobalPosition - to * 5 + Vector3.Up * 2.6f, mark);
-        }
-        p.GlobalPosition = ship.BesideWheel;
-        await Wait(20);
+        cam.CullMask &= ~Main.FarNames;
+        if (main.ShipInsideNode is { } watching)
+            await Seen("28-the-dark-watching-the-fight-on-her-screen", watching.WheelAt + new Vector3(0.9f, 0.8f, 3.4f), watching.WheelAt + new Vector3(0, 0.7f, -2));
+        cam.CullMask |= Main.FarNames;
         main.BoardVesselForTest();
         main.WeakenReaversForTest();
         for (var i = 0; i < 1500 && main.ReavingForTest.On; i++) await Wait(1);

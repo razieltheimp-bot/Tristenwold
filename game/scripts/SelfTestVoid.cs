@@ -84,7 +84,11 @@ public partial class SelfTest
         Input.ActionPress("jump");
         await Hold(150);
         Check(!main.InVoid && ship.GlobalPosition.Y > top - 2, $"a ship that only flies stops at the top of the sky ({ship.GlobalPosition.Y:0} m)");
+        var masted = ship.Masted;
         main.FittedForTest(Engines.ShipVoid, p.Hero.Level);
+        await Frames(4);
+        Check(masted && ship.Closed && !ship.Masted && !ship.SailSet, $"the yard done with her, her mast, sail and rigging are gone: a closed hull, with a hatch (had a mast {masted}, has one {ship.Masted})");
+        Check(!p.Figure.Visible || !main.AboardShip, "and nobody's seen standing out on her at the wheel: it's below, on her bridge");
         var left = ship.GlobalPosition;
         var news = city.News.Count;
         await Hold(150);
@@ -92,7 +96,7 @@ public partial class SelfTest
         Check(sea.Voids && main.InVoid && main.AboardShip && book.Flights == 1, $"sealed for the dark, and held there with Space still down, she goes out of it ({main.IndoorsNode?.Kind})");
         if (!main.InVoid) return;
         ship = main.VesselNode!;
-        Check(ship.HasRockets && !ship.SailSet && ship.RocketFire > 0, $"out there her sail's struck and her rockets are lit (rockets {ship.HasRockets}, sail {ship.SailSet}, fire {ship.RocketFire:0.0})");
+        Check(ship.HasRockets && !ship.Masted && ship.RocketFire > 0, $"out there she's no mast or sail, and her rockets are lit (rockets {ship.HasRockets}, mast {ship.Masted}, fire {ship.RocketFire:0.0})");
         {
             var was = (book.X, book.Y, book.Z);
             ship.Halt();
@@ -134,18 +138,55 @@ public partial class SelfTest
         Input.ActionRelease("move_left");
         Check(Mathf.Abs(Mathf.AngleDifference(heading, ship.Rotation.Y)) > 0.2f, "and A brings her round");
         await Hold(90); // she loses way
+        // ---- below decks: her hall, four rooms and her bridge ----
+        Check(main.ShipInsideNode is { Shown: false }, "at the wheel, below decks isn't drawn: nothing outside sees it");
         main.LeaveWheelForTest();
         await Hold(20);
-        Check(main.InVoid && main.VesselNode == ship && main.AboardShip == !Reaving.WalksAbout(sea.Size) && (main.AboardShip || ship.OnDeck(p.GlobalPosition)),
-            $"the wheel let go out here: on a ship with deck to walk the hero's on their feet on it, and on a sloop there's no letting go ({sea.Size}, at the wheel {main.AboardShip})");
-        if (!main.AboardShip)
+        var inside = main.ShipInsideNode;
+        Check(main.InVoid && main.VesselNode == ship && !main.AboardShip && p.Seat is null && main.BelowDecks && inside is not null && inside.Holds(p.GlobalPosition) && p.GlobalPosition.DistanceTo(inside.BesideWheel) < 1.5f,
+            $"the wheel let go out here: the hero's on their feet on her bridge, below decks ({(inside is null ? "no inside" : $"{p.GlobalPosition.DistanceTo(inside.BesideWheel):0.0} m from the wheel")}, at the wheel {main.AboardShip})");
+        Check((p.Camera.CullMask & Main.FarNames) == 0, "below decks the worlds' names don't hang in the air through her plating: they're on her screen");
+        if (inside is not null)
         {
-            p.GlobalPosition = ship.BesideWheel;
-            await Hold(10);
-            main.BoardVesselForTest();
+            Check(inside.Shown && inside.RoomCount == 4 && string.Join(", ", inside.Rooms.Select(r => r.Name)) is var named && named.Contains("Bunks") && named.Contains("Galley") && named.Contains("Hold") && named.Contains("Engine room"),
+                $"a long hall with four rooms off it, two a side ({string.Join(", ", inside.Rooms.Select(r => r.Name))})");
+            inside.TendNow();
+            Check(inside.HasLiveEye && inside.HasChart && inside.ScreensLive && inside.ChartMarks >= 5 && inside.GlassText.Contains("Sealed for the dark"),
+                $"on her bridge: a screen off her brass eye, a chart of the worlds ({inside.ChartMarks} on it) and her glass ({inside.GlassText.Replace("\n", "; ")})");
+            // Every room has a floor to stand on, and its doorway's open: walked through, not put there.
+            var stood = 0;
+            foreach (var (_, at) in inside.Rooms)
+            {
+                p.GlobalPosition = at + Vector3.Up * 0.3f;
+                p.Velocity = Vector3.Zero;
+                await Hold(12);
+                if (inside.Holds(p.GlobalPosition) && Mathf.Abs(p.GlobalPosition.Y - at.Y) < 0.7f) stood++;
+            }
+            Check(stood == 4, $"each room has a deck to stand on ({stood} of 4)");
+            var door = inside.Doors[0];
+            p.GlobalPosition = new Vector3(inside.FootOfLadder.X, door.Y, door.Z);
+            p.Rotation = Vector3.Zero;
+            p.Velocity = Vector3.Zero;
+            await Hold(5);
+            var hallX = p.GlobalPosition.X;
+            Input.ActionPress(door.X < hallX ? "move_left" : "move_right");
+            await Hold(70);
+            Input.ActionRelease("move_left");
+            Input.ActionRelease("move_right");
+            Check(Mathf.Abs(p.GlobalPosition.X - hallX) > ShipInside.HallWide / 2 + 1.5f && inside.Holds(p.GlobalPosition), $"walked out of the hall through a doorway into a room ({Mathf.Abs(p.GlobalPosition.X - hallX):0.0} m off the hall's middle)");
+            Check(main.ShipInsideActionForTest(inside.LadderAt)?.Verb == "try the hatch", $"her hatch stays dogged down out here ({main.ShipInsideActionForTest(inside.LadderAt)?.Verb})");
+            p.GlobalPosition = ship.DeckSpot;
+            await Hold(6);
+            Check(inside.Holds(p.GlobalPosition) && !ship.OnDeck(p.GlobalPosition), "and nobody's out on her deck in the dark: they're back on her bridge");
+            p.GlobalPosition = inside.BesideWheel;
+            await Hold(6);
+            var wheel = main.ShipInsideActionForTest(p.GlobalPosition);
+            Check(wheel?.Verb == "take the wheel", $"the wheel on her bridge is hers to take ({wheel?.Verb})");
+            wheel?.Act();
             await Hold(10);
         }
-        Check(main.AboardShip, "and the wheel again");
+        Check(main.AboardShip && p.Seat is not null && !p.Figure.Visible && main.ShipInsideNode is { Shown: false }, $"and the wheel again: she's driven from in there, nobody seen out on her (figure {p.Figure.Visible})");
+        Check((p.Camera.CullMask & Main.FarNames) != 0, "at the wheel the worlds' names hang beside them again");
 
         // ---- a barren world ----
         Beside(cinder);
@@ -298,12 +339,49 @@ public partial class SelfTest
         Check(main.IndoorsNode is null && main.AboardShip && ship is not null && new Vector2(ship.GlobalPosition.X - left.X, ship.GlobalPosition.Z - left.Z).Length() < 30 && ship.GlobalPosition.Y > OwnVessel.Floor(ship.GlobalPosition) + 60,
             $"C by home brings her down into the sky she left, the hero at her wheel ({(ship is null ? "no ship" : $"{ship.GlobalPosition.Y - OwnVessel.Floor(ship.GlobalPosition):0} m up")})");
 
-        Check(ship is not null && ship.HasRockets && ship.SailSet && ship.RocketFire == 0, $"home in the wind her sail's set again and her rockets are cold (sail {ship?.SailSet}, fire {ship?.RocketFire:0.0})");
+        Check(ship is not null && ship.HasRockets && !ship.Masted && main.ShipInsideNode is null, $"home again she's still a closed hull with no mast: her rockets are what move her (mast {ship?.Masted})");
 
-        // ---- as it was ----
+        // ---- at home her wheel's below too: down her hatch, and up again ----
         if (ship is not null) ship.GlobalPosition = ship.GlobalPosition with { Y = OwnVessel.Floor(ship.GlobalPosition) };
         await Frames(5);
+        var lay = ship?.GlobalPosition ?? Vector3.Zero;
         main.LeaveWheelForTest();
+        await Hold(10);
+        inside = main.ShipInsideNode;
+        Check(!main.AboardShip && main.IndoorsNode?.Kind == Main.ShipInsideKind && main.BelowDecks && inside is not null && !inside.HasLiveEye && inside.RoomCount == 4 && p.GlobalPosition.DistanceTo(inside.BesideWheel) < 1.5f,
+            $"the wheel let go at home: left standing on her bridge, below ({main.IndoorsNode?.Kind})");
+        if (inside is not null)
+        {
+            inside.TendNow();
+            Check(inside.OutsideText.Contains("Take the wheel"), $"with no outside to show, her screen says where she lies ({inside.OutsideText.Replace("\n", " / ")})");
+            var up = main.ShipInsideActionForTest(inside.LadderAt);
+            Check(up?.Verb == "climb up through the hatch", $"the ladder at the after end goes up through her hatch ({up?.Verb})");
+            up?.Act();
+            await Hold(10);
+            ship = main.VesselNode;
+            Check(main.IndoorsNode is null && ship is not null && ship.OnDeck(p.GlobalPosition) && Flat(ship.GlobalPosition, lay) < 2, $"and out onto her deck, the ship where she was left ({(ship is null ? "no ship" : $"{Flat(ship.GlobalPosition, lay):0.0} m off")})");
+            if (ship is not null)
+            {
+                p.GlobalPosition = ship.HatchAt + Vector3.Up * 0.4f;
+                await Hold(6);
+                Check(main.VesselVerbForTest?.StartsWith("go below") == true, $"E at her hatch goes below ({main.VesselVerbForTest})");
+                p.GlobalPosition = ship.DeckSpot;
+                await Hold(6);
+                Check(main.VesselVerbForTest == "step ashore", $"anywhere else on her deck it's the way ashore: there's no wheel up here ({main.VesselVerbForTest})");
+                main.GoBelowForTest();
+                await Hold(10);
+                inside = main.ShipInsideNode;
+                var wheel = inside is null ? null : main.ShipInsideActionForTest(inside.WheelAt);
+                Check(wheel?.Verb == "take the wheel", $"down her hatch, and the wheel on her bridge ({wheel?.Verb})");
+                wheel?.Act();
+                await Hold(10);
+                Check(main.AboardShip && main.IndoorsNode is null && !p.Figure.Visible && main.VesselNode is { } back && Flat(back.GlobalPosition, lay) < 2, "takes her: driven from below, the ship seen from outside");
+                main.LeaveWheelForTest();
+                await Hold(6);
+                main.UpTheHatchForTest();
+                await Hold(6);
+            }
+        }
         (seat.Purse, seat.Heroes) = (wasPurse, wasHeroes);
         seat.Holds.Clear();
         foreach (var h in wasHolds) seat.Holds.Add(h);

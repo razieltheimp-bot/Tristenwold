@@ -71,10 +71,11 @@ public partial class Main
     (string Verb, Action Act)? VesselAction(Vector3 pos)
     {
         if (_vessel is not { Aboard: false } ship) return null;
+        if (InVoid) return null; // out there she's lived in and driven from below decks (see ShipInsideLife)
         if (ship.OnDeck(pos))
-            return pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel)
-                : InVoid ? null // nothing past her rail out there
-                : ("step ashore", LeaveVessel);
+            return ship.Closed
+                ? pos.DistanceTo(ship.HatchAt) < 1.8f ? ($"go below, down {_sea.ShipName}'s hatch", () => GoBelow()) : ("step ashore", LeaveVessel) // her wheel's below, on her bridge
+                : pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel) : ("step ashore", LeaveVessel);
         if (pos.DistanceTo(ship.GlobalPosition with { Y = pos.Y }) > 9) return null;
         return ($"go aboard {_sea.ShipName}", GoAboard);
     }
@@ -86,6 +87,12 @@ public partial class Main
         foreach (var c in _companions.Where(c => IsInstanceValid(c) && c.State != EnemyState.Dead && c != _player.Mount))
         {
             c.Carried = true;
+            if (InVoid && _inside is { } below) // out in the dark they're below decks with everyone else, not out on her planks
+            {
+                c.GlobalPosition = below.CrewSpot(i++);
+                c.Visible = below.Shown;
+                continue;
+            }
             c.GlobalPosition = ship.GlobalTransform * OwnVessel.CrewSpots[i++ % OwnVessel.CrewSpots.Length];
             c.Rotation = new Vector3(0, ship.Rotation.Y + (i % 2 == 0 ? 0.6f : -0.6f), 0);
         }
@@ -122,24 +129,23 @@ public partial class Main
         _player.Velocity = Vector3.Zero;
         _player.ResetPhysicsInterpolation();
         CrewTo(ship.DeckSpot, ship); // and your company with you
-        _hud.Toast($"Aboard {_sea.ShipName}. Walk about her deck; E at the wheel, up on the quarterdeck, to take her out, or E at the rail to step ashore.", 7);
+        _hud.Toast(ship.Closed
+            ? $"Aboard {_sea.ShipName}. Her hatch is just forward of you: E at it to go below, where her wheel is. E anywhere else on her deck to step ashore."
+            : $"Aboard {_sea.ShipName}. Walk about her deck; E at the wheel, up on the quarterdeck, to take her out, or E at the rail to step ashore.", 7);
     }
 
     /// <summary>E at the wheel: let go of it and stand up on the quarterdeck. She drifts to a stop and waits.</summary>
     void LeaveWheel()
     {
         if (_vessel is not { } ship) return;
-        // Out in the dark a sloop is all wheel and no deck: she's her own fighter. Anything bigger can be walked about.
-        if (InVoid && !Reaving.WalksAbout(_sea.Size)) { _hud.Toast($"Not out here: a sloop's a one-seat fighter in the dark, and {_sea.ShipName} wants a hand on her wheel. A pinnace or a galleon has deck to walk. Set her down by a world (C).", 6); return; }
+        if (ship.Closed) { LeaveWheelBelow(ship); return; } // her wheel's on her bridge: letting go of it leaves them standing there
         ship.Aboard = false;
         ship.Halt();
-        if (!InVoid) (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z);
+        (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z);
         _player.StandUp(ship.BesideWheel);
         CrewAtEase();
         ShipShopUnderWay(false);
-        _hud.Toast(InVoid
-            ? $"You let go of the wheel and {_sea.ShipName} hangs where she is, with the stars all round her. Walk about her deck; E at the wheel to take her again."
-            : $"You let go of the wheel and {_sea.ShipName} drifts to a stop. Walk about her deck; E at the wheel to take her again, or at the rail to step ashore.", 6);
+        _hud.Toast($"You let go of the wheel and {_sea.ShipName} drifts to a stop. Walk about her deck; E at the wheel to take her again, or at the rail to step ashore.", 6);
         Save();
     }
 
@@ -151,9 +157,13 @@ public partial class Main
         ShipShopUnderWay(true); // the shop aboard shuts while she sails
         // At the wheel she's seen from behind and above her stern, the hero standing at it: the whole of her, and the water ahead under her sail.
         // V at the wheel swaps that for the hero's own eyes, and back.
-        _player.SitAt(() => ship.HelmAt, behind: HelmEyes ? null : OwnVessel.HelmView);
+        // A ship with a closed hull is driven from her bridge, below: nobody's standing out on her, and "your own eyes" are her brass eye, at her bow.
+        _player.Unseen = ship.Closed;
+        _player.SitAt(() => ship.Closed && HelmEyes ? ship.EyeAt : ship.HelmAt, behind: HelmEyes ? null : OwnVessel.HelmView);
         _player.LookToward(ship.Rotation.Y, HelmEyes ? 0 : OwnVessel.HelmPitch);
-        _hud.Toast($"At {_sea.ShipName}'s wheel. W and S for the sails, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down: with fire in her she flies anywhere" : "")}. Whatever you come close to is found. V swaps the view between your own eyes and behind her stern. E to let go of the wheel and walk her deck.", 10);
+        _hud.Toast(ship.Closed
+            ? $"At {_sea.ShipName}'s wheel, on her bridge. W and S for her {(_sea.Voids ? "rockets" : "screw")}, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down" : "")}{(_sea.Dives ? ". Over deep water, C takes her under" : "")}. V swaps the view between her brass eye and behind her stern. E to let go of the wheel: you stay below, on her bridge."
+            : $"At {_sea.ShipName}'s wheel. W and S for the sails, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down: with fire in her she flies anywhere" : "")}. Whatever you come close to is found. V swaps the view between your own eyes and behind her stern. E to let go of the wheel and walk her deck.", 10);
     }
 
     /// <summary>Ashore, if there's a shore or a pier to step onto close by; she waits where she is.</summary>
@@ -239,7 +249,22 @@ public partial class OwnVessel(Main main) : Node3D
     public bool Ghost { get; init; }
     /// <summary>Set down on another world, or tied up at an orbital colony: drawn as she is out in the dark, her sail struck.</summary>
     public bool Dark { get; init; }
-    /// <summary>Her sail, its yard and its boom: struck and stowed out past the sky, where there's no wind to fill it.</summary>
+    /// <summary>
+    /// A closed hull: sealed for the dark, or made over for the deep. She has no mast, sail or rigging and no wheel on
+    /// deck: a hatch amidships goes down to a hall, rooms and her bridge, and she's driven from there (see ShipInside).
+    /// </summary>
+    public bool Closed => Dark || !Moored && !Ghost && (main.Sea.Voids || main.Sea.Dives);
+    bool _closed;
+    /// <summary>Her mast and all that hangs on it, the wheel on her quarterdeck and the wooden grating over her hold: what a closed hull does without.</summary>
+    Node3D? _masting, _helm, _grating;
+    CollisionShape3D? _mastSolid, _postSolid;
+    Label3D? _nameOver;
+    public bool Masted => _masting is not null;
+    /// <summary>Her hatch, amidships; her brass eye at her bow, and what it sees.</summary>
+    public Vector3 HatchAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, DeckTop + 0.4f, -3.2f);
+    public Vector3 EyeAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, DeckTop + 0.2f, -8.6f);
+    public Transform3D EyeView => GlobalTransform * new Transform3D(Basis.Identity, new Vector3(0, DeckTop + 1.25f, -9.2f));
+    /// <summary>Her sail, its yard and its boom.</summary>
     Node3D? _rig;
     /// <summary>The fire out of her rockets (one pair to each: the flame and its white heart), and the light it throws.</summary>
     readonly List<(MeshInstance3D Flame, float From, float Wide)> _flames = [];
@@ -248,7 +273,7 @@ public partial class OwnVessel(Main main) : Node3D
     /// <summary>Whether she's rigged for the dark here: rockets burning (or cold, set down), and no sail.</summary>
     public bool InTheDark => Dark || !Moored && !Ghost && main.InVoid;
     public bool HasRockets => _flames.Count > 0;
-    public bool SailSet => _rig is { Visible: true };
+    public bool SailSet => _rig is not null;
     public float RocketFire => _flames.Count > 0 && _flames[0].Flame.Visible ? _flames[0].Flame.Scale.Y : 0;
     float _speed;
     double _aground;
@@ -380,8 +405,9 @@ public partial class OwnVessel(Main main) : Node3D
         for (var i = -3; i <= 3; i++) Box(this, new Vector3(i * 0.52f, DeckTop + 0.03f, -0.6f), new Vector3(0.02f, 0.01f, 11.2f), seam);
         var bowDeck = new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(3.6f, 2.3f, 0.03f) }, MaterialOverride = plank, Position = new Vector3(0, DeckTop + 0.01f, -7.3f), Rotation = new Vector3(-Mathf.Pi / 2, 0, 0) };
         AddChild(bowDeck);
-        Box(this, new Vector3(0, DeckTop + 0.08f, -3.2f), new Vector3(1.4f, 0.14f, 1.4f), seam); // the hatch
-        for (var i = -2; i <= 2; i++) Box(this, new Vector3(i * 0.28f, DeckTop + 0.16f, -3.2f), new Vector3(0.06f, 0.03f, 1.4f), rail);
+        AddChild(_grating = new Node3D());
+        Box(_grating, new Vector3(0, DeckTop + 0.08f, -3.2f), new Vector3(1.4f, 0.14f, 1.4f), seam); // the hatch
+        for (var i = -2; i <= 2; i++) Box(_grating, new Vector3(i * 0.28f, DeckTop + 0.16f, -3.2f), new Vector3(0.06f, 0.03f, 1.4f), rail);
         Solid(new Vector3(0, DeckTop - 0.25f, -0.6f), new Vector3(3.9f, 0.5f, 11.4f));
         // Her bow deck out to its point, all of it, so not even a cat goes down through the corners of it; and her hull
         // and her bow below it, so a swimmer fetches up against her sides rather than swimming through her.
@@ -448,10 +474,11 @@ public partial class OwnVessel(Main main) : Node3D
         Box(this, new Vector3(0, QuarterTop + 1.8f, 6.35f), new Vector3(0.36f, 0.08f, 0.36f), iron);
 
         // ---- the wheel: on its post at the front of the quarterdeck, eight spokes and their handles, a brass hub ----
-        Box(this, new Vector3(0, QuarterTop + 0.45f, 3.95f), new Vector3(0.22f, 0.9f, 0.22f), rail); // the post
-        Box(this, new Vector3(0, QuarterTop + 0.92f, 3.95f), new Vector3(0.3f, 0.12f, 0.36f), cap);
-        Solid(new Vector3(0, QuarterTop + 0.45f, 3.95f), new Vector3(0.3f, 0.9f, 0.3f));
-        AddChild(_wheel = new Node3D { Position = new Vector3(0, QuarterTop + 0.95f, 3.72f) });
+        AddChild(_helm = new Node3D());
+        Box(_helm, new Vector3(0, QuarterTop + 0.45f, 3.95f), new Vector3(0.22f, 0.9f, 0.22f), rail); // the post
+        Box(_helm, new Vector3(0, QuarterTop + 0.92f, 3.95f), new Vector3(0.3f, 0.12f, 0.36f), cap);
+        _solid.AddChild(_postSolid = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.3f, 0.9f, 0.3f) }, Position = new Vector3(0, QuarterTop + 0.45f, 3.95f) });
+        _helm.AddChild(_wheel = new Node3D { Position = new Vector3(0, QuarterTop + 0.95f, 3.72f) });
         Cyl(_wheel, Vector3.Zero, 0.09f, 0.22f, brass, new Vector3(Mathf.Pi / 2, 0, 0)); // the hub
         _wheel.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.46f, OuterRadius = 0.54f, Rings = 28, RingSegments = 8 }, MaterialOverride = cap, Rotation = new Vector3(Mathf.Pi / 2, 0, 0) });
         _wheel.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.2f, OuterRadius = 0.25f, Rings = 18, RingSegments = 6 }, MaterialOverride = cap, Rotation = new Vector3(Mathf.Pi / 2, 0, 0) });
@@ -464,20 +491,21 @@ public partial class OwnVessel(Main main) : Node3D
         }
 
         // ---- the mast: yards, a crow's nest, a pennant, the shrouds and stays ----
-        AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.2f, Height = 11 + Raised }, MaterialOverride = spar, Position = new Vector3(0, 6.5f + Raised / 2, -0.5f) });
-        _solid.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.2f, Height = 3 }, Position = new Vector3(0, DeckTop + 1.5f, -0.5f) });
-        Cyl(this, new Vector3(0, DeckTop + 0.15f, -0.5f), 0.32f, 0.3f, rail); // its step on the deck
-        AddChild(_rig = new Node3D());
+        AddChild(_masting = new Node3D());
+        _masting.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.2f, Height = 11 + Raised }, MaterialOverride = spar, Position = new Vector3(0, 6.5f + Raised / 2, -0.5f) });
+        _solid.AddChild(_mastSolid = new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.2f, Height = 3 }, Position = new Vector3(0, DeckTop + 1.5f, -0.5f) });
+        Cyl(_masting, new Vector3(0, DeckTop + 0.15f, -0.5f), 0.32f, 0.3f, rail); // its step on the deck
+        _masting.AddChild(_rig = new Node3D());
         Rod(_rig, new Vector3(-3.3f, 9.9f + Raised, -0.4f), new Vector3(3.3f, 9.9f + Raised, -0.4f), 0.08f, spar); // the yard, the sail hung from it
         Rod(_rig, new Vector3(-3f, SailFoot, -0.4f), new Vector3(3f, SailFoot, -0.4f), 0.07f, spar); // and the boom under it
-        Cyl(this, new Vector3(0, 10.7f + Raised, -0.5f), 0.6f, 0.5f, rail); // the crow's nest
-        Cyl(this, new Vector3(0, 11f + Raised, -0.5f), 0.62f, 0.06f, cap);
-        Box(this, new Vector3(0.45f, 12.3f + Raised, -0.5f), new Vector3(0.8f, 0.35f, 0.02f), Mat("#a8302a")); // a pennant
+        Cyl(_masting, new Vector3(0, 10.7f + Raised, -0.5f), 0.6f, 0.5f, rail); // the crow's nest
+        Cyl(_masting, new Vector3(0, 11f + Raised, -0.5f), 0.62f, 0.06f, cap);
+        Box(_masting, new Vector3(0.45f, 12.3f + Raised, -0.5f), new Vector3(0.8f, 0.35f, 0.02f), Mat("#a8302a")); // a pennant
         _rig.AddChild(_sail = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6, 5, 0.08f) }, MaterialOverride = Mat("#e8dcc0", 1), Position = new Vector3(0, 7.4f + Raised, -0.3f) });
         foreach (var side in new[] { -1f, 1f })
-            for (var k = 0; k < 3; k++) Rod(this, new Vector3(0, 10.4f + Raised, -0.5f), new Vector3(side * 1.95f, DeckTop + 0.65f, -1.6f + k * 1.1f), 0.02f, rope); // the shrouds
-        Rod(this, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, 3.2f, -12f), 0.025f, rope); // the forestay, to the bowsprit
-        Rod(this, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, QuarterTop + 0.5f, 5.9f), 0.025f, rope); // the backstay
+            for (var k = 0; k < 3; k++) Rod(_masting, new Vector3(0, 10.4f + Raised, -0.5f), new Vector3(side * 1.95f, DeckTop + 0.65f, -1.6f + k * 1.1f), 0.02f, rope); // the shrouds
+        Rod(_masting, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, 3.2f, -12f), 0.025f, rope); // the forestay, to the bowsprit
+        Rod(_masting, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, QuarterTop + 0.5f, 5.9f), 0.025f, rope); // the backstay
 
         // ---- her cargo: barrels and crates lashed by the rails ----
         var barrel = Mat("#7a5634");
@@ -500,7 +528,8 @@ public partial class OwnVessel(Main main) : Node3D
             Solid(new Vector3(1.0f, DeckTop + 1.6f, 1.6f), new Vector3(0.6f, 3.2f, 0.6f));
         }
         if (Dark || !Moored && !Ghost && main.Sea.Voids) FitRockets();
-        AddChild(new Label3D { Text = name, Position = new Vector3(0, 13.4f + Raised, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
+        AddChild(_nameOver = new Label3D { Text = name, Position = new Vector3(0, 13.4f + Raised, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
+        if (Closed) Close();
         if (Ghost) (_solid.CollisionLayer, _solid.CollisionMask) = (0, 0);
     }
 
@@ -508,9 +537,12 @@ public partial class OwnVessel(Main main) : Node3D
     {
         var d = (float)delta;
         var dark = InTheDark;
-        if (_rig is not null && _rig.Visible == dark) _rig.Visible = !dark; // no wind out there: the sail's struck, and her rockets take her
-        if (_flames.Count == 0 && !Moored && !Ghost && main.Sea.Voids) FitRockets(); // the yard's just done with her
-        TendRockets(dark && !Moored, delta);
+        if (!_closed && Closed) Close(); // the yard's just done with her
+        if (_flames.Count == 0 && !Moored && !Ghost && main.Sea.Voids) FitRockets();
+        // Her rockets burn out in the dark, and whenever she's under way at home: with no sail, they're what moves her.
+        TendRockets(!Moored && (dark || Aboard && (Mathf.Abs(_speed) > 0.5f || Mathf.Abs(_climb) > 0.5f)), delta, dark);
+        if (_closed && _hands.Count > 0 && IsInstanceValid(_hands[0]) && _hands[0].Visible == dark)
+            foreach (var h in _hands.Where(IsInstanceValid)) h.Visible = !dark; // her hands are below with the rest, out there
         if (_sail is not null)
         {
             // The sail fills: let down from the yard as she gathers way, never lower than its boom.
@@ -595,6 +627,57 @@ public partial class OwnVessel(Main main) : Node3D
     }
 
     /// <summary>
+    /// A closed hull (as she's built, or the moment the yard's done with her): her mast, sail and rigging unstepped, the
+    /// wheel off her quarterdeck, and the grating over her hold changed for an iron hatch with a hand-wheel to dog it
+    /// down. A brass eye on a stalk at her bow is what her bridge sees through. One made over for the deep has a screw
+    /// under her stern and planes at her bow besides.
+    /// </summary>
+    void Close()
+    {
+        _closed = true;
+        // Whoever's at her wheel as it's done is at the one on her bridge from now on: not seen standing out on her.
+        if (Aboard && main.PlayerNode is { Seat: not null } helm)
+        {
+            helm.Unseen = true;
+            helm.SeatView(Main.HelmEyes ? null : HelmView);
+        }
+        foreach (var gone in new Node?[] { _masting, _helm, _grating, _mastSolid, _postSolid })
+            if (gone is not null && IsInstanceValid(gone)) gone.QueueFree();
+        (_masting, _helm, _grating, _mastSolid, _postSolid, _rig, _sail, _wheel) = (null, null, null, null, null, null, null, null);
+        if (_nameOver is not null) _nameOver.Position = new Vector3(0, 6.2f, 0);
+        var brass = new StandardMaterial3D { AlbedoColor = new Color("#c49a3a"), Metallic = 0.8f, Roughness = 0.35f };
+        var iron = Mat("#2e2e32", 0.5f);
+        var glass = new StandardMaterial3D { AlbedoColor = new Color("#bfe8ff"), EmissionEnabled = true, Emission = new Color("#8fd0ff"), EmissionEnergyMultiplier = 1.8f };
+        void Part(Mesh mesh, Material m, Vector3 at, Vector3 rot = default) => AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = m, Position = at, Rotation = rot });
+        CylinderMesh Round(float top, float bottom, float h) => new() { TopRadius = top, BottomRadius = bottom, Height = h, RadialSegments = 16 };
+        // The hatch: an iron coaming, a round lid on it, and the hand-wheel that dogs it down.
+        Part(new BoxMesh { Size = new Vector3(1.5f, 0.2f, 1.5f) }, iron, new Vector3(0, DeckTop + 0.1f, -3.2f));
+        Part(Round(0.66f, 0.66f, 0.1f), brass, new Vector3(0, DeckTop + 0.25f, -3.2f));
+        Part(Round(0.58f, 0.58f, 0.06f), iron, new Vector3(0, DeckTop + 0.31f, -3.2f));
+        Part(new TorusMesh { InnerRadius = 0.2f, OuterRadius = 0.26f, Rings = 20, RingSegments = 6 }, brass, new Vector3(0, DeckTop + 0.42f, -3.2f));
+        Part(Round(0.05f, 0.05f, 0.14f), brass, new Vector3(0, DeckTop + 0.37f, -3.2f));
+        foreach (var a in new[] { 0f, Mathf.Pi / 2 }) Part(new BoxMesh { Size = new Vector3(0.46f, 0.03f, 0.04f) }, brass, new Vector3(0, DeckTop + 0.42f, -3.2f), new Vector3(0, a, 0));
+        Part(new BoxMesh { Size = new Vector3(0.5f, 0.08f, 0.16f) }, iron, new Vector3(0, DeckTop + 0.26f, -2.5f)); // its hinge
+        // Where her mast stood: a plate over the step, and a short post with her riding light.
+        Part(Round(0.36f, 0.36f, 0.06f), brass, new Vector3(0, DeckTop + 0.04f, -0.5f));
+        Part(Round(0.05f, 0.07f, 1.5f), iron, new Vector3(0, DeckTop + 0.8f, -0.5f));
+        Part(new SphereMesh { Radius = 0.16f, Height = 0.32f }, glass, new Vector3(0, DeckTop + 1.62f, -0.5f));
+        // Her eye: brass, on an iron stalk at her bow, its glass looking ahead.
+        Part(Round(0.06f, 0.09f, 1.0f), iron, new Vector3(0, DeckTop + 0.7f, -8.0f));
+        Part(new SphereMesh { Radius = 0.34f, Height = 0.68f }, brass, new Vector3(0, DeckTop + 1.25f, -8.0f));
+        Part(Round(0.24f, 0.24f, 0.1f), glass, new Vector3(0, DeckTop + 1.25f, -8.32f), new Vector3(Mathf.Pi / 2, 0, 0));
+        Part(new TorusMesh { InnerRadius = 0.22f, OuterRadius = 0.29f, Rings = 20, RingSegments = 6 }, brass, new Vector3(0, DeckTop + 1.25f, -8.33f), new Vector3(Mathf.Pi / 2, 0, 0));
+        if (!Dark && main.Sea.Dives)
+        {
+            // Made over for the deep: a three-bladed screw and its guard under her stern, and a plane out each side of her bow.
+            Part(Round(0.14f, 0.14f, 0.9f), iron, new Vector3(0, -0.25f, 6.4f), new Vector3(Mathf.Pi / 2, 0, 0));
+            for (var i = 0; i < 3; i++) Part(new BoxMesh { Size = new Vector3(0.16f, 0.7f, 0.05f) }, brass, new Vector3(Mathf.Sin(i * Mathf.Tau / 3) * 0.38f, -0.25f + Mathf.Cos(i * Mathf.Tau / 3) * 0.38f, 6.8f), new Vector3(0.35f, 0, -i * Mathf.Tau / 3));
+            Part(new TorusMesh { InnerRadius = 0.78f, OuterRadius = 0.84f, Rings = 24, RingSegments = 6 }, iron, new Vector3(0, -0.25f, 6.8f), new Vector3(Mathf.Pi / 2, 0, 0));
+            foreach (var side in new[] { -1f, 1f }) Part(new BoxMesh { Size = new Vector3(1.3f, 0.08f, 0.8f) }, brass, new Vector3(side * 2.6f, 0.2f, -5.2f));
+        }
+    }
+
+    /// <summary>
     /// Sealed for the dark: a rocket on each quarter, slung low against her hull and reaching past her stern. (Fitted as
     /// she's built, or the moment the yard's done with her.)
     /// </summary>
@@ -634,7 +717,7 @@ public partial class OwnVessel(Main main) : Node3D
     /// The fire out of her rockets: a pilot flame while she hangs in the dark, long tongues of it as she's given her
     /// head (or climbs, or sinks). Cold at sea, in the sky, and set down.
     /// </summary>
-    void TendRockets(bool lit, double delta)
+    void TendRockets(bool lit, double delta, bool dark)
     {
         if (_flames.Count == 0) return;
         if (!lit)
@@ -645,7 +728,7 @@ public partial class OwnVessel(Main main) : Node3D
             return;
         }
         _flicker += delta * 31;
-        var push = Mathf.Clamp(Mathf.Max(Mathf.Abs(_speed) / Main.VoidSpeed, Mathf.Abs(_climb) / 70), 0, 1);
+        var push = Mathf.Clamp(dark ? Mathf.Max(Mathf.Abs(_speed) / Main.VoidSpeed, Mathf.Abs(_climb) / 70) : Mathf.Max(Mathf.Abs(_speed) / MostSpeed, Mathf.Abs(_climb) / 7) * 0.6f, 0, 1);
         for (var i = 0; i < _flames.Count; i++)
         {
             var (f, x, wide) = _flames[i];

@@ -9,7 +9,7 @@ namespace Tristinwold.Game;
 /// Fighting in the dark between the worlds (see <see cref="Reaving"/>). Reavers' hulks drift out there, each with its
 /// name beside it, and they leave a ship alone: nothing comes out of one unless she closes with it on purpose (E at
 /// the wheel, close by). A pinnace carries two fighters slung at her sides and a galleon four; they cast off, do her
-/// fighting for her, and come back to their bays, and the hero can leave the wheel and watch from her deck. A sloop
+/// fighting for her, and come back to their bays, and the hero can leave the wheel and watch on her bridge's screen. A sloop
 /// is her own fighter: the hero fights her from the wheel, with her bow chasers on the attack button. Nobody's ship
 /// is ever lost to it: shot up badly enough, she breaks off.
 /// </summary>
@@ -162,7 +162,7 @@ public partial class Main
         }
         Sound.Ui("quest");
         _hud.Banner("REAVERS", _fighters.Count > 0
-            ? $"Red lanterns come alight all down {h.Name}, and {h.Reavers} fighters drop out of her. {_sea.ShipName}'s own {_fighters.Count} cast off from her sides to meet them. Leave the wheel and watch from her deck if you like: they do her fighting."
+            ? $"Red lanterns come alight all down {h.Name}, and {h.Reavers} fighters drop out of her. {_sea.ShipName}'s own {_fighters.Count} cast off from her sides to meet them. Let go of the wheel and watch on her bridge's screen if you like: they do her fighting."
             : $"Red lanterns come alight all down {h.Name}, and {h.Reavers} fighters drop out of her. {_sea.ShipName} is a sloop: she's her own fighter. Bring her bow onto them and fire her chasers ({(TouchMode ? "the attack button" : "left mouse")}).", 10);
     }
 

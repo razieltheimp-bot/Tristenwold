@@ -82,8 +82,11 @@ public partial class SelfTest
         main.TryDiveForTest();
         await Frames(5);
         Check(main.IndoorsNode is null && book.Dives == 0, "a ship that hasn't been made over doesn't dive");
+        var masted = ship.Masted;
         main.FittedForTest(Engines.ShipDive, p.Hero.Level);
         Check(sea.Dives, "made over: a pressure hull, ballast tanks, a brass eye");
+        await Frames(4);
+        Check(masted && ship.Closed && !ship.Masted && !p.Figure.Visible, $"and no mast, sail or deck wheel any more: she's driven from her bridge, below (had a mast {masted}, has one {ship.Masted}, figure {p.Figure.Visible})");
         Input.ActionPress("descend");
         await Frames(8);
         Input.ActionRelease("descend");
@@ -111,10 +114,33 @@ public partial class SelfTest
         await Hold(20);
         var room = main.IndoorsNode;
         var seed = DeepSea.TrenchSeed(deep.X, deep.Z);
-        Check(room?.Kind == Main.SeaTrenchKind && book.Dives == 1 && Math.Abs(book.UpX - deep.X) < 1 && Math.Abs(book.UpZ - deep.Z) < 1 && !main.AboardShip,
-            $"C over deep water takes her down into a sea trench ({room?.Kind}, dives {book.Dives})");
+        var below = main.ShipInsideNode;
+        Check(room?.Kind == Main.ShipInsideKind && below is not null && main.LiesForTest == "Trench" && book.Dives == 1 && Math.Abs(book.UpX - deep.X) < 1 && Math.Abs(book.UpZ - deep.Z) < 1 && !main.AboardShip,
+            $"C over deep water takes her down, the hero still inside her ({room?.Kind}, dives {book.Dives})");
+        if (below is null) return;
+        Check(hud.BannerShowing == DeepSea.TrenchName(seed).ToUpperInvariant(), $"and where she's come up has a name: {hud.BannerShowing}");
+        Check(p.GlobalPosition.DistanceTo(below.BesideWheel) < 1.5f && below.RoomCount == 2 && string.Join(", ", below.Rooms.Select(r => r.Name)) == "Bunks, Engine room" && !below.HasLiveEye && !below.HasChart,
+            $"a ship for the deep: her bridge, and a hall with two rooms off it ({string.Join(", ", below.Rooms.Select(r => r.Name))})");
+        below.TendNow();
+        Check(below.OutsideText.Contains(DeepSea.TrenchName(seed)) && below.ChartText.Contains("Times taken under: 1") && below.GlassText.Contains("Made over for the deep"),
+            $"her screens say where she lies ({below.OutsideText.ReplaceLineEndings(" / ")})");
+        var stood = 0;
+        foreach (var (_, at) in below.Rooms)
+        {
+            p.GlobalPosition = at + Vector3.Up * 0.3f;
+            p.Velocity = Vector3.Zero;
+            await Hold(12);
+            if (below.Holds(p.GlobalPosition) && Mathf.Abs(p.GlobalPosition.Y - at.Y) < 0.7f) stood++;
+        }
+        Check(stood == 2, $"each room has a deck to stand on ({stood} of 2)");
+        Check(main.ShipInsideActionForTest(below.WheelAt)?.Verb.StartsWith("take the wheel, and take") == true, $"the wheel takes her up again ({main.ShipInsideActionForTest(below.WheelAt)?.Verb})");
+        var hatch = main.ShipInsideActionForTest(below.LadderAt);
+        Check(hatch?.Verb == "climb out through the hatch", $"the ladder at the after end goes out through her hatch ({hatch?.Verb})");
+        hatch?.Act();
+        await Hold(20);
+        room = main.IndoorsNode;
+        Check(room?.Kind == Main.SeaTrenchKind && main.ShipInsideNode is null, $"and out of it is the sea trench ({room?.Kind})");
         if (room?.Kind != Main.SeaTrenchKind) return;
-        Check(hud.BannerShowing == DeepSea.TrenchName(seed).ToUpperInvariant(), $"and it has a name: {hud.BannerShowing}");
         Check(p.GlobalPosition.DistanceTo(room.WayIn) < 6 && p.GlobalPosition.DistanceTo(main.TrenchPoolForTest) < 30, $"the hero stands by the pool she came up in ({p.GlobalPosition.DistanceTo(main.TrenchPoolForTest):0} m from it)");
         var foes = main.TrenchFoesForTest.Where(e => IsInstanceValid(e)).ToList();
         var warden = main.GateWardenForTest;
@@ -253,14 +279,21 @@ public partial class SelfTest
         Check(room is not null && p.GlobalPosition.DistanceTo(room.WayIn) < 3, "and it takes them to the pool");
         main.DeepSeaActionForTest(main.TrenchPoolForTest + new Vector3(3, 0, 0))?.Act();
         await Frames(3);
-        Check(hud.Options.Any(o => o.StartsWith("Take the way you know to the Sunken Gate")) && hud.Choose("Go aboard and take her up"), $"at the pool they can go either way ({string.Join(" / ", hud.Options)})");
+        Check(hud.Options.Any(o => o.StartsWith("Take the way you know to the Sunken Gate")) && hud.Choose("Go aboard, down her hatch"), $"at the pool they can go either way ({string.Join(" / ", hud.Options)})");
+        await Hold(10);
+        below = main.ShipInsideNode;
+        Check(main.IndoorsNode?.Kind == Main.ShipInsideKind && below is not null && p.GlobalPosition.DistanceTo(below.FootOfLadder) < 1.5f, $"back aboard: down her hatch, at the foot of the ladder ({main.IndoorsNode?.Kind})");
+        (below is null ? null : main.ShipInsideActionForTest(below.WheelAt))?.Act();
         await Hold(30);
         ship = main.VesselNode;
         Check(main.IndoorsNode is null && main.AboardShip && ship is not null && new Vector2(ship.GlobalPosition.X - deep.X, ship.GlobalPosition.Z - deep.Z).Length() < 5 && p.GlobalPosition.DistanceTo(ship.GlobalPosition) < 12,
             $"she comes up where she went down, the hero at her wheel ({(ship is null ? "no ship" : $"{new Vector2(ship.GlobalPosition.X - deep.X, ship.GlobalPosition.Z - deep.Z).Length():0.0} m off")})");
 
         // ---- as it was ----
-        main.LeaveWheelForTest();
+        main.LeaveWheelForTest(); // below, on her bridge
+        await Frames(5);
+        main.UpTheHatchForTest(); // and up onto her deck
+        await Frames(5);
         (seat.Purse, seat.Heroes) = (wasPurse, wasHeroes);
         seat.Holds.Clear();
         foreach (var h in wasHolds) seat.Holds.Add(h);
