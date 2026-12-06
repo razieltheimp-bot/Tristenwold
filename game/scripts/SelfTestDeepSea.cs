@@ -83,9 +83,11 @@ public partial class SelfTest
         await Frames(5);
         Check(main.IndoorsNode is null && book.Dives == 0, "a ship that hasn't been made over doesn't dive");
         var masted = ship.Masted;
+        var timber = ship.HullMetal;
         main.FittedForTest(Engines.ShipDive, p.Hero.Level);
         Check(sea.Dives, "made over: a pressure hull, ballast tanks, a brass eye");
         await Frames(4);
+        Check(timber < 0.1f && ship.Plated && ship.HullMetal > 0.5f, $"and she's iron now, plated and riveted, not planked (was {timber:0.0} metal, is {ship.HullMetal:0.0})");
         Check(masted && ship.Closed && !ship.Masted && !p.Figure.Visible, $"and no mast, sail or deck wheel any more: she's driven from her bridge, below (had a mast {masted}, has one {ship.Masted}, figure {p.Figure.Visible})");
         Input.ActionPress("descend");
         await Frames(8);

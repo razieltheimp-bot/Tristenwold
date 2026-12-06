@@ -85,8 +85,10 @@ public partial class SelfTest
         await Hold(150);
         Check(!main.InVoid && ship.GlobalPosition.Y > top - 2, $"a ship that only flies stops at the top of the sky ({ship.GlobalPosition.Y:0} m)");
         var masted = ship.Masted;
+        var timber = ship.HullMetal;
         main.FittedForTest(Engines.ShipVoid, p.Hero.Level);
         await Frames(4);
+        Check(timber < 0.1f && ship.Plated && ship.HullMetal > 0.5f, $"and she's steel now, plated and riveted, not planked (was {timber:0.0} metal, is {ship.HullMetal:0.0})");
         Check(masted && ship.Closed && !ship.Masted && !ship.SailSet, $"the yard done with her, her mast, sail and rigging are gone: a closed hull, with a hatch (had a mast {masted}, has one {ship.Masted})");
         Check(!p.Figure.Visible || !main.AboardShip, "and nobody's seen standing out on her at the wheel: it's below, on her bridge");
         var left = ship.GlobalPosition;
@@ -176,8 +178,8 @@ public partial class SelfTest
             Check(Mathf.Abs(p.GlobalPosition.X - hallX) > ShipInside.HallWide / 2 + 1.5f && inside.Holds(p.GlobalPosition), $"walked out of the hall through a doorway into a room ({Mathf.Abs(p.GlobalPosition.X - hallX):0.0} m off the hall's middle)");
             Check(main.ShipInsideActionForTest(inside.LadderAt)?.Verb == "try the hatch", $"her hatch stays dogged down out here ({main.ShipInsideActionForTest(inside.LadderAt)?.Verb})");
             p.GlobalPosition = ship.DeckSpot;
-            await Hold(6);
-            Check(inside.Holds(p.GlobalPosition) && !ship.OnDeck(p.GlobalPosition), "and nobody's out on her deck in the dark: they're back on her bridge");
+            for (var i = 0; i < 90 && !inside.Holds(p.GlobalPosition); i++) await Hold(1); // the next tick of the dark puts them back, whenever it comes
+            Check(inside.Holds(p.GlobalPosition) && !ship.OnDeck(p.GlobalPosition), $"and nobody's out on her deck in the dark: they're back on her bridge (talking {main.HudNode.Talking})");
             p.GlobalPosition = inside.BesideWheel;
             await Hold(6);
             var wheel = main.ShipInsideActionForTest(p.GlobalPosition);

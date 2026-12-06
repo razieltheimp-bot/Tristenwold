@@ -509,6 +509,7 @@ public partial class OwnVessel(Main main) : Node3D
 
         // ---- her cargo: barrels and crates lashed by the rails ----
         var barrel = Mat("#7a5634");
+        var crate = Mat("#8a6a44");
         foreach (var (x, z) in new[] { (1.3f, -4.8f), (1.3f, -4.1f), (-1.3f, -1.8f) })
         {
             Cyl(this, new Vector3(x, DeckTop + 0.42f, z), 0.3f, 0.8f, barrel);
@@ -517,7 +518,7 @@ public partial class OwnVessel(Main main) : Node3D
         }
         foreach (var (x, z, s) in new[] { (-1.25f, 0.8f, 0.7f), (-1.25f, 1.45f, 0.55f) })
         {
-            Box(this, new Vector3(x, DeckTop + s / 2, z), new Vector3(s, s, s), Mat("#8a6a44"));
+            Box(this, new Vector3(x, DeckTop + s / 2, z), new Vector3(s, s, s), crate);
             Solid(new Vector3(x, DeckTop + s / 2, z), new Vector3(s, s, s));
         }
 
@@ -529,6 +530,7 @@ public partial class OwnVessel(Main main) : Node3D
         }
         if (Dark || !Moored && !Ghost && main.Sea.Voids) FitRockets();
         AddChild(_nameOver = new Label3D { Text = name, Position = new Vector3(0, 13.4f + Raised, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
+        _timber = [hull, strake, plank, seam, rail, cap, spar, barrel, crate];
         if (Closed) Close();
         if (Ghost) (_solid.CollisionLayer, _solid.CollisionMask) = (0, 0);
     }
@@ -632,9 +634,62 @@ public partial class OwnVessel(Main main) : Node3D
     /// down. A brass eye on a stalk at her bow is what her bridge sees through. One made over for the deep has a screw
     /// under her stern and planes at her bow besides.
     /// </summary>
+    /// <summary>Everything of hers that's timber on a sailing ship, in the order Plate() takes them: hull, strakes, deck, seams, bulwarks, rail caps, spars, casks, crates.</summary>
+    StandardMaterial3D[]? _timber;
+
+    /// <summary>A closed hull is metal: riveted plate for timber, bright steel and brass on a ship for the dark, dark sea-green iron and bronze on one for the deep.</summary>
+    public bool Plated { get; private set; }
+    public float HullMetal => _timber is { Length: > 0 } t ? t[0].Metallic : 0;
+
+    void Plate()
+    {
+        if (Plated || _timber is not { } timber) return;
+        Plated = true;
+        var deep = !Dark && !main.Sea.Voids;
+        (string Hex, float Metal, float Rough)[] plate = deep
+            ?
+            [
+                ("#56686a", 0.7f, 0.42f), ("#2c3638", 0.7f, 0.45f), ("#66767a", 0.6f, 0.55f), ("#39464a", 0.6f, 0.5f), ("#44535a", 0.7f, 0.42f),
+                ("#b48a3e", 0.8f, 0.38f), ("#44535a", 0.7f, 0.42f), ("#5a686c", 0.65f, 0.45f), ("#4c5a5e", 0.65f, 0.5f),
+            ]
+            :
+            [
+                ("#a3acb6", 0.75f, 0.3f), ("#5d6670", 0.75f, 0.38f), ("#8a929c", 0.65f, 0.48f), ("#515962", 0.65f, 0.45f), ("#727b86", 0.75f, 0.34f),
+                ("#c49a3a", 0.8f, 0.35f), ("#727b86", 0.75f, 0.34f), ("#8f98a2", 0.7f, 0.38f), ("#7a838d", 0.7f, 0.42f),
+            ];
+        for (var i = 0; i < timber.Length && i < plate.Length; i++)
+            (timber[i].AlbedoColor, timber[i].Metallic, timber[i].Roughness) = (new Color(plate[i].Hex), plate[i].Metal, plate[i].Rough);
+        // Her plates' edges down her sides and round her quarter, and the rivets that hold them.
+        var edge = new StandardMaterial3D { AlbedoColor = new Color(deep ? "#283032" : "#4a525c"), Metallic = 0.7f, Roughness = 0.45f };
+        var rivet = new StandardMaterial3D { AlbedoColor = new Color(deep ? "#8a7446" : "#d0d6dc"), Metallic = 0.85f, Roughness = 0.3f };
+        var heads = new List<Vector3>();
+        foreach (var side in new[] { -1f, 1f })
+        {
+            for (var z = -5f; z <= 5.01f; z += 2)
+            {
+                AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.03f, 1.9f, 0.05f) }, MaterialOverride = edge, Position = new Vector3(side * 2.01f, 0.5f, z) });
+                foreach (var y in new[] { -0.3f, 0.08f, 0.62f, 1.15f })
+                    foreach (var off in new[] { -0.13f, 0.13f }) heads.Add(new Vector3(side * 2.02f, y, z + off));
+            }
+            for (var z = -5.5f; z <= 5.51f; z += 0.5f) heads.Add(new Vector3(side * 2.02f, 1.62f, z)); // a row under her wale
+            foreach (var z in new[] { 3.6f, 4.6f, 5.6f })
+                foreach (var y in new[] { 1.95f, 2.45f }) heads.Add(new Vector3(side * 1.97f, y, z)); // her quarter
+        }
+        for (var x = -1.5f; x <= 1.51f; x += 0.5f) heads.Add(new Vector3(x, 1.7f, 6.03f)); // across her stern
+        var studs = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = new SphereMesh { Radius = 0.045f, Height = 0.06f, RadialSegments = 6, Rings = 3, Material = rivet },
+            InstanceCount = heads.Count,
+        };
+        for (var i = 0; i < heads.Count; i++) studs.SetInstanceTransform(i, new Transform3D(Basis.Identity, heads[i]));
+        AddChild(new MultiMeshInstance3D { Multimesh = studs });
+    }
+
     void Close()
     {
         _closed = true;
+        Plate();
         // Whoever's at her wheel as it's done is at the one on her bridge from now on: not seen standing out on her.
         if (Aboard && main.PlayerNode is { Seat: not null } helm)
         {

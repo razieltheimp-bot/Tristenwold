@@ -132,10 +132,11 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
     {
         AddChild(_solid = new StaticBody3D());
         // A ship for the dark is plated in grey iron and brass, lit warm; one for the deep is green-painted iron, lit like a ship's lamp, with her pipes showing.
-        var wall = deep ? Mat("#3e4d47", 0.6f, 0.3f) : Mat("#565c68", 0.55f, 0.45f);
-        var floor = deep ? Mat("#2a322f", 0.8f, 0.2f) : Mat("#34373e", 0.75f, 0.3f);
-        var roof = deep ? Mat("#35423d", 0.7f, 0.3f) : Mat("#474c57", 0.6f, 0.4f);
-        var rib = deep ? Mat("#26302c", 0.5f, 0.5f) : Mat("#3a3e48", 0.45f, 0.6f);
+        // Plate inside as out: bright steel on a ship for the dark, sea-green iron on one for the deep.
+        var wall = deep ? Mat("#50666a", 0.42f, 0.6f) : Mat("#8a94a0", 0.36f, 0.65f);
+        var floor = deep ? Mat("#2e3a3c", 0.6f, 0.5f) : Mat("#4a515a", 0.55f, 0.55f);
+        var roof = deep ? Mat("#42555a", 0.48f, 0.55f) : Mat("#6e7782", 0.42f, 0.6f);
+        var rib = deep ? Mat("#28363a", 0.42f, 0.7f) : Mat("#4e5660", 0.38f, 0.7f);
         var brass = Mat("#c49a3a", 0.35f, 0.8f);
         var iron = Mat("#2e2e32", 0.5f, 0.5f);
         var wood = Mat("#6a4a2c");
