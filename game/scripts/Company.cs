@@ -87,7 +87,7 @@ public partial class Main
 
     /// <summary>Rests now (T), and climbs on or off your dragon (V): for the self-test.</summary>
     public void RestNow() => Rest();
-    public void RideNow() => ToggleRide();
+    public void RideNow() { if (AboardShip) ToggleHelmView(); else ToggleRide(); }
     public IEnumerable<Enemy> CompanionBodies => _companions.Where(IsInstanceValid);
     public DragonSaga Saga => _saga;
 

@@ -122,7 +122,17 @@ public partial class SelfTest
         Check(Mathf.Abs(Mathf.AngleDifference(heading, ship.Rotation.Y)) > 0.2f, "and A brings her round");
         await Hold(90); // she loses way
         main.LeaveWheelForTest();
-        Check(main.AboardShip, "there's no letting go of the wheel out here");
+        await Hold(20);
+        Check(main.InVoid && main.VesselNode == ship && main.AboardShip == !Reaving.WalksAbout(sea.Size) && (main.AboardShip || ship.OnDeck(p.GlobalPosition)),
+            $"the wheel let go out here: on a ship with deck to walk the hero's on their feet on it, and on a sloop there's no letting go ({sea.Size}, at the wheel {main.AboardShip})");
+        if (!main.AboardShip)
+        {
+            p.GlobalPosition = ship.BesideWheel;
+            await Hold(10);
+            main.BoardVesselForTest();
+            await Hold(10);
+        }
+        Check(main.AboardShip, "and the wheel again");
 
         // ---- a barren world ----
         Beside(cinder);

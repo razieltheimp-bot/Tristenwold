@@ -64,6 +64,52 @@ public sealed class VoidBook
     /// <summary>Whether they've raised an orbital colony over the home world, and the day its takings were last counted.</summary>
     public bool Orbital { get; set; }
     public int OrbitalCounted { get; set; }
+    /// <summary>The reavers' hulks this hero has beaten, and the day each was.</summary>
+    public Dictionary<string, int> Reaved { get; set; } = [];
+}
+
+/// <summary>A reavers' hulk adrift in the dark: a dead ship with a nest of raiders' fighters in her.</summary>
+public sealed record Hulk(string Id, string Name, double X, double Y, double Z, int Level)
+{
+    public double DistanceTo(double x, double y, double z) => Math.Sqrt((X - x) * (X - x) + (Y - y) * (Y - y) + (Z - z) * (Z - z));
+    /// <summary>How many fighters she puts out: three near home, more the further out, never more than eight.</summary>
+    public int Reavers => Math.Clamp(3 + (Level - TheVoid.BaseLevel) / 5, 3, 8);
+}
+
+/// <summary>
+/// Fighting in the dark. Reavers' hulks drift out there, and leave a ship alone unless she closes with one on purpose.
+/// A sloop is small enough to be her own fighter: she's fought from her wheel, and there's no getting up from it out
+/// there. A pinnace carries two fighters slung at her sides and a galleon four: they cast off to do her fighting, and
+/// come back to their bays when it's done (or when they're too shot up to go on).
+/// </summary>
+public static class Reaving
+{
+    /// <summary>A hulk beaten has a new crew this many days on.</summary>
+    public const int Back = 5;
+    /// <summary>How close a ship has to be to close with a hulk; and how far off she's left it astern.</summary>
+    public const double HailWithin = 450, LeftAstern = 1400;
+    /// <summary>The lowest a ship's hull is ever shot down to: reavers want her hold, not her wreck.</summary>
+    public const double HullFloor = 10;
+
+    public static int FightersFor(ShipSize size) => size switch { ShipSize.Small => 0, ShipSize.Medium => 2, _ => 4 };
+    /// <summary>Whether there's deck enough to get up from the wheel and walk about, out in the dark.</summary>
+    public static bool WalksAbout(ShipSize size) => size != ShipSize.Small;
+
+    public static double ReaverHull(int level) => 80 + 2 * level;
+    public static double ReaverShot(int level) => 5 + level / 5.0;
+    public static double FighterHull(int heroLevel) => 120 + 3 * heroLevel;
+    public static double FighterShot(int heroLevel) => 10 + heroLevel / 2.0;
+    /// <summary>A sloop's bow chasers, laid by the hero at her wheel.</summary>
+    public static double ChaserShot(int heroLevel) => FighterShot(heroLevel) * 1.5;
+
+    /// <summary>What's in a beaten hulk's hold.</summary>
+    public static (int Crowns, (string Id, int N)[] Items) Prize(Hulk h, int day)
+    {
+        var rng = new Rng(Noise.Hash(0x9A12E, WorldGen.StableHash(h.Id), day / Back));
+        return (h.Reavers * (500 + h.Level * 12) + rng.Next(600), [("star_metal", 1 + h.Reavers / 3), .. rng.Chance(0.5) ? new[] { ("void_relic", 1) } : []]);
+    }
+
+    public static int Xp(Hulk h) => h.Reavers * (60 + h.Level * 4);
 }
 
 /// <summary>
@@ -138,6 +184,39 @@ public static class TheVoid
             for (var j = j0; j <= j1; j++)
                 for (var k = k0; k <= k1; k++)
                     if (In(i, j, k) is { } w && w.DistanceTo(x, y, z) <= radius + w.Radius) yield return w;
+    }
+
+    /// <summary>The reavers' hulk that can be seen from the home world's neighbours: the first anyone meets.</summary>
+    public static readonly Hulk NearHulk = new("hulk:near", "the Gallows Light", 300, 1700, 2300, BaseLevel);
+
+    /// <summary>The reavers' hulk adrift in one cube of the dark, if there's one: well clear of any world there.</summary>
+    public static Hulk? HulkIn(long i, long j, long k)
+    {
+        if (i == 0 && j == 0 && k == 0) return null;
+        var rng = new Rng(Noise.Hash(0x4EA7E, i, j, k));
+        if (!rng.Chance(0.4)) return null;
+        var world = In(i, j, k);
+        for (var tries = 0; tries < 6; tries++)
+        {
+            var (x, y, z) = (i * Sector + (rng.NextDouble() * 2 - 1) * (Sector / 2 - 300), j * Sector + (rng.NextDouble() * 2 - 1) * (Sector / 2 - 300), k * Sector + (rng.NextDouble() * 2 - 1) * (Sector / 2 - 300));
+            if (world is not null && world.DistanceTo(x, y, z) < world.Radius + 900) continue;
+            string[] names = ["the Black Lantern", "the Widow's Share", "the Rust Crown", "the Long Hunger", "the Hanged Star", "the Bone Tithe", "the Last Mercy", "the Cold Purse", "the Gutted Saint", "the Ninth Knot"];
+            return new($"hulk:{i}:{j}:{k}", names[rng.Next(names.Length)], x, y, z, LevelAt(x, y, z));
+        }
+        return null;
+    }
+
+    /// <summary>Every reavers' hulk within reach of a point in the dark.</summary>
+    public static IEnumerable<Hulk> HulksNear(double x, double y, double z, double radius)
+    {
+        if (NearHulk.DistanceTo(x, y, z) <= radius) yield return NearHulk;
+        var (i0, i1) = (Cell(x - radius), Cell(x + radius));
+        var (j0, j1) = (Cell(y - radius), Cell(y + radius));
+        var (k0, k1) = (Cell(z - radius), Cell(z + radius));
+        for (var i = i0; i <= i1; i++)
+            for (var j = j0; j <= j1; j++)
+                for (var k = k0; k <= k1; k++)
+                    if (HulkIn(i, j, k) is { } h && h.DistanceTo(x, y, z) <= radius) yield return h;
     }
 
     /// <summary>A world by its id, wherever it is.</summary>

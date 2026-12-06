@@ -20,6 +20,8 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         var (p, w) = (main.PlayerNode, main.World);
         await Frames(60);
         if (OS.GetCmdlineUserArgs().Contains("--meadow")) { await Meadows(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--beyond-sea")) { await BeyondSea(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--beyond-void")) { await BeyondVoid(); return; }
         if (dragon is not null) { await Dragon(dragon); return; }
         if (skirmish) { await Skirmish(); return; }
         if (raid) { await Raid(); return; }

@@ -924,7 +924,7 @@ public partial class Main : Node3D
         }
         if (Keys.Pressed("save")) _ = SaveNow(announce: true);
         if (Keys.Pressed("game_menu")) Back();
-        if (Keys.Pressed("first_person")) ToggleView();
+        if (Keys.Pressed("first_person")) { if (AboardShip) ToggleHelmView(); else ToggleView(); }
         if (Keys.Pressed("menu")) _hud.ToggleWindow();
         if (Keys.Pressed("map")) _hud.ToggleMap();
         if (Keys.Pressed("journal"))
@@ -946,7 +946,7 @@ public partial class Main : Node3D
         TendVoid(delta);
         _hud.FightReady(_drawn && !_player.Downed);
         if (Keys.Pressed("summon") && !_hud.Talking) CallSummon();
-        if (Keys.Pressed("ride")) ToggleRide();
+        if (Keys.Pressed("ride")) { if (AboardShip) ToggleHelmView(); else ToggleRide(); } // V: ride or dismount; at a ship's wheel, swap the view
         if (Keys.Pressed("rest") && !_tracker.InFight) Rest();
         var status = _client is null ? "alone" : $"{_player.Company} | {_client.Status}{(_client.Status != ClientStatus.Connected && _client.LastError is { } err ? $" ({err})" : "")}";
         _hud.InFight = _tracker.InFight;

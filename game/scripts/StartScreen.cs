@@ -412,6 +412,7 @@ public partial class StartScreen : CanvasLayer
         _quality.Selected = (int)(Enum.TryParse<Graphics.Quality>(_settings.GetValueOrDefault("quality", ""), out var q) ? q : Graphics.Default);
         _realistic.SetPressedNoSignal(Humans.Realistic = _settings.GetValueOrDefault("realisticPeople") == "true");
         _firstPerson.SetPressedNoSignal(Player.FirstPersonWanted = _settings.GetValueOrDefault("firstPerson") == "true");
+        Main.HelmEyes = _settings.GetValueOrDefault("helmEyes") == "true";
         _arrowSteer.SetPressedNoSignal(Player.ArrowSteer = _settings.GetValueOrDefault("arrowSteer") == "true");
         Relook();
         _token = _settings.GetValueOrDefault("token");
@@ -427,6 +428,7 @@ public partial class StartScreen : CanvasLayer
         _settings["quality"] = ((Graphics.Quality)_quality.Selected).ToString();
         _settings["realisticPeople"] = Humans.Realistic ? "true" : "false";
         _settings["firstPerson"] = Player.FirstPersonWanted ? "true" : "false";
+        _settings["helmEyes"] = Main.HelmEyes ? "true" : "false";
         _settings["arrowSteer"] = Player.ArrowSteer ? "true" : "false";
         if (_token is null) _settings.Remove("token"); else _settings["token"] = _token;
         using var file = Godot.FileAccess.Open(SettingsPath, Godot.FileAccess.ModeFlags.Write);

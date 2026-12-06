@@ -1,0 +1,312 @@
+using Godot;
+using Tristinwold.Gameplay;
+using Tristinwold.World;
+
+namespace Tristinwold.Game;
+
+/// <summary>
+/// Pictures of what's past the edge of the map, for looking at without playing:
+///   --shots dir --beyond-sea   the helm's two views, a sea trench, the Sunken Gate, the Elderwild and its great beasts
+///   --shots dir --beyond-void  the dark between the worlds: the ship and her fighters, her deck, a reavers' hulk and a
+///                              fight, a living world's ground, an imperial seat, and an orbital colony outside and in
+/// </summary>
+public partial class Shots
+{
+    /// <summary>Whatever would kill the hero taking the picture stands still for it instead.</summary>
+    static void Still(IEnumerable<Enemy> foes)
+    {
+        foreach (var e in foes.Where(e => GodotObject.IsInstanceValid(e))) e.ProcessMode = ProcessModeEnum.Disabled;
+    }
+
+    async Task BeyondSea()
+    {
+        var (p, sea, world) = (main.PlayerNode, main.Sea, main.World);
+        var cam = new Camera3D { Far = 3000 };
+        main.AddChild(cam);
+        async Task Wait(int frames)
+        {
+            for (var i = 0; i < frames; i++) { if (!p.Downed) p.Stats.Heal(1e9); await Frames(1); }
+        }
+        async Task Seen(string name, Vector3 eye, Vector3 look)
+        {
+            cam.GlobalPosition = eye;
+            cam.LookAt(look, Vector3.Up);
+            cam.MakeCurrent();
+            await Wait(20);
+            await Shot(name);
+            p.Camera.MakeCurrent();
+        }
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Dives, sea.Fuel) = (true, "the Wren", ShipSize.Large, 100, null, true, true, true, 5000);
+        (sea.ShipX, sea.ShipZ) = (Main.ShipBerth.X, Main.ShipBerth.Z);
+        Main.HelmEyes = false;
+        p.GlobalPosition = new Vector3(138, 2, 0);
+        await Wait(40);
+        main.BoardVesselForTest();
+        if (main.VesselNode is not { } ship) { GetTree().Quit(); return; }
+        // Out of the cove a little, so there's water ahead of her.
+        Input.ActionPress("move_forward");
+        await Wait(240);
+        Input.ActionRelease("move_forward");
+        await Wait(30);
+        await Shot("01-helm-behind-her-stern");
+        main.ToggleHelmViewForTest();
+        await Wait(30);
+        await Shot("02-helm-own-eyes-V");
+        main.ToggleHelmViewForTest();
+
+        // The deep water, and down.
+        Vector3? found = null;
+        for (var ring = 2700f; ring < 5600 && found is null; ring += 150)
+            for (var a = 0; a < 64 && found is null; a++)
+            {
+                var at = new Vector3(Mathf.Cos(a * Mathf.Tau / 64) * ring, 0, Mathf.Sin(a * Mathf.Tau / 64) * ring);
+                if (DeepSea.Deep(at.X, at.Z) >= 0.999 && world.Height(at.X, at.Z) < DeepSea.Floor + 25) found = at;
+            }
+        if (found is null) { GD.Print("no deep water found"); GetTree().Quit(); return; }
+        var deep = found.Value with { Y = (float)WorldGen.WaterLevel };
+        main.TerrainNode.EnsureAround(deep, 1);
+        ship.GlobalPosition = deep;
+        ship.Rotation = Vector3.Zero;
+        ship.Halt();
+        await Wait(90);
+        await Shot("03-deep-water-from-the-helm");
+        main.TryDiveForTest();
+        await Wait(90);
+        if (main.IndoorsNode is { } trench)
+        {
+            Still(main.TrenchFoesForTest);
+            await Shot("04-sea-trench-by-the-pool");
+            var pool = main.TrenchPoolForTest;
+            await Seen("05-sea-trench-the-pool-and-the-ship", pool + new Vector3(16, 9, 18), pool + Vector3.Up * 2);
+            var gate = main.TrenchGateForTest;
+            p.GlobalPosition = gate + new Vector3(0, 1, 16);
+            await Wait(60);
+            await Seen("06-the-sunken-gate-and-its-warden", gate + new Vector3(9, 5, 22), gate + Vector3.Up * 4);
+            GD.Print($"chests {main.TrenchChestsForTest.Count}");
+            if (main.TrenchChestsForTest.Count > 0)
+            {
+                var chest = main.TrenchChestsForTest[0].At;
+                p.GlobalPosition = chest + new Vector3(2, 1, 3);
+                await Wait(60);
+                await Seen("07-a-sea-chest-in-the-trench", chest + new Vector3(5, 3.5f, 7), chest + Vector3.Up);
+            }
+            p.GlobalPosition = gate + new Vector3(0, 1, 8);
+            await Wait(20);
+            GD.Print($"warden {main.GateWardenForTest is not null}");
+            if (main.GateWardenForTest is { } warden) { main.DeepSlainForTest(warden); warden.QueueFree(); }
+            await Wait(20);
+            GD.Print($"gate: {main.DeepSeaActionForTest(gate + new Vector3(0, 0, 5))?.Verb}");
+            main.DeepSeaActionForTest(gate + new Vector3(0, 0, 5))?.Act();
+            GD.Print("through");
+            await Wait(120);
+            GD.Print($"out at {p.GlobalPosition}");
+        }
+        // The Elderwild: the shore, a herd of the great beasts, and the dinosaurs in a row with the hero for scale.
+        var here = p.GlobalPosition;
+        if (Elderwild.Inside(here.X, here.Z))
+        {
+            await Shot("08-elderwild-the-first-shore");
+            await Seen("09-elderwild-the-gate-s-twin", main.ElderGateForTest + new Vector3(12, 6, 20), main.ElderGateForTest + Vector3.Up * 4);
+            Herd? herd = null;
+            for (var south = 300; south < 4000 && herd is null; south += 150)
+                herd = Wildlife.Near(world, here.X, here.Z + south, 120).FirstOrDefault(h => Elderwild.Great(h.KindId) && world.Height(h.X, h.Z) > WorldGen.WaterLevel + 1);
+            if (herd is not null)
+            {
+                await Go(new Vector3((float)herd.X + 26, 0, (float)herd.Z), 1);
+                for (var i = 0; i < 150; i++) { Still(main.WildsNode.Creatures); await Wait(1); }
+                var beast = main.WildsNode.Creatures.Where(e => e.State != EnemyState.Dead && Elderwild.Great(e.Kind.Id)).MinBy(e => e.GlobalPosition.DistanceTo(p.GlobalPosition));
+                if (beast is not null)
+                {
+                    p.Face(beast.GlobalPosition);
+                    await Wait(20);
+                    await Shot($"10-elderwild-a-herd-{herd.KindId}");
+                    await Seen($"11-elderwild-{beast.Kind.Id}-close", beast.GlobalPosition + new Vector3(9, 4, 12), beast.GlobalPosition + Vector3.Up * 2.5f);
+                }
+            }
+            var row = p.GlobalPosition + new Vector3(60, 0, 0);
+            main.TerrainNode.EnsureAround(row, 1);
+            var n = 0;
+            foreach (var kind in Elderwild.Saurians.Order())
+            {
+                var body = Body.For(kind);
+                main.AddChild(body);
+                var at = row + new Vector3(n++ * 13, 0, 0);
+                body.GlobalPosition = at with { Y = City.FloorAt(at) };
+            }
+            var mid = row + new Vector3((n - 1) * 6.5f, 0, 0);
+            p.GlobalPosition = (row + new Vector3(-5, 0, 2)) with { Y = City.FloorAt(row) + 1 };
+            await Wait(60);
+            await Seen("12-elderwild-the-dinosaurs-and-a-hero-for-scale", mid + new Vector3(0, City.FloorAt(mid) + 11, 46), mid + new Vector3(0, City.FloorAt(mid) + 3, 0));
+            n = 0;
+            var grown = row + new Vector3(0, 0, -60);
+            main.TerrainNode.EnsureAround(grown, 1);
+            foreach (var kind in Elderwild.Grown.Keys.Order())
+            {
+                var body = Body.For(kind);
+                main.AddChild(body);
+                var at = grown + new Vector3(n++ * 11, 0, 0);
+                body.GlobalPosition = at with { Y = City.FloorAt(at) };
+            }
+            var midGrown = grown + new Vector3((n - 1) * 5.5f, 0, 0);
+            p.GlobalPosition = (grown + new Vector3(-5, 0, 2)) with { Y = City.FloorAt(grown) + 1 };
+            await Wait(60);
+            await Seen("13-elderwild-the-giant-animals-and-a-hero-for-scale", midGrown + new Vector3(0, City.FloorAt(midGrown) + 10, 44), midGrown + new Vector3(0, City.FloorAt(midGrown) + 2.5f, 0));
+        }
+        GetTree().Quit();
+    }
+
+    async Task BeyondVoid()
+    {
+        var (p, sea) = (main.PlayerNode, main.Sea);
+        var book = main.VoidBookForTest;
+        var cam = new Camera3D { Far = 3000 };
+        main.AddChild(cam);
+        async Task Wait(int frames)
+        {
+            for (var i = 0; i < frames; i++) { if (!p.Downed) p.Stats.Heal(1e9); await Frames(1); }
+        }
+        async Task Seen(string name, Vector3 eye, Vector3 look)
+        {
+            cam.GlobalPosition = eye;
+            cam.LookAt(look, Vector3.Up);
+            cam.MakeCurrent();
+            await Wait(12);
+            await Shot(name);
+            p.Camera.MakeCurrent();
+        }
+        void At(double x, double y, double z)
+        {
+            (book.X, book.Y, book.Z) = (x, y, z);
+            main.TendVoidForTest();
+            main.TendVoidForTest();
+        }
+        async Task Up()
+        {
+            main.VoidActionForTest(main.StarShipForTest + new Vector3(8, 0, 0))?.Act();
+            await Wait(40);
+        }
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Voids, sea.Fuel) = (true, "the Wren", ShipSize.Large, 100, null, true, true, true, 5000);
+        (sea.ShipX, sea.ShipZ) = (Main.ShipBerth.X, Main.ShipBerth.Z);
+        Main.HelmEyes = false;
+        book.Reaved.Clear();
+        p.GlobalPosition = new Vector3(138, 2, 0);
+        await Wait(40);
+        main.BoardVesselForTest();
+        main.TryAscendForTest();
+        await Wait(60);
+        if (!main.InVoid || main.VesselNode is not { } ship) { GD.Print("not in the void"); GetTree().Quit(); return; }
+        Vector3 Ship(float x, float y, float z) => ship.GlobalPosition + ship.GlobalTransform.Basis * new Vector3(x, y, z);
+
+        // Home ahead of her, from the wheel; then her fighters at her sides, and her deck walked.
+        ship.Rotation = Vector3.Zero;
+        At(0, 260, 2500);
+        p.LookToward(0, OwnVessel.HelmPitch);
+        await Wait(60);
+        await Shot("20-the-dark-home-from-the-helm");
+        await Seen("21-the-dark-her-fighters-at-her-sides", Ship(15, 7, 11), Ship(0, 3, -1));
+        await Seen("22-the-dark-the-ship-and-home", Ship(-22, 9, 30), Ship(0, 4, -20));
+        main.LeaveWheelForTest();
+        await Wait(40);
+        p.GlobalPosition = ship.DeckSpot;
+        p.LookToward(0.5f, -0.15f);
+        await Wait(60);
+        await Shot("23-the-dark-walking-her-deck");
+        p.GlobalPosition = ship.BesideWheel;
+        await Wait(20);
+        main.BoardVesselForTest();
+        await Wait(20);
+
+        // A neighbour world from close by.
+        var verdance = TheVoid.Neighbours[1];
+        At(verdance.X, verdance.Y + 60, verdance.Z + verdance.Radius + 700);
+        p.LookToward(0, OwnVessel.HelmPitch);
+        await Wait(60);
+        await Shot("24-the-dark-verdance-ahead");
+
+        // The reavers' hulk, and a fight.
+        var hulk = TheVoid.NearHulk;
+        At(hulk.X, hulk.Y + 10, hulk.Z + 330);
+        await Wait(60);
+        await Shot("25-the-dark-a-reavers-hulk");
+        main.VoidHelmActionForTest()?.Act();
+        await Wait(150);
+        await Shot("26-the-dark-fighters-away");
+        for (var i = 0; i < 3; i++)
+        {
+            await Wait(140);
+            var mark = main.FighterAtForTest(i) ?? Ship(0, 6, -60);
+            await Seen($"27-the-dark-the-fight-{i + 1}", Ship(-16, 10, 24), mark);
+        }
+        main.LeaveWheelForTest();
+        await Wait(30);
+        p.GlobalPosition = ship.DeckSpot;
+        p.LookToward(0.3f, 0.2f);
+        await Wait(90);
+        await Shot("28-the-dark-watching-the-fight-from-her-deck");
+        p.GlobalPosition = ship.BesideWheel;
+        await Wait(20);
+        main.BoardVesselForTest();
+        main.WeakenReaversForTest();
+        for (var i = 0; i < 1500 && main.ReavingForTest.On; i++) await Wait(1);
+        await Wait(30);
+
+        // A living world's ground.
+        At(verdance.X, verdance.Y + verdance.Radius + 120, verdance.Z);
+        main.VoidHelmActionForTest()?.Act();
+        await Wait(10);
+        Still(main.StarFoesForTest);
+        await Wait(110);
+        await Shot("30-verdance-set-down");
+        var heart = main.StarHeartForTest;
+        p.GlobalPosition = heart + new Vector3(0, 1, 16);
+        await Wait(60);
+        await Seen("31-verdance-the-people-and-their-elder", heart + new Vector3(10, 7, 30), heart + Vector3.Up * 2);
+        if (main.StarFoesForTest.FirstOrDefault(e => GodotObject.IsInstanceValid(e) && e.State != EnemyState.Dead) is { } foe)
+        {
+            p.GlobalPosition = foe.GlobalPosition + new Vector3(0, 1, 14);
+            await Wait(40);
+            await Seen($"32-verdance-{foe.Kind.Id}", foe.GlobalPosition + new Vector3(6, 3, 9), foe.GlobalPosition + Vector3.Up * 1.5f);
+        }
+        p.GlobalPosition = main.StarShipForTest + new Vector3(11, 1, 0);
+        await Wait(20);
+        await Up();
+
+        // A dead world.
+        var cinder = TheVoid.Neighbours[0];
+        At(cinder.X, cinder.Y + cinder.Radius + 120, cinder.Z);
+        main.VoidHelmActionForTest()?.Act();
+        await Wait(10);
+        Still(main.StarFoesForTest);
+        await Wait(110);
+        await Shot("33-cinder-a-barren-waste");
+        await Up();
+
+        // An empire's seat.
+        var lumen = TheVoid.Neighbours[3];
+        At(lumen.X, lumen.Y + lumen.Radius + 120, lumen.Z);
+        main.VoidHelmActionForTest()?.Act();
+        await Wait(120);
+        heart = main.StarHeartForTest;
+        p.GlobalPosition = heart + new Vector3(0, 1, 10);
+        await Wait(60);
+        await Seen("34-the-lumen-seat-the-legions-drawn-up", heart + new Vector3(8, 9, 22), heart + new Vector3(0, 5, -80));
+        p.GlobalPosition = main.StarShipForTest + new Vector3(11, 1, 0);
+        await Wait(20);
+        await Up();
+
+        // An orbital colony, outside and in.
+        book.Orbital = true;
+        var ring = Main.OrbitalAtForTest(p.Company);
+        ship.Rotation = Vector3.Zero;
+        At(ring.X, ring.Y + 25, ring.Z + 135);
+        p.LookToward(0, OwnVessel.HelmPitch);
+        await Wait(90);
+        await Shot("35-the-orbital-colony-from-the-helm");
+        main.VoidHelmActionForTest()?.Act();
+        await Wait(120);
+        await Shot("36-the-orbital-colony-inside");
+        var desk = main.OrbitalDeskForTest;
+        await Seen("37-the-orbital-colony-the-steward-s-desk", desk + new Vector3(4, 3, 8), desk + Vector3.Up * 1.2f);
+        GetTree().Quit();
+    }
+}

@@ -196,6 +196,15 @@ public partial class Player : Fighter
         Velocity = Vector3.Zero;
     }
 
+    /// <summary>At a wheel already: through their own eyes (null), or seen from behind and above.</summary>
+    public void SeatView((float Back, float Up)? behind)
+    {
+        if (Seat is null) return;
+        (_arm.SpringLength, _arm.Position) = behind is { } b ? (b.Back, new Vector3(0, b.Up, 0)) : (0, Vector3.Zero);
+        SeenSeated = behind is not null;
+        Figure.Visible = SeenSeated;
+    }
+
     /// <summary>Sat (or stood at a wheel) where the camera's behind them, and they can be seen.</summary>
     public bool SeenSeated { get; private set; }
 

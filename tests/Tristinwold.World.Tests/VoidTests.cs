@@ -104,4 +104,62 @@ public class VoidTests
             Assert.All(TheVoid.Dwellers(kind), id => Assert.NotNull(Tristinwold.Gameplay.Bestiary.Get(id)));
         Assert.NotNull(Tristinwold.Gameplay.Bestiary.Get(TheVoid.Legate));
     }
+
+    [Fact]
+    public void A_reavers_hulk_drifts_near_home_and_there_s_no_end_of_them_further_out()
+    {
+        var near = TheVoid.NearHulk;
+        Assert.True(near.DistanceTo(0, 0, 0) > TheVoid.HomeRadius + 1000);
+        Assert.All(TheVoid.Neighbours, n => Assert.True(n.DistanceTo(near.X, near.Y, near.Z) > n.Radius + 900, $"clear of {n.Name}"));
+        Assert.Contains(near, TheVoid.HulksNear(0, TheVoid.HomeRadius + 160, 0, 16_000));
+        Assert.Equal(3, near.Reavers);
+        Assert.Null(TheVoid.HulkIn(0, 0, 0));
+        foreach (var (x, y, z) in new[] { (40_000.0, -12_000.0, 9_000.0), (-3e6, 2e6, 5e6) })
+        {
+            var there = TheVoid.HulksNear(x, y, z, 16_000).ToList();
+            Assert.NotEmpty(there);
+            Assert.Equal(there.Select(h => (h.Id, h.Name, h.X, h.Level)), TheVoid.HulksNear(x, y, z, 16_000).Select(h => (h.Id, h.Name, h.X, h.Level)));
+            Assert.Equal(there.Count, there.Select(h => h.Id).Distinct().Count());
+            foreach (var h in there)
+            {
+                Assert.InRange(h.Reavers, 3, 8);
+                Assert.Equal(TheVoid.LevelAt(h.X, h.Y, h.Z), h.Level);
+                // Never on top of a world.
+                Assert.All(TheVoid.Near(h.X, h.Y, h.Z, 3000), w => Assert.True(w.DistanceTo(h.X, h.Y, h.Z) > w.Radius + 500, $"{h.Name} is clear of {w.Name}"));
+            }
+        }
+        // Further out they put out more fighters, up to eight.
+        Assert.True(new Hulk("h", "h", 0, 0, 0, TheVoid.BaseLevel + 10).Reavers > near.Reavers);
+        Assert.Equal(8, new Hulk("h", "h", 0, 0, 0, TheVoid.BaseLevel + 500).Reavers);
+    }
+
+    [Fact]
+    public void A_sloop_is_her_own_fighter_and_bigger_ships_carry_theirs()
+    {
+        Assert.Equal(0, Reaving.FightersFor(ShipSize.Small));
+        Assert.Equal(2, Reaving.FightersFor(ShipSize.Medium));
+        Assert.Equal(4, Reaving.FightersFor(ShipSize.Large));
+        Assert.False(Reaving.WalksAbout(ShipSize.Small));
+        Assert.True(Reaving.WalksAbout(ShipSize.Medium) && Reaving.WalksAbout(ShipSize.Large));
+        // A hero fit to be out there has the better of a reaver, craft for craft; and a sloop's chasers hit harder than a fighter's guns.
+        var level = TheVoid.BaseLevel;
+        Assert.True(Reaving.FighterHull(level) > Reaving.ReaverHull(level));
+        Assert.True(Reaving.FighterShot(level) > Reaving.ReaverShot(level));
+        Assert.True(Reaving.ChaserShot(level) > Reaving.FighterShot(level));
+        Assert.True(Reaving.ReaverHull(level + 30) > Reaving.ReaverHull(level));
+    }
+
+    [Fact]
+    public void A_beaten_hulk_pays_a_prize_and_more_for_a_bigger_nest()
+    {
+        var near = TheVoid.NearHulk;
+        var (crowns, items) = Reaving.Prize(near, 12);
+        Assert.True(crowns >= near.Reavers * 500);
+        Assert.Contains(items, i => i.Id == "star_metal" && i.N >= 1);
+        Assert.Equal((crowns, items.Length), (Reaving.Prize(near, 12).Crowns, Reaving.Prize(near, 12).Items.Length));
+        var far = new Hulk("far", "far", 0, 0, 0, TheVoid.BaseLevel + 25);
+        Assert.True(Reaving.Prize(far, 12).Crowns > crowns + 2000);
+        Assert.True(Reaving.Xp(far) > Reaving.Xp(near));
+        Assert.True(Reaving.Back > 0 && Reaving.HullFloor > 0 && Reaving.LeftAstern > Reaving.HailWithin);
+    }
 }

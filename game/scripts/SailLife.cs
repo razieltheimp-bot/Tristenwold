@@ -57,6 +57,7 @@ public partial class Main
     {
         if (!_sea.OwnShip) { _vessel?.QueueFree(); _vessel = null; return; }
         if (_vessel is { Aboard: true }) return;
+        if (InVoid && _vessel is not null) return; // out in the dark she's all there is to stand on, wheel in hand or not
         var at = new Vector3((float)_sea.ShipX, 0, (float)_sea.ShipZ);
         var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 300 && _indoors is null && _cave is null && _atSea is null;
         if (!near || at == ShipBerth && _sea.Voyage is not null) { _vessel?.QueueFree(); _vessel = null; return; }
@@ -70,7 +71,10 @@ public partial class Main
     (string Verb, Action Act)? VesselAction(Vector3 pos)
     {
         if (_vessel is not { Aboard: false } ship) return null;
-        if (ship.OnDeck(pos)) return pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel) : ("step ashore", LeaveVessel);
+        if (ship.OnDeck(pos))
+            return pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel)
+                : InVoid ? null // nothing past her rail out there
+                : ("step ashore", LeaveVessel);
         if (pos.DistanceTo(ship.GlobalPosition with { Y = pos.Y }) > 9) return null;
         return ($"go aboard {_sea.ShipName}", GoAboard);
     }
@@ -125,14 +129,17 @@ public partial class Main
     void LeaveWheel()
     {
         if (_vessel is not { } ship) return;
-        if (InVoid) { _hud.Toast("Not out here: there's nothing past her rail but the dark. Keep the wheel, and set her down by a world (C).", 5); return; }
+        // Out in the dark a sloop is all wheel and no deck: she's her own fighter. Anything bigger can be walked about.
+        if (InVoid && !Reaving.WalksAbout(_sea.Size)) { _hud.Toast($"Not out here: a sloop's a one-seat fighter in the dark, and {_sea.ShipName} wants a hand on her wheel. A pinnace or a galleon has deck to walk. Set her down by a world (C).", 6); return; }
         ship.Aboard = false;
         ship.Halt();
-        (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z);
+        if (!InVoid) (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z);
         _player.StandUp(ship.BesideWheel);
         CrewAtEase();
         ShipShopUnderWay(false);
-        _hud.Toast($"You let go of the wheel and {_sea.ShipName} drifts to a stop. Walk about her deck; E at the wheel to take her again, or at the rail to step ashore.", 6);
+        _hud.Toast(InVoid
+            ? $"You let go of the wheel and {_sea.ShipName} hangs where she is, with the stars all round her. Walk about her deck; E at the wheel to take her again."
+            : $"You let go of the wheel and {_sea.ShipName} drifts to a stop. Walk about her deck; E at the wheel to take her again, or at the rail to step ashore.", 6);
         Save();
     }
 
@@ -143,9 +150,10 @@ public partial class Main
         ship.Aboard = true;
         ShipShopUnderWay(true); // the shop aboard shuts while she sails
         // At the wheel she's seen from behind and above her stern, the hero standing at it: the whole of her, and the water ahead under her sail.
-        _player.SitAt(() => ship.HelmAt, behind: OwnVessel.HelmView);
-        _player.LookToward(ship.Rotation.Y, OwnVessel.HelmPitch);
-        _hud.Toast($"At {_sea.ShipName}'s wheel. W and S for the sails, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down: with fire in her she flies anywhere" : "")}. Whatever you come close to is found. E to let go of the wheel and walk her deck.", 10);
+        // V at the wheel swaps that for the hero's own eyes, and back.
+        _player.SitAt(() => ship.HelmAt, behind: HelmEyes ? null : OwnVessel.HelmView);
+        _player.LookToward(ship.Rotation.Y, HelmEyes ? 0 : OwnVessel.HelmPitch);
+        _hud.Toast($"At {_sea.ShipName}'s wheel. W and S for the sails, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down: with fire in her she flies anywhere" : "")}. Whatever you come close to is found. V swaps the view between your own eyes and behind her stern. E to let go of the wheel and walk her deck.", 10);
     }
 
     /// <summary>Ashore, if there's a shore or a pier to step onto close by; she waits where she is.</summary>
@@ -502,10 +510,10 @@ public partial class OwnVessel(Main main) : Node3D
         if (forward && main.Sea.Steam && main.Sea.Fuel > 0) main.Sea.Fuel = Math.Max(0, main.Sea.Fuel - delta);
         _speed = Mathf.Clamp(_speed + (forward ? 5 : back ? -6 : -0.6f) * d, -2, most); // like a wagon's box: W pushes her on, S pulls her up
         Rotation += new Vector3(0, turn * d * 0.7f, 0); // and A and D put her wherever you like
-        if (main.PlayerNode is { SeenSeated: true } helm)
+        if (main.PlayerNode is { Seat: not null } helm)
         {
             helm.RotateY(turn * d * 0.7f); // the view comes round with her (the mouse still looks about)
-            helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0); // and the hero faces her bow, hands on the wheel
+            if (helm.SeenSeated) helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0); // and the hero faces her bow, hands on the wheel
         }
         _spin = turn != 0 ? Mathf.Clamp(_spin + turn * d * 3, -2.5f, 2.5f) : Mathf.MoveToward(_spin, 0, d * 1.5f);
         if (_wheel is not null) _wheel.Rotation = new Vector3(0, 0, _spin); // the wheel goes round under your hands
@@ -550,10 +558,10 @@ public partial class OwnVessel(Main main) : Node3D
         _speed = Mathf.Clamp(_speed + (forward ? 70 : back ? -90 : _speed > 0 ? -22 : 22) * d, -25, Main.VoidSpeed);
         if (!forward && !back && Mathf.Abs(_speed) < 1) _speed = 0;
         Rotation = new Vector3(0, Rotation.Y + turn * d * 0.7f, 0);
-        if (main.PlayerNode is { SeenSeated: true } helm)
+        if (main.PlayerNode is { Seat: not null } helm)
         {
             helm.RotateY(turn * d * 0.7f);
-            helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0);
+            if (helm.SeenSeated) helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0);
         }
         _spin = turn != 0 ? Mathf.Clamp(_spin + turn * d * 3, -2.5f, 2.5f) : Mathf.MoveToward(_spin, 0, d * 1.5f);
         if (_wheel is not null) _wheel.Rotation = new Vector3(0, 0, _spin);

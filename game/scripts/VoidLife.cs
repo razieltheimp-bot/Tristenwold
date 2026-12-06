@@ -46,7 +46,7 @@ public partial class Main
     /// <summary>Where a hero's orbital colony hangs, in the dark: close by the home world, each in its own place.</summary>
     static Vector3 OrbitalAt(string owner)
     {
-        var a = (float)(Tristinwold.World.Noise.Hash(0x0B17, owner.GetHashCode(StringComparison.Ordinal)) % 6283) / 1000f;
+        var a = (float)(Tristinwold.World.Noise.Hash(0x0B17, WorldGen.StableHash(owner)) % 6283) / 1000f;
         var reach = (float)TheVoid.HomeRadius + 420;
         return new Vector3(Mathf.Cos(a) * reach, 260, Mathf.Sin(a) * reach);
     }
@@ -135,8 +135,10 @@ public partial class Main
     (string Verb, Action Act)? VoidHelmAction()
     {
         if (!InVoid) return null;
+        if (InReaveFight) return ("break off from the fight", () => BreakOff($"You put {_sea.ShipName}'s helm over and leave the reavers astern. They don't follow."));
         return _voidNear switch
         {
+            { } hulk when _voidHulks.TryGetValue(hulk, out var h) => ($"close with {h.Hulk.Name} and fight her reavers", () => StartReaving(h.Hulk)),
             "home" => ("take her back down into the sky", () => VoidSetDown()),
             "orbital" => ("put in at your orbital colony", () => VoidSetDown()),
             { } id when _voidWorlds.TryGetValue(id, out var w) => ($"set her down on {w.World.Name}", () => VoidSetDown()),
@@ -396,14 +398,18 @@ public partial class Main
             _voidNear = home < TheVoid.HomeRadius + TheVoid.LandWithin ? "home"
                 : book.Orbital && here.DistanceTo(OrbitalAt(_player.Company)) < 150 ? "orbital"
                 : nearest is not null && nearest.DistanceTo(book.X, book.Y, book.Z) < nearest.Radius + TheVoid.LandWithin ? nearest.Id : null;
+            // A reavers' hulk close by, if there's nothing to set down on: hers to close with or leave alone.
+            var hulk = _voidNear is null ? HulkInReach() : null;
+            if (hulk is not null) _voidNear = hulk.Id;
             var prompt = _voidNear switch
             {
+                not null when hulk is not null => $"E: close with {hulk.Name} and fight her reavers ({hulk.Reavers} fighters, level {hulk.Level}). They stay in her unless you do.",
                 "home" => "C (or E): take her back down into the sky",
                 "orbital" => "C (or E): put in at your orbital colony",
                 { } id when _voidWorlds.TryGetValue(id, out var w) => $"C (or E): set her down on {w.World.Name}",
                 _ => nearest is null ? "Nothing in sight but home. Out past it there are more." : $"Nearest: {nearest.Name}, {nearest.What}, {Math.Max(0, nearest.DistanceTo(book.X, book.Y, book.Z) - nearest.Radius):N0} off ({Bearing(new Vector3((float)nearest.X, (float)nearest.Y, (float)nearest.Z))})",
             };
-            _hud.HellsLine($"The dark between the worlds, {home:N0} from home\n{prompt}");
+            if (!InReaveFight) _hud.HellsLine($"The dark between the worlds, {home:N0} from home\n{prompt}");
             if (_voidNear is not null && _voidNear != was) Sound.Ui("equip", -10);
         }
         // Everything where it should be seen from her deck, every frame: she stays and the dark goes by.
@@ -415,6 +421,7 @@ public partial class Main
             node.RotateY((float)delta * 0.15f);
             label.Position = node.Position + Vector3.Up * 44 * node.Scale.X;
         }
+        TendReaving(delta, room);
         if (_voidDust is { } dust)
             for (var i = 0; i < _dustAt.Length; i++)
             {
@@ -866,6 +873,7 @@ public partial class Main
         (_legate, _seatFight) = (null, false);
         _voidWorlds.Clear();
         _voidStations.Clear();
+        EndReaving();
         (_voidHome, _voidHomeLabel, _voidDust, _voidNear) = (null, null, null, null);
         _hud.HellsLine(null);
     }
@@ -877,7 +885,7 @@ public partial class Main
     public IReadOnlyCollection<string> VoidWorldsForTest => _voidWorlds.Keys;
     public Vector3? VoidWorldDrawnForTest(string id) => _voidWorlds.TryGetValue(id, out var w) ? w.Ball.GlobalPosition : null;
     public bool VoidStationDrawnForTest(string owner) => _voidStations.ContainsKey(owner);
-    public void TendVoidForTest() { _voidTick = 0; _starTick = 0; TendVoid(0.01); }
+    public void TendVoidForTest() { _voidTick = 0; _starTick = 0; _hulkTick = 0; TendVoid(0.01); }
     public (string Verb, Action Act)? VoidActionForTest(Vector3 at) => VoidAction(at);
     public (string Verb, Action Act)? VoidHelmActionForTest() => VoidHelmAction();
     public StarWorld? StarWorldForTest => _starWorld;
