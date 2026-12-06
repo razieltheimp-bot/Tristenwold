@@ -935,6 +935,8 @@ public partial class Main : Node3D
         if (Keys.Pressed("pack") && !_hud.Talking) ShowPack();
         if (Keys.Pressed("drink")) QuickDrink();
         TendDrawKey(delta);
+        TendOrderKey();
+        TendSiege(delta);
         _hud.FightReady(_drawn && !_player.Downed);
         if (Keys.Pressed("summon") && !_hud.Talking) CallSummon();
         if (Keys.Pressed("ride")) ToggleRide();
@@ -943,7 +945,7 @@ public partial class Main : Node3D
         _hud.InFight = _tracker.InFight;
         // The keys, while the hero's new to them; after a few minutes only the way to the menu stays.
         var keysUntil = _keysUntil ??= Time.GetTicksMsec() / 1000.0 + 300;
-        _hud.Update(_player, _skies?.Line is { Length: > 0 } sky ? $"{_area}    {sky}" : _area, TouchMode ? status : Time.GetTicksMsec() / 1000.0 > keysUntil ? status + "    Esc: menu" : status + $"    Esc: menu   F5: save   M: map   J: journal   E: talk   K: skills\nI: pack   H: heal   1-0: quick keys   P: party   T: rest   Q: {_player.Class.Utility.Name.ToLowerInvariant()}   R: limit   B: {(_drawn ? "stop fighting" : "fight")}{(_bonds.Any(b => b.Rideable && b.Following) ? "   V: ride" : "")}{(Summons.Callable(_player.Hero) is { } called ? $"   G: summon {called.Name}{(_player.SummonReadyIn > 0 ? $" ({_player.SummonReadyIn:0}s)" : "")}" : "")}{(_player.Possessing ? _player.Class.Id == "EtherAeronaut" ? $"   Suit: {_player.SuitLeft:0}s ({_player.FlightSecondsLeft:0}s of flight)" : $"   Half-form: {_player.SuitLeft:0}s" : "")}");
+        _hud.Update(_player, _skies?.Line is { Length: > 0 } sky ? $"{_area}    {sky}" : _area, TouchMode ? status : Time.GetTicksMsec() / 1000.0 > keysUntil ? status + "    Esc: menu" : status + $"    Esc: menu   F5: save   M: map   J: journal   E: talk   K: skills\nI: pack   H: heal   1-0: quick keys   P: party   T: rest   Q: {_player.Class.Utility.Name.ToLowerInvariant()}   R: limit   B: {(_drawn ? "stop fighting" : "fight")}{(_siegeId is not null ? "   O: siege orders" : "")}{(_bonds.Any(b => b.Rideable && b.Following) ? "   V: ride" : "")}{(Summons.Callable(_player.Hero) is { } called ? $"   G: summon {called.Name}{(_player.SummonReadyIn > 0 ? $" ({_player.SummonReadyIn:0}s)" : "")}" : "")}{(_player.Possessing ? _player.Class.Id == "EtherAeronaut" ? $"   Suit: {_player.SuitLeft:0}s ({_player.FlightSecondsLeft:0}s of flight)" : $"   Half-form: {_player.SuitLeft:0}s" : "")}");
         var saga = _saga.Objective(Dragon, _player.Hero.Level) is { } next ? [$"The Dragon Knight: {next}{(_saga.Goal(Dragon) is { } g ? $" ({Direction(pos, g)})" : "")}"] : Array.Empty<string>();
         if (StoryLine(pos) is { } story) saga = [story, .. saga];
         // The nearest lair that suits the hero, and the nearest deviant out roaming.
@@ -1351,7 +1353,7 @@ public partial class Main : Node3D
         Key("limit", Godot.Key.R); Key("cycle_element", Godot.Key.Q); Key("menu", Godot.Key.F10); Key("rest", Godot.Key.T);
         Key("interact", Godot.Key.E); Key("map", Godot.Key.M); Key("journal", Godot.Key.J);
         Key("party", Godot.Key.P); Key("skills", Godot.Key.K); Key("ride", Godot.Key.V); Key("descend", Godot.Key.C);
-        Key("pack", Godot.Key.I); Key("drink", Godot.Key.H); Key("draw_on", Godot.Key.B); Key("summon", Godot.Key.G); Key("stealth", Godot.Key.F);
+        Key("pack", Godot.Key.I); Key("drink", Godot.Key.H); Key("draw_on", Godot.Key.B); Key("siege_order", Godot.Key.O); Key("summon", Godot.Key.G); Key("stealth", Godot.Key.F);
         Key("save", Godot.Key.F5); Key("game_menu", Godot.Key.Escape); Key("chat", Godot.Key.Enter); Key("chat", Godot.Key.KpEnter);
         foreach (var (name, key) in new[] { ("1", Godot.Key.Key1), ("2", Godot.Key.Key2), ("3", Godot.Key.Key3), ("4", Godot.Key.Key4), ("5", Godot.Key.Key5), ("6", Godot.Key.Key6), ("7", Godot.Key.Key7), ("8", Godot.Key.Key8), ("9", Godot.Key.Key9), ("0", Godot.Key.Key0) })
             Key($"quick_{name}", key);

@@ -826,6 +826,10 @@ public partial class Enemy : Fighter
                 move = Follow(speed);
                 break;
 
+            case EnemyState.Idle when March is { } goal:
+                move = Marching(goal, speed);
+                break;
+
             case EnemyState.Idle:
                 move = Wandering(delta, speed);
                 break;
@@ -946,6 +950,23 @@ public partial class Enemy : Fighter
     /// anything else looking about) before choosing another. One of a herd chooses its spots about where the herd is
     /// drifting to, so a herd moves over its range together, loosely, each in its own time.
     /// </summary>
+    /// <summary>
+    /// Where it's marching, if it is (a siege's host on the gate, a town's guard to its post): straight there at a
+    /// soldier's pace, no stopping to look about, and it stands there once it's arrived. It still fights whatever it
+    /// meets on the way, and marches on after.
+    /// </summary>
+    public Vector3? March { get; set; }
+
+    Vector3 Marching(Vector3 goal, float speed)
+    {
+        _strolling = false;
+        var to = goal - GlobalPosition;
+        to.Y = 0;
+        var far = to.Length();
+        if (far < 1.2f) return Vector3.Zero;
+        return to / far * speed * 0.55f * Mathf.Clamp(far / 2f, 0.4f, 1);
+    }
+
     Vector3 Wandering(double delta, float speed)
     {
         if (!_strolling)

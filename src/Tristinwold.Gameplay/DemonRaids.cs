@@ -123,6 +123,7 @@ public sealed partial class CityEconomy
     /// <summary>The raid's clock, run by whoever keeps the city: up out of the Trenches after a day; then heaven, or the town.</summary>
     public void TendRaid()
     {
+        TendSieges();
         if (Demons is not { } r) return;
         if (!r.Surfaced)
         {

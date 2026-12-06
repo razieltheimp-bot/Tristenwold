@@ -29,7 +29,10 @@ public static class Graphics
         terrain.GrassDensity = q switch { Quality.High => 2.5f, Quality.Ultra => 3.5f, Quality.Cinematic => 5, _ => 1 };
         terrain.Fancy = q >= Quality.Medium;
         terrain.Scans = q >= Quality.High && !mobile; // photo-scanned trees, rock faces and undergrowth
-        Humans.Enabled = Humans.Wanted; // the realistic bodies only if the player asked for them: Ultra and Cinematic keep the cartoon figures
+        // The realistic bodies if the player asked for them; and on Cinematic, inked people, drawn the cartoon way among
+        // the cartoon demons and monsters (see Humans.Inked).
+        Humans.Inked = q == Quality.Cinematic && Humans.Available && !mobile;
+        Humans.Enabled = Humans.Wanted || Humans.Inked;
         terrain.ScanReach = q switch { Quality.High => 140, Quality.Ultra => 200, _ => 320 };
 
         env.TonemapMode = q >= Quality.Medium || !mobile ? Godot.Environment.ToneMapper.Agx : Godot.Environment.ToneMapper.Filmic; // AgX costs nothing: richer colour, softer highlights

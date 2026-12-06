@@ -28,6 +28,7 @@ public partial class SelfTest(Main main) : Node
         main.RoamersNode.WildDeviants = false; // the scripted fights below lose on purpose: only the hunt's own test makes deviants
         Enemy.DeathOdds = 0; // and what's cut down in them stays down, bar the one test of running off
         main.TownLifeNode.Stirring = false; // no young thief lifts the scripted hero's purse mid-test: the town's own test turns it on
+        CityEconomy.NoBanditSieges = true; // no bandit host at the gates mid-test: the siege test brings its own
         try
         {
             GD.PrintErr("[selftest] ready; waiting ten physics frames");
@@ -105,6 +106,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--sea-only")) { await SeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--opensea-only")) { await OpenSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--seacrews-only")) { await SeaCrewsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--siege-only")) { await SiegeTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--colony-only")) { await ColonyGuardTest(); await ColonyKeptTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--colony-keep-only")) { await ColonyKeptTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--council-only")) { await CouncilAboutTest(); Finish(0); return; }

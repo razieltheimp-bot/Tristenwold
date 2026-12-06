@@ -17,6 +17,17 @@ public partial class Skies(Main main) : Node3D
     bool _set;
 
     public Weather Sky { get; private set; }
+
+    /// <summary>A siege about the hero (see Main.TendSiege): a storm over the town whatever the day's weather, lightning more often, and redder for demons.</summary>
+    public bool Besieged { get; private set; }
+    bool _hellish;
+
+    public void Besiege(bool on, bool hellish)
+    {
+        (Besieged, _hellish) = (on, hellish);
+        _tick = 0; // at once
+        _flashIn = Math.Min(_flashIn, 3);
+    }
     public Season Season => Seasons.Of(main.Economy.Day);
 
     /// <summary>Spring, summer, fall or winter, and what's overhead, to go under the name of the place.</summary>
@@ -81,7 +92,7 @@ public partial class Skies(Main main) : Node3D
         {
             _tick = 2;
             var cold = main.World.BiomeAt(p.X, p.Z) is Tristinwold.World.Biome.Snowfield or Tristinwold.World.Biome.Tundra;
-            Sky = Seasons.WeatherOn(main.Economy.Day, Spell(), cold);
+            Sky = Besieged ? Weather.Storm : Seasons.WeatherOn(main.Economy.Day, Spell(), cold);
             RenderingServer.GlobalShaderParameterSet("season_snow", (float)Seasons.SnowCover(main.Economy.Day));
             var (r, g, b) = Seasons.Tint(Season);
             RenderingServer.GlobalShaderParameterSet("season_tint", new Vector3((float)r, (float)g, (float)b));
@@ -98,8 +109,9 @@ public partial class Skies(Main main) : Node3D
         City.Sky.FogDensity = _fogBase * _haze;
         if (Sky != Weather.Storm) return;
         if ((_flashIn -= delta) > 0) return;
-        _flashIn = 9 + GD.Randf() * 16;
+        _flashIn = Besieged ? 3 + GD.Randf() * 5 : 9 + GD.Randf() * 16;
         City.Sun.LightEnergy = _sunBase * 2.4f; // the eases bring it back down
+        if (Besieged && _hellish) Effects.Blaze(GetParent(), p + new Vector3(GD.Randf() * 80 - 40, 40, GD.Randf() * 80 - 40), new Color(1f, 0.25f, 0.1f), 6, 120, 0.4); // the sky lit red from below
         Sound.At("magic/fire_boom", p + new Vector3(GD.Randf() * 60 - 30, 30, GD.Randf() * 60 - 30), -3, 0.45f, 200);
     }
 }

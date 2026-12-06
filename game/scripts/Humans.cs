@@ -44,10 +44,24 @@ public static class Humans
     public static bool Wanted => Available && !OS.HasFeature("mobile") && (Realistic || OS.GetCmdlineUserArgs().Contains("--humans"));
 
     /// <summary>
+    /// Inked people: on the Cinematic setting the people are real bodies even with "Realistic people" off, drawn the
+    /// cartoon way, inked round and lit in soft bands, so they sit with the cartoon world; the Sins and the drifters
+    /// stay cartoon figures, and the beasts and monsters keep their own (see Graphics.Apply). The Undying and the
+    /// demons' brutes were always real bodies, at any setting: they're inked too.
+    /// </summary>
+    public static bool Inked { get; set; }
+
+    /// <summary>Real bodies drawn the cartoon way: inked round and lit in soft bands (whenever the figures are inked, Ultra and up).</summary>
+    public static bool Toon => Inked || Styled.Outline;
+
+    /// <summary>Only inked people, not the player's own realistic setting: the cartoon figures keep the demons and their like.</summary>
+    static bool InkedOnly => Inked && !Realistic && !OS.GetCmdlineUserArgs().Contains("--humans");
+
+    /// <summary>
     /// What a drifter, one of the Undying or a demon is built on (see <see cref="Main.DrifterAvatar"/>). The Sins (Pride
     /// among them) and the drifters have cartoon figures of their own, and wear them unless realistic people are on.
     /// </summary>
-    public static Tristinwold.Gameplay.Avatar? BuiltOn(string look) => Cartoon(look) && !Enabled ? null : Main.DrifterAvatar(look);
+    public static Tristinwold.Gameplay.Avatar? BuiltOn(string look) => Cartoon(look) && (!Enabled || InkedOnly) ? null : Main.DrifterAvatar(look);
 
     /// <summary>Those built as cartoon figures on their own looks (skin, horns, hair, clothes) when realistic people are off.</summary>
     public static bool Cartoon(string look) => look.StartsWith("sin_") || look.StartsWith("drifter_") || look is "ronacse" or "ronacse_pride";
@@ -79,7 +93,7 @@ public static class Humans
     static readonly HashSet<string> NotPeople = ["golem", "familiar", "cinder_warden", "cinder_thrall", "forge_golem", "draugr", "draugr_overlord", "sea_wraith", "spriggan", "frost_troll", "hollow_soldier", "elemental_earth", "elemental_fire", "elemental_storm", "elemental_water", "elemental_frost"];
 
     /// <summary>Whether a look is somebody: a person, to be given a real body.</summary>
-    public static bool IsPerson(string look) => Figure.Looks.ContainsKey(look) && !NotPeople.Contains(look);
+    public static bool IsPerson(string look) => Figure.Looks.ContainsKey(look) && !NotPeople.Contains(look) && !(InkedOnly && Cartoon(look));
 
     /// <summary>Who an enemy or a follower of this look is: a people, a sex and an age, drawn for each one.</summary>
     public static (string Race, Sex Sex, LifeStage Stage, ulong Seed)? Cast(string look, ulong? seed = null)
@@ -735,7 +749,7 @@ public partial class Figure
             VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.62f, MetallicSpecular = 0.3f,
             SubsurfScatterEnabled = true, SubsurfScatterStrength = 0.35f, SubsurfScatterSkinMode = true,
             RimEnabled = true, Rim = 0.2f, RimTint = 0.7f,
-        });
+        }.Inked());
         // The parts that came with the body: eyes, brows, lashes, hair.
         var ownHair = garb.Hair is null; // another style is borrowed, or none worn
         for (var s = 1; s < source.GetSurfaceCount(); s++)
@@ -791,7 +805,7 @@ public partial class Figure
             Roughness = shirt && metal ? 0.4f : 0.88f,
             MetallicSpecular = shirt && metal ? 0.7f : 0.2f,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled, // cloth is seen from inside at a cuff or a hem
-        };
+        }.Inked();
     }
 
     static Texture2D? _weave;
@@ -819,19 +833,21 @@ public partial class Figure
             CullMode = hairy ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
             Roughness = hairy ? 0.75f : 0.45f,
             MetallicSpecular = hairy ? 0.25f : 0.35f,
-        };
+        }.Inked(line: false);
     }
 
     /// <summary>Says what each body is dressed in (--humans-debug).</summary>
     public static bool Debug { get; set; } = OS.GetCmdlineUserArgs().Contains("--humans-debug");
 
-    static Shader? _skinShader;
+    static Shader? _skinShader, _toonSkinShader;
 
     /// <summary>The skin texture, tinted for the people, with the painted clothes over it where the vertex alpha says so.</summary>
     static ShaderMaterial SkinMaterial(Texture2D skin, Color tint, float recolour, bool metal = false)
     {
-        _skinShader ??= new Shader { Code = SkinCode };
-        var m = new ShaderMaterial { Shader = _skinShader };
+        var toon = Humans.Toon;
+        var shader = toon ? _toonSkinShader ??= new Shader { Code = SkinCode.Replace("shader_type spatial;", "shader_type spatial;\n#define TOON") } : _skinShader ??= new Shader { Code = SkinCode };
+        var m = new ShaderMaterial { Shader = shader };
+        if (toon) m.NextPass = Styled.Ink;
         m.SetShaderParameter("skin", skin);
         m.SetShaderParameter("tint", new Vector3(tint.R, tint.G, tint.B));
         m.SetShaderParameter("recolour", recolour);
@@ -859,6 +875,17 @@ public partial class Figure
             RIM = 0.15;
             RIM_TINT = 0.7;
         }
+        #ifdef TOON
+        // Lit in soft bands, as the cartoon figures read: a lit side, a shaded side, a soft step between, and a small
+        // hard highlight, rather than a photograph's every shade.
+        void light() {
+            float ndl = dot(NORMAL, LIGHT);
+            float lit = mix(0.38, 1.0, smoothstep(-0.05, 0.12, ndl)) * mix(0.88, 1.0, smoothstep(0.45, 0.6, ndl));
+            DIFFUSE_LIGHT += lit * ATTENUATION * LIGHT_COLOR / PI;
+            float spec = smoothstep(0.93, 0.96, dot(reflect(-LIGHT, NORMAL), VIEW));
+            SPECULAR_LIGHT += spec * 0.25 * ATTENUATION * LIGHT_COLOR;
+        }
+        #endif
         """;
 }
 
@@ -918,5 +945,19 @@ public partial class HumanGaze : SkeletonModifier3D
         var parentBasis = parent >= 0 ? sk.GetBoneGlobalPose(parent).Basis : Basis.Identity;
         var turned = pose.Basis * new Basis(level * turn);
         sk.SetBonePoseRotation(_head, (parentBasis.Inverse() * turned).GetRotationQuaternion());
+    }
+}
+
+/// <summary>A real body's materials drawn the cartoon way, when they are (see <see cref="Humans.Toon"/>).</summary>
+static class InkedBodies
+{
+    /// <summary>Lit in bands, the toon way, and inked round (not hair or eyes: an inked card is a scribble).</summary>
+    public static StandardMaterial3D Inked(this StandardMaterial3D m, bool line = true)
+    {
+        if (!Humans.Toon) return m;
+        m.DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Toon;
+        m.SpecularMode = BaseMaterial3D.SpecularModeEnum.Toon;
+        if (line) m.NextPass = Styled.Ink;
+        return m;
     }
 }

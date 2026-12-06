@@ -69,7 +69,7 @@ public static class Styled
         }
     }
 
-    static ShaderMaterial Ink => _ink ??= new ShaderMaterial { Shader = new Shader { Code = InkCode } };
+    internal static ShaderMaterial Ink => _ink ??= new ShaderMaterial { Shader = new Shader { Code = InkCode } };
 
     const string InkCode = """
         shader_type spatial;
