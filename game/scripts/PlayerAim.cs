@@ -90,8 +90,8 @@ public partial class Player
         _tended = Engine.GetPhysicsFrames();
         if (Downed || _heldSince.Count == 0) Aiming = false;
         Aimed = Aiming ? UnderCrosshair() : null;
-        if (Aiming && _crosshair is null) AddChild(_crosshair = Crosshair());
-        if (_crosshair is not null) _crosshair.Visible = Aiming;
+        if ((Aiming || _firstPerson) && _crosshair is null) AddChild(_crosshair = Crosshair());
+        if (_crosshair is not null) _crosshair.Visible = Aiming || _firstPerson; // through their own eyes, it's always up
         if (Aimed is { } foe)
         {
             if (_aimMark is null || !IsInstanceValid(_aimMark))

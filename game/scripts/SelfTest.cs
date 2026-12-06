@@ -107,6 +107,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--opensea-only")) { await OpenSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--seacrews-only")) { await SeaCrewsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--siege-only")) { await SiegeTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--hells-only")) { await HellsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--view-only")) { await ViewTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--colony-only")) { await ColonyGuardTest(); await ColonyKeptTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--colony-keep-only")) { await ColonyKeptTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--council-only")) { await CouncilAboutTest(); Finish(0); return; }

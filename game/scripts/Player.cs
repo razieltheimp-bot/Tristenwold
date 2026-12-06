@@ -383,7 +383,7 @@ public partial class Player : Fighter
     {
         if (Frozen) return;
         RotateY(-by.X);
-        _pivot.Rotation = new Vector3(Mathf.Clamp(_pivot.Rotation.X - by.Y, -1.2f, 0.6f), 0, 0);
+        _pivot.Rotation = new Vector3(Mathf.Clamp(_pivot.Rotation.X - by.Y, _firstPerson ? -1.4f : -1.2f, _firstPerson ? 1.35f : 0.6f), 0, 0); // through their own eyes they can look right up
     }
 
     public override void _Process(double delta)
@@ -395,6 +395,7 @@ public partial class Player : Fighter
 
     public override void _PhysicsProcess(double delta)
     {
+        TendView(delta);
         KeepCameraClear();
         TendSummons(delta);
         if (Downed)
@@ -441,6 +442,8 @@ public partial class Player : Fighter
         }
 
         var input = Keys.Vector("move_left", "move_right", "move_forward", "move_back");
+        if (ArrowSteer && GetViewport()?.GuiGetFocusOwner() is not BaseButton) // Up and Down walk; Left and Right turn (see TendView)
+            input = (input + new Vector2(0, (Keys.Held("arrow_down") ? 1 : 0) - (Keys.Held("arrow_up") ? 1 : 0))).LimitLength(1);
         var sprint = Keys.Held("sprint") && (Stats.Stamina > 1 || Class.Id == "Thief") && !Burdened;
         var dir = (Transform.Basis * new Vector3(input.X, 0, input.Y)).Normalized();
         if (Mount is not null)

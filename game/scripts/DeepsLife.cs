@@ -298,6 +298,7 @@ public partial class Main
         room.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3, 18, 0.4f) }, MaterialOverride = burn, Position = rift + new Vector3(0, 9, -4) });
         room.AddChild(Placed(Lairfolk.Light("#ff3010", 4, 60, flicker: 0.35f), rift + new Vector3(0, 6, 0)));
         room.AddChild(Placed(Lairfolk.Motes(new Color(1f, 0.35f, 0.1f, 0.9f), 0.2f, 120, new Vector3(20, 2, 5), 3f), rift + Vector3.Up));
+        HellGateLooks(room, rift); // open, once two of the Sins are loose (see HellsLife)
         room.AddChild(new Label3D { Text = "The Rift", Position = rift + new Vector3(0, 12, -3), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 120, OutlineSize = 18, PixelSize = 0.025f, Modulate = new Color("#ff8a6a") });
         room.AddChild(new Label3D { Text = "Ways up\n(to every trench)", Position = DeepRoadSign + new Vector3(0, 2.4f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 40, OutlineSize = 8, PixelSize = 0.008f, Modulate = new Color("#e8d8b0") });
         room.AddChild(Placed(Lairfolk.Light("#ffb060", 1.4f, 10), DeepRoadSign + new Vector3(0, 3, 0)));

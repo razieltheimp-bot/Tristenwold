@@ -45,6 +45,7 @@ public partial class TouchControls : Control
         new("stealth", "Hide", s => new(s.X - 250, s.Y - 360), 30),
         new("summon", "Summon", s => new(s.X - 395, s.Y - 410), 30),
         new("game_menu", "Menu", s => new(s.X - 124, 258), 28), // under the little map
+        new("first_person", "View", s => new(s.X - 190, 258), 28), // through the hero's eyes, and back out
         new("draw_on", "Attack", s => new(s.X / 2, s.Y - 120), 26, Bubble: true), // "Attack Mira" near another player
     ];
 

@@ -146,6 +146,10 @@ public static class Bestiary
         // The Dark Depths: the demons who raid up out of the Rift, their lord, and heaven's answer to them.
         new("demon_grunt", "Demon Brute", 420, 26, 4.8, 120, 2.8, 1.4, DamageKind.Fire, "#8a2020", 2.4),
         new("duragon", "Duragon", 2600, 48, 5.4, 240, 3.2, 1.1, DamageKind.Poison, "#d8d8d0", 2.8),
+        // The Nine Hells, through the Rift (see Hells): hounds of the pit, the gate's wardens, and the Regent on his throne.
+        new("hellhound", "Hellhound", 240, 18, 7.2, 80, 2.0, 0.9, DamageKind.Fire, "#8a2010", 1.5),
+        new("hell_warden", "Warden of the Hells", 1100, 42, 5.8, 280, 3.2, 1.0, DamageKind.Fire, "#4a0c0c", 3.1),
+        new("hell_regent", "Vael Moragh, Regent of the Ninth", 5200, 60, 5.4, 420, 3.6, 1.0, DamageKind.Fire, "#1a0606", 3.8),
         new("angel", "Host of Heaven", 700, 34, 6.8, 160, 6.0, 1.0, DamageKind.Sun, "#ffe8a0", 2.2),
         // The six Sins Duragon's deaths let out of the Rift, each in two forms (see Sins).
         new("sin_wrath", "Vharak", 900, 34, 5.4, 220, 2.8, 1.0, DamageKind.Fire, "#d8402a", 2.5),

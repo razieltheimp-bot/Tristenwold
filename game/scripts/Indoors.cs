@@ -117,6 +117,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         "council" => (12, 15, 5),
         "trench" => (36, 110, 14),
         "depths" => (64, 150, 26),
+        Main.HellsKind => (Main.HellWide, Main.HellDeep, Main.HellHigh),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Wide, p.Deep, p.High),
         _ => (8, 9, 3),
     };
@@ -124,7 +125,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
     public static string Called(string kind) => kind switch
     {
         "longhall" => "long hall", "smithy" => "smithy", "barn" => "barn", "warehouse" => "warehouse", "storehouse" => "old storehouse", "church" => "church", "keep" => "keep", "tower" => "tower",
-        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", "council" => "council chamber",
+        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", "council" => "council chamber",
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d => Tristinwold.World.Dungeons.Called(d), _ => "house",
     };
 
@@ -137,7 +138,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         City.Below = p => p.Y > Threshold ? Stage.Y : null;
         City.BelowName = p => p.Y > Threshold ? $"Inside the {Called(kind)}" : null;
         City.ShutOutSky(new Color("#b0a090"), 0.3f, 0.002f);
-        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
+        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
         var stone = kind is "church" or "keep" or "tower" or "smithy" or "warehouse" or "storehouse" or "council";
         Slab(Vector3.Down * 0.1f, new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : stone ? Surface.Stone : Surface.Planks);
         Slab(Vector3.Up * (high + 0.1f), new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : Surface.Timber);
@@ -148,7 +149,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
             Slab(new Vector3(0, high / 2, side * (deep / 2 + 0.1f)), new Vector3(wide + 0.4f, high, 0.2f), walls);
         }
         Part(new Vector3(0, 1.25f, deep / 2 - 0.02f), new Vector3(1.5f, 2.5f, 0.08f), Surface.Planks); // the door, shut behind you
-        if (WarrenPlan(kind) is null)
+        if (WarrenPlan(kind) is null && kind != Main.HellsKind)
             foreach (var x in new[] { -wide / 4, wide / 4 })
                 for (var z = -deep / 2 + 3; z < deep / 2; z += 5)
                     Part(new Vector3(x, high - 0.1f, z), new Vector3(0.28f, 0.28f, 0.28f), Surface.Timber);
@@ -165,6 +166,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == "mineshaft") { main.LeftTheShaft(); main.IndoorVeins.Clear(); }
         if (kind == "crypt") main.LeftTheCrypt();
         if (kind is "trench" or "depths") main.LeftTheDeep();
+        if (kind == Main.HellsKind) main.LeftTheHells();
         if (kind == "council") main.LeftTheCouncil();
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is not null) main.LeftTheDungeon();
         main.LeftTheShop();
@@ -220,6 +222,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
     {
         if (kind == "trench") { main.FurnishTrench(this, seed); return; }
         if (kind == "depths") { main.FurnishDepths(this); return; }
+        if (kind == Main.HellsKind) { main.FurnishHells(this, seed); return; }
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is { } dungeon) { FurnishDungeon(dungeon, wide, deep, high); return; }
         var rng = new Rng((ulong)Math.Abs(seed) + 11);
         StashIn(wide, deep);

@@ -44,7 +44,7 @@ public static class Voices
         // Goblins and imps, trolls and the great brutes.
         ["goblin"] = new("goblin"), ["goblin_tinker"] = new("goblin", 1.1f), ["goblin_king"] = new("goblin", 0.75f, 4),
         ["imp"] = new("imp", 1.15f), ["dire_imp"] = new("imp", 0.85f, 2), ["familiar"] = new("imp", 1.3f, -2),
-        ["frost_troll"] = new("troll", 1, 3), ["turlin"] = new("troll", 1.15f, 1), ["demon_grunt"] = new("demon", 1, 3),
+        ["frost_troll"] = new("troll", 1, 3), ["turlin"] = new("troll", 1.15f, 1), ["demon_grunt"] = new("demon", 1, 3), ["hell_warden"] = new("demon", 0.85f, 4), ["hell_regent"] = new("demon", 0.65f, 6), ["hellhound"] = new("wolf", 0.7f, 2),
         // The dead: draugr groan, the hollow legion rattles, wraiths wail.
         ["draugr"] = new("zombie"), ["draugr_overlord"] = new("zombie", 0.8f, 3), ["cinder_thrall"] = new("zombie", 1.15f),
         ["hollow_soldier"] = new("skeleton"), ["cinder_warden"] = new("skeleton", 0.7f, 4),

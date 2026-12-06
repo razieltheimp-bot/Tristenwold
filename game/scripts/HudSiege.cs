@@ -60,6 +60,23 @@ public partial class Hud
         Log($"{title}: {line}");
     }
 
+    Label? _hellsLine;
+    public string? HellsLineShowing => _hellsLine is { Visible: true } ? _hellsLine.Text : null;
+
+    /// <summary>Where the hero is in the Nine Hells, their Demi-crowns and the price on them; null takes it away.</summary>
+    public void HellsLine(string? text)
+    {
+        if (text is null) { if (_hellsLine is not null) _hellsLine.Visible = false; return; }
+        if (_hellsLine is null)
+        {
+            AddChild(_hellsLine = Lettered(16, new Color("#ffc8a0")));
+            _hellsLine.SetAnchorsPreset(Control.LayoutPreset.CenterTop);
+            (_hellsLine.OffsetLeft, _hellsLine.OffsetRight, _hellsLine.OffsetTop, _hellsLine.OffsetBottom) = (-320, 320, 74, 118);
+        }
+        _hellsLine.Text = text;
+        _hellsLine.Visible = true;
+    }
+
     /// <summary>How the siege stands and the guards' orders, under the top of the screen; null takes it away.</summary>
     public void SiegeLine(string? text)
     {

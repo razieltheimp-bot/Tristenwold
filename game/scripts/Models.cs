@@ -303,6 +303,8 @@ public abstract partial class Body : Node3D
         "frost_troll" => (Body?)Wildfolk.Troll(2.4f, new Color("#9ec0e4")) ?? Figure.Create(look),
         "goblin" => (Body?)Creature.Create("goblin.glb", 1.3f) ?? Figure.Create(look),
         "dragon" => Dragon("white"),
+        "hellhound" => (Body?)Creature.Create("wolf.glb", 1.3f, new Color("#a02a10")) ?? Figure.Create("demon_grunt"),
+        "hell_warden" or "hell_regent" => Figure.Create("demon_grunt"), // the Rift's brutes, grown huge in their own country
         "cinder_warden" => Burned(look, Cinder.Warden),
         "cinder_thrall" => Burned(look, Cinder.Thrall),
         _ when look.StartsWith("rider:") => Ridden(look[6..]),

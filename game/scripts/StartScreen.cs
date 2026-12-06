@@ -41,6 +41,8 @@ public partial class StartScreen : CanvasLayer
     readonly LineEdit _newName = Field("New character's name");
     readonly OptionButton _element = new() { CustomMinimumSize = new Vector2(150, 48) };
     readonly OptionButton _quality = new() { CustomMinimumSize = new Vector2(0, 44) };
+    readonly CheckButton _firstPerson = new() { Text = "First-person view", TooltipText = "See through your hero's own eyes (F4 switches in the game)" };
+    readonly CheckButton _arrowSteer = new() { Text = "Arrow keys walk and turn", TooltipText = "Up and Down walk, Left and Right turn your hero and the view with them. W, A, S, D and the mouse still work." };
     readonly CheckButton _realistic = new() { Text = "Realistic people", TooltipText = "Real bodies for the heroes and townsfolk instead of the cartoon figures (any graphics setting)" };
     readonly Label _status = new() { AutowrapMode = TextServer.AutowrapMode.Word, Modulate = new Color("#ffb08a") };
     readonly Label _who = new() { Modulate = new Color("#e8dcc4") };
@@ -97,6 +99,11 @@ public partial class StartScreen : CanvasLayer
         _realistic.Visible = Humans.Available && !OS.HasFeature("mobile");
         _realistic.Toggled += on => { Humans.Realistic = on; Relook(); };
         _login.AddChild(_realistic);
+        _firstPerson.Toggled += on => Player.FirstPersonWanted = on;
+        _login.AddChild(_firstPerson);
+        _arrowSteer.Visible = !OS.HasFeature("mobile"); // a phone has no arrow keys
+        _arrowSteer.Toggled += on => Player.ArrowSteer = on;
+        _login.AddChild(_arrowSteer);
         _login.AddChild(Sound.Sliders());
         _login.AddChild(new Label
         {
@@ -404,6 +411,8 @@ public partial class StartScreen : CanvasLayer
         _account.Text = _settings.GetValueOrDefault("account", "");
         _quality.Selected = (int)(Enum.TryParse<Graphics.Quality>(_settings.GetValueOrDefault("quality", ""), out var q) ? q : Graphics.Default);
         _realistic.SetPressedNoSignal(Humans.Realistic = _settings.GetValueOrDefault("realisticPeople") == "true");
+        _firstPerson.SetPressedNoSignal(Player.FirstPersonWanted = _settings.GetValueOrDefault("firstPerson") == "true");
+        _arrowSteer.SetPressedNoSignal(Player.ArrowSteer = _settings.GetValueOrDefault("arrowSteer") == "true");
         Relook();
         _token = _settings.GetValueOrDefault("token");
         CheckForUpdate();
@@ -417,6 +426,8 @@ public partial class StartScreen : CanvasLayer
         _settings["account"] = _account.Text.Trim();
         _settings["quality"] = ((Graphics.Quality)_quality.Selected).ToString();
         _settings["realisticPeople"] = Humans.Realistic ? "true" : "false";
+        _settings["firstPerson"] = Player.FirstPersonWanted ? "true" : "false";
+        _settings["arrowSteer"] = Player.ArrowSteer ? "true" : "false";
         if (_token is null) _settings.Remove("token"); else _settings["token"] = _token;
         using var file = Godot.FileAccess.Open(SettingsPath, Godot.FileAccess.ModeFlags.Write);
         file?.StoreString(JsonSerializer.Serialize(_settings));
@@ -443,6 +454,20 @@ public partial class StartScreen : CanvasLayer
         _sheets = [.. reply.Characters];
         ShowCharacters(offline: false);
         return true;
+    }
+
+    /// <summary>A setting changed from inside the game (first person, on F4), kept for the next start.</summary>
+    public static void Remember(string key, string value)
+    {
+        if (DisplayServer.GetName() == "headless") return; // a test leaves the player's settings alone
+        try
+        {
+            var settings = Godot.FileAccess.FileExists(SettingsPath) ? JsonSerializer.Deserialize<Dictionary<string, string>>(Godot.FileAccess.GetFileAsString(SettingsPath)) ?? [] : [];
+            settings[key] = value;
+            using var file = Godot.FileAccess.Open(SettingsPath, Godot.FileAccess.ModeFlags.Write);
+            file?.StoreString(JsonSerializer.Serialize(settings));
+        }
+        catch (JsonException) { }
     }
 
     /// <summary>Logging out from inside the game: the next start screen asks for the password again.</summary>
