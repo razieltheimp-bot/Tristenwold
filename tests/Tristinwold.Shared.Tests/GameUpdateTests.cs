@@ -57,6 +57,25 @@ public class GameUpdateTests : IDisposable
     }
 
     [Fact]
+    public void A_copy_ahead_of_the_server_is_left_alone_until_the_server_moves_on()
+    {
+        HostGame();
+        var offered = new GameFiles(_host).Files;
+        Put(_player, "Tristinwold.pck", "newer still");
+        Assert.False(GameUpdater.Ahead(offered, _player)); // no note: the server's copy wins, as ever
+        Put(_player, GameUpdater.AheadNote, "  " + offered.Single(f => f.Path == "Tristinwold.pck").Sha.ToLowerInvariant() + "  ");
+        Assert.True(GameUpdater.Ahead(offered, _player));
+        Assert.True(File.Exists(Path.Combine(_player, GameUpdater.AheadNote)));
+
+        Put(_host, "Tristinwold.pck", "the server's next one");
+        File.SetLastWriteTimeUtc(Path.Combine(_host, "Tristinwold.pck"), DateTime.UtcNow.AddMinutes(5));
+        var next = new GameFiles(_host).Files;
+        Assert.False(GameUpdater.Ahead(next, _player));
+        Assert.False(File.Exists(Path.Combine(_player, GameUpdater.AheadNote))); // and the note's gone for good
+        Assert.False(GameUpdater.Ahead(offered, _player));
+    }
+
+    [Fact]
     public void A_player_only_fetches_what_differs()
     {
         HostGame();

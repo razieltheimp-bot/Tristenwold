@@ -88,6 +88,26 @@ public static class GameUpdater
             return !File.Exists(here) || new FileInfo(here).Length != f.Size || GameFiles.Sha(here) != f.Sha;
         }).ToList();
 
+    public const string AheadNote = "ahead-of-server.txt";
+
+    /// <summary>
+    /// A copy put in by hand ahead of the server keeps a note of which of the server's games it's ahead of (that pack's
+    /// fingerprint), so it isn't swapped back for the older one. The note goes the day the server offers anything else.
+    /// </summary>
+    public static bool Ahead(IReadOnlyList<UpdateFile> offered, string root)
+    {
+        var note = Path.Combine(root, AheadNote);
+        try
+        {
+            if (!File.Exists(note)) return false;
+            var behind = File.ReadAllText(note).Trim();
+            if (behind.Length > 0 && offered.Any(f => f.Path == "Tristinwold.pck" && f.Sha.Equals(behind, StringComparison.OrdinalIgnoreCase))) return true;
+            File.Delete(note);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return false;
+    }
+
     /// <summary>A file's name from the server is only used inside the game's folder.</summary>
     static string Inside(string root, string relative)
     {

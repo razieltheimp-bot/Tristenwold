@@ -509,6 +509,7 @@ public partial class StartScreen : CanvasLayer
         var root = System.IO.Path.GetDirectoryName(exe)!;
         var offered = await GameUpdater.Offered(address);
         if (offered is not { Count: > 0 }) return;
+        if (GameUpdater.Ahead(offered, root)) return; // put in by hand, newer than the server's: not swapped back
         var different = await Task.Run(() => GameUpdater.Different(offered, root));
         if (different.Count == 0 || !IsInstanceValid(this)) return;
         var cover = new ColorRect { Color = new Color("#15130f"), AnchorRight = 1, AnchorBottom = 1 };
