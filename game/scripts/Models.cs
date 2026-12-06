@@ -347,6 +347,7 @@ public abstract partial class Body : Node3D
         "songbird" => (Body?)Creature.Create("songbird.glb", 0.18f) ?? Beast.Rat(),
         "fish" => (Body?)Creature.Create("fish.glb", 0.35f) ?? Beast.Rat(),
         "whale" => (Body?)Creature.Create("whale.glb", 4f) ?? Beast.Bear(),
+        _ when Saurian.For(look) is { } great => great, // the Elderwild's great beasts, and what lives in the sea trenches
         _ when Summonfolk.For(look) is { } summoned => summoned,
         _ when Lairfolk.For(look) is { } lairfolk => lairfolk,
         _ when Wildfolk.For(look) is { } wildfolk => wildfolk,
@@ -1456,10 +1457,10 @@ public partial class Deer : Animal
     float _phase, _speed, _graze;
     double _grazeClock;
 
-    public static Deer? Create()
+    public static Deer? Create(float height = 1.55f)
     {
         var d = new Deer();
-        if (!d.Load("deer_pm.glb", 1.55f, modelHeight: 2.73f)) return null; // its armature is scaled by 0.01, which skinning undoes
+        if (!d.Load("deer_pm.glb", height, modelHeight: 2.73f)) return null; // its armature is scaled by 0.01, which skinning undoes
         d._skeleton = d.Model.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().FirstOrDefault();
         if (d._skeleton is { } s)
         {

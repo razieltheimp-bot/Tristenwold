@@ -53,6 +53,8 @@ public partial class Indoors
         "mineshaft" => (6, 9, [new("door", 2, 8, 2, 1), new("face", 1, 0, 4, 2)], 2, 2, 2, 0),
         "trench" => (6, 18, [new("door", 2, 16, 2, 2), new("city", 0, 6, 6, 7), new("mouth", 2, 0, 2, 2)], 3, 2, 1, 5.5f),
         "depths" => (8, 19, [new("door", 3, 17, 2, 2), new("rift", 0, 0, 8, 6)], 5, 2, 2, 7.5f),
+        // A sea trench: the pool the ship lies in, six side caves, and the hall of the Sunken Gate across the far end.
+        Main.SeaTrenchKind => (8, 16, [new("door", 3, 14, 2, 2), new("gate", 1, 0, 6, 4)], 6, 2, 2, 7.5f),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Cols, p.Rows, [.. p.Kept], p.Side, p.SideW, p.SideH, p.Roof),
         _ => null,
     };
@@ -115,7 +117,7 @@ public partial class Indoors
                 // Towards whichever side has rock, but clear of it.
                 var (sx, sz) = !w.Open(c, r, 1, 0) && c < w.Cols - 1 ? (1, 0) : !w.Open(c, r, -1, 0) && c > 0 ? (-1, 0) : !w.Open(c, r, 0, -1) && r > 0 ? (0, -1) : (0, 1);
                 var off = new Vector3(sx * Math.Max(0, cw / 2 - t - 0.9f), 0, sz * Math.Max(0, cd / 2 - t - 0.9f));
-                Lantern.Hang(this, mid + off + Vector3.Up * roof, Stage.Y, kind == "depths" ? "#ff7040" : "#ffb070", n++ % 3 == 0 ? 0.9f : 0, Math.Max(cw, cd) * 1.6f, 1.1f, 0.7f);
+                Lantern.Hang(this, mid + off + Vector3.Up * roof, Stage.Y, kind == "depths" ? "#ff7040" : kind == Main.SeaTrenchKind ? "#60e0d0" : "#ffb070", n++ % 3 == 0 ? 0.9f : 0, Math.Max(cw, cd) * 1.6f, 1.1f, 0.7f);
             }
         // A mine's drifts are propped with timber: a frame at every opening between tunnels.
         if (kind == "mineshaft")

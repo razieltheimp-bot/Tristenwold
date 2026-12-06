@@ -15,7 +15,7 @@ public static class Foliage
 {
     const string Root = "res://assets/polyhaven/foliage/";
 
-    public enum Kind { Fir, Autumn, Green, Bare }
+    public enum Kind { Fir, Autumn, Green, Bare, Palm }
 
     /// <summary>How many shapes of each kind of tree there are (each seeded: the same tree every time).</summary>
     public const int Variants = 7;
@@ -40,11 +40,12 @@ public static class Foliage
         var (trunk, clumps) = kind switch
         {
             Kind.Fir => (Fir(b, rng, variant), 0),
+            Kind.Palm => (Palm(b, rng, variant), 0),
             Kind.Bare => Broadleaf(b, rng, variant, leaves: false),
             _ => Broadleaf(b, rng, variant, leaves: true),
         };
         Shapes[(kind, variant)] = (trunk, clumps);
-        var cards = kind switch { Kind.Fir => "fir_branch.png", Kind.Autumn => "leaves_autumn.png", _ => "leaves_green.png" };
+        var cards = kind switch { Kind.Fir or Kind.Palm => "fir_branch.png", Kind.Autumn => "leaves_autumn.png", _ => "leaves_green.png" };
         return Cache[(kind, variant, fancy, lite)] = b.Finish(Bark(fancy), kind == Kind.Bare ? null : Cards(cards, kind, fancy));
     }
 
@@ -107,6 +108,7 @@ public static class Foliage
     {
         Kind.Fir => (new Color("#2f5a3c"), new Color("#4b6e36")),     // deep blue-green to a warmer pine
         Kind.Autumn => (new Color("#cc6a2a"), new Color("#e2b03a")),  // rust to gold
+        Kind.Palm => (new Color("#3f9a3a"), new Color("#9ac84a")),    // a hot wet green to a sunlit one
         _ => (new Color("#4c8a3a"), new Color("#88aa3e")),            // summer green to a yellower one
     };
 
@@ -189,6 +191,42 @@ public static class Foliage
             var side = k == 0 ? Vector3.Right : Vector3.Back;
             b.Upright(new Vector3(0, height - 1.8f, 0), top, side, 0.7f);
         }
+        return radius;
+    }
+
+    /// <summary>
+    /// A palm: a bare trunk that leans and curves on its way up, and at the top of it a crown of long fronds, the young
+    /// ones standing up, the old ones hanging. Some are tall and whippy, some short and stout. Gives back the trunk's
+    /// thickness at the foot.
+    /// </summary>
+    static float Palm(Builder b, Rng rng, int variant)
+    {
+        var height = Roll(rng, 9, 17) * (variant % 3 == 1 ? 0.7f : 1);
+        var radius = 0.02f * height + 0.12f;
+        var lean = Roll(rng, 0.05f, 0.3f);
+        var way = Roll(rng, 0, Mathf.Tau);
+        var dir = new Vector3(Mathf.Cos(way), 0, Mathf.Sin(way));
+        // The trunk in five lengths, each leaning a little less than the last, so it curves back up to the light.
+        var at = new Vector3(0, -0.4f, 0);
+        for (var i = 0; i < 5; i++)
+        {
+            var bend = lean * (1 - i / 5f);
+            var next = at + (Vector3.Up * Mathf.Cos(bend) + dir * Mathf.Sin(bend)) * ((height + 0.4f) / 5);
+            b.Tube(at, next, Mathf.Lerp(radius, radius * 0.55f, i / 5f), Mathf.Lerp(radius, radius * 0.55f, (i + 1) / 5f), 7);
+            at = next;
+        }
+        var fronds = 11 + rng.Next(5);
+        for (var j = 0; j < fronds; j++)
+        {
+            var a = j * Mathf.Tau / fronds + Roll(rng, -0.25f, 0.25f);
+            var rise = j % 3 == 0 ? Roll(rng, 0.35f, 0.7f) : Roll(rng, -0.55f, 0.15f); // one in three still standing up
+            var reach = height * Roll(rng, 0.28f, 0.4f);
+            var outward = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+            var tip = at + outward * reach * Mathf.Cos(rise) + Vector3.Up * reach * Mathf.Sin(rise);
+            b.Branch(at + outward * 0.1f, tip, reach * 0.42f, outward);
+        }
+        // The heart of the crown: two crossed cards standing up.
+        for (var k = 0; k < 2; k++) b.Upright(at - Vector3.Up * 0.3f, at + Vector3.Up * height * 0.16f, k == 0 ? Vector3.Right : Vector3.Back, height * 0.05f);
         return radius;
     }
 

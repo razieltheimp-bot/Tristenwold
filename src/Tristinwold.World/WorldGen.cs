@@ -4,7 +4,7 @@ using Tristinwold.Shared;
 
 namespace Tristinwold.World;
 
-public enum Biome { AutumnForest, PineForest, Marsh, Tundra, Snowfield, Crags }
+public enum Biome { AutumnForest, PineForest, Marsh, Tundra, Snowfield, Crags, Jungle }
 
 public enum SettlementKind { City, Town, Hamlet, Farmstead, HuntingCamp, Inn, Shrine, Mine, AshbornCamp, BanditCamp, Barrow, Den }
 
@@ -171,6 +171,7 @@ public sealed class WorldGen
     /// <summary>Colder going north and going up; marsh in wet lowland; autumn woods round Tristinwold.</summary>
     public Biome BiomeAt(double x, double z, double h)
     {
+        if (Elderwild.Region(x, z) && z > Elderwild.Coast(x) - 300) return Biome.Jungle; // warm, green and wet, every mile of it
         var t = z / 4500 + Noise.Fbm(Seed ^ 0x55, x / 1800, z / 1800, 3) * 0.5 - Math.Max(0, h - 40) / 160;
         var m = Noise.Fbm(Seed ^ 0x66, x / 1400, z / 1400, 3);
         if (h > 80) return t < -0.45 ? Biome.Snowfield : Biome.Crags;
@@ -187,6 +188,7 @@ public sealed class WorldGen
         Biome.Marsh => "marshes",
         Biome.Tundra => "tundra",
         Biome.Snowfield => "snowfields",
+        Biome.Jungle => "jungle",
         _ => "crags",
     };
 
@@ -202,7 +204,7 @@ public sealed class WorldGen
 
     /// <summary>What level a hero wants to be to hold their own here (the Northwood keeps its own reckoning).</summary>
     public static double LevelAt(double x, double z) =>
-        Northwood.Inside(x, z) ? Northwood.Level(x, z) : 1 + Math.Max(0, Math.Sqrt(x * x + z * z) - HomeCountry) / LevelEvery;
+        Elderwild.Region(x, z) ? Elderwild.LevelAt(x, z) : Northwood.Inside(x, z) ? Northwood.Level(x, z) : 1 + Math.Max(0, Math.Sqrt(x * x + z * z) - HomeCountry) / LevelEvery;
 
     // ---- where things are ---------------------------------------------------------------------
 
@@ -239,6 +241,7 @@ public sealed class WorldGen
     public string AreaAt(double x, double z)
     {
         if (SettlementAt(x, z) is { } s) return s.Name;
+        if (Elderwild.Region(x, z)) return Elderwild.Inside(x, z) ? "The Elderwild" : "The Sundering Strait";
         if (x * x + z * z < 700 * 700) return "The Tristinwold countryside";
         return $"The {BiomeName(BiomeAt(x, z))} near {NearestCity(x, z).Name}";
     }
@@ -306,6 +309,7 @@ public sealed class WorldGen
         var x = (i + 0.5) * CityCell + (rng.NextDouble() * 2 - 1) * 700;
         var z = (j + 0.5) * CityCell + (rng.NextDouble() * 2 - 1) * 700;
         if (Math.Sqrt(x * x + z * z) < StartingRadius + 300) return null; // the first five are the only cities near home
+        if (Elderwild.Region(x, z)) return null; // nobody ever built a city in the Elderwild: whoever comes will have to
         if (AuthoredCities.Any(a => a.DistanceTo(x, z) < 2000)) return null;
         var raw = RawHeight(x, z);
         if (raw < WaterLevel + 1) return null;
@@ -320,7 +324,19 @@ public sealed class WorldGen
 
     // ---- villages, camps and lairs ------------------------------------------------------------
 
-    Settlement? SiteAt(long i, long j) => _sites.GetOrAdd((i, j), k => MakeSite(k.Item1, k.Item2));
+    Settlement? SiteAt(long i, long j)
+    {
+        // The Elderwild's camps come only after it's found, a few more each day: what's kept of them is thrown out when the day changes.
+        if ((j + 1) * SiteCell > Elderwild.Shore - Elderwild.StraitWide - 400)
+        {
+            if (_elderDays != Elderwild.Days) { _elderSites.Clear(); _elderDays = Elderwild.Days; }
+            return _elderSites.GetOrAdd((i, j), k => MakeSite(k.Item1, k.Item2));
+        }
+        return _sites.GetOrAdd((i, j), k => MakeSite(k.Item1, k.Item2));
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(long, long), Settlement?> _elderSites = new();
+    int _elderDays = -1;
 
     Settlement? MakeSite(long i, long j)
     {
@@ -330,14 +346,18 @@ public sealed class WorldGen
         var z = (j + 0.5) * SiteCell + (rng.NextDouble() * 2 - 1) * 110;
         var fromHome = Math.Sqrt(x * x + z * z);
         if (fromHome < 480) return null; // Tristinwold's own lairs are close enough
+        var elder = Elderwild.Region(x, z);
+        if (elder && (!Elderwild.Inside(x, z - 120) || !Elderwild.Settled(i, j))) return null; // not a hearth in it till someone comes through the Gate
+        if (elder && Math.Sqrt(Sq(x - Elderwild.GateX) + Sq(z - Elderwild.GateZ)) < 160) return null; // the Gate's own beach is kept clear
         if (Northwood.CutOff(x, z)) return null; // the peninsula behind the forest and the mountains has hardly anyone in it
         if (CitiesNear(x, z, 300).Any(c => c.DistanceTo(x, z) < c.Radius + 260)) return null;
         var raw = RawHeight(x, z);
+        if (elder) raw = Elderwild.Shape(x, z, raw);
         if (raw < WaterLevel + 0.8) return null;
         var slope = Math.Abs(RawHeight(x + 15, z) - raw) + Math.Abs(RawHeight(x, z + 15) - raw);
         if (slope > 14) return null; // nobody builds on a cliff
         var biome = BiomeAt(x, z, raw);
-        var kind = PickKind(rng, biome, fromHome);
+        var kind = elder ? Elderwild.PickKind(rng) : PickKind(rng, biome, fromHome);
         return Lore.Site(rng, $"s:{i}:{j}", kind, biome, x, z, raw, Danger(x, z));
     }
 

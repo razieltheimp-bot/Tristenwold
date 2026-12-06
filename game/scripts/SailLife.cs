@@ -511,6 +511,9 @@ public partial class OwnVessel(Main main) : Node3D
         var lift = main.Sea.Flies && main.Sea.Fuel > 0;
         var up = !talking && Keys.Held("jump") && lift;
         var down = !talking && Keys.Held("descend");
+        // A ship made over for the deep goes down on C, if she's on the water and there's the depth under her (see DeepSeaLife).
+        if (down && !_wasDown && main.Sea.Dives && GlobalPosition.Y <= Floor(GlobalPosition) + 1) { _wasDown = true; main.TryDive(this); return; }
+        _wasDown = down;
         var at = GlobalPosition - GlobalTransform.Basis.Z * _speed * d;
         var floor = Floor(at);
         var aloft = GlobalPosition.Y > Floor(GlobalPosition) + 1;
@@ -534,6 +537,7 @@ public partial class OwnVessel(Main main) : Node3D
     }
 
     float _climb;
+    bool _wasDown;
 
     /// <summary>What she comes down on: the water, or the land (a ship that flies can set down anywhere).</summary>
     public static float Floor(Vector3 at) => Mathf.Max(City.FloorAt(at), (float)WorldGen.WaterLevel);

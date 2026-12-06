@@ -368,6 +368,8 @@ public sealed class Standing
     public int Infamy { get; set; }
     /// <summary>The hero in the Nine Hells: their Demi-crowns, how deep they've been, and the price the Hells put on them.</summary>
     public HellsBook Hells { get; set; } = new();
+    /// <summary>The deep sea, the Sunken Gate and the Elderwild past it (see <see cref="DeepSea"/>).</summary>
+    public DeepBook Deep { get; set; } = new();
     /// <summary>Crowns on the hero's head in Tristinwold: the Watch stops them at sight until it's paid.</summary>
     public int Bounty { get; set; }
     /// <summary>The last dozen things people tell of, oldest first: "broke the raid on Larkmere".</summary>

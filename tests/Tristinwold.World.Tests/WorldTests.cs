@@ -23,7 +23,7 @@ public class WorldTests(ITestOutputHelper output)
     [Fact]
     public void Past_the_first_five_the_world_keeps_making_cities_with_no_edge()
     {
-        foreach (var (x, z) in new[] { (0.0, -12_000.0), (9_000.0, 4_000.0), (250_000.0, -1_000_000.0), (-3e6, 2e6) })
+        foreach (var (x, z) in new[] { (0.0, -12_000.0), (9_000.0, 4_000.0), (250_000.0, -1_000_000.0), (-3e6, -2e6) }) // (the far south is the Elderwild: nobody ever built there)
         {
             var city = World.NearestCity(x, z);
             Assert.False(city.Authored);

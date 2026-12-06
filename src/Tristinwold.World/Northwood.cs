@@ -64,8 +64,11 @@ public static class Northwood
     /// <summary>The land as this corner of the world has it: the mountains raised, and the bay of the Strand let in.</summary>
     public static double Shape(double x, double z, double h)
     {
+        if (Elderwild.Region(x, z)) h = Elderwild.Shape(x, z, h);
         var sea = Sea(x, z);
         if (sea > 0) h += (-18 - h) * sea;
+        // Out past home waters the floor falls away into the deep (see DeepSea).
+        if (sea > 0.85 && DeepSea.Deep(x, z) is > 0 and var deep) h += (DeepSea.Floor - h) * deep;
         if (x < -300 && z > -1900)
         {
             var off = ToLine(Ridge, x, z);
@@ -88,6 +91,7 @@ public static class Northwood
     public static double Sea(double x, double z)
     {
         if (x is > -1000 and < 150 && z is > -1500 and < 1500) return 0;
+        if (Elderwild.Region(x, z)) return Elderwild.Strait(x, z);
         // The ocean is a great ring round the peninsula, and past it there's land again: other continents, for whoever sails that far.
         var east = Ease((x - 1180) / 120) * Ease((z + 1950) / 200) * (1 - Ease((x - OceanFar) / 300));
         var south = Ease((z - 1780) / 160) * (1 - Ease((z - OceanFar) / 300));
@@ -98,6 +102,16 @@ public static class Northwood
         var strait = 1 - Ease((ToSegment(x, z, (-1500, 120), (-1540, 1900)) - 96) / 40);
         var inlet = 1 - Ease((ToSegment(x, z, (770, -250), (800, -640)) - 40) / 24); // up from the cove's mouth to Greywater's quay
         return Math.Max(open, Math.Max(cove, Math.Max(mouth, Math.Max(strait, inlet))));
+    }
+
+    /// <summary>How far a point is out on the open ocean (the ring round the peninsula), islands and all: nothing to do with the cove, the strait or the inlets.</summary>
+    public static double OpenSea(double x, double z)
+    {
+        if (x is > -1000 and < 150 && z is > -1500 and < 1500) return 0;
+        var east = Ease((x - 1180) / 120) * Ease((z + 1950) / 200) * (1 - Ease((x - OceanFar) / 300));
+        var south = Ease((z - 1780) / 160) * (1 - Ease((z - OceanFar) / 300));
+        var west = Ease((-2960 - x) / 140) * Ease((z + 1950) / 200) * (1 - Ease((-x - OceanFar) / 300));
+        return Math.Min(Math.Max(east, Math.Max(south, west)), 1 - Island(x, z));
     }
 
     public const double OceanFar = 5600;

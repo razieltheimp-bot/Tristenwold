@@ -385,6 +385,10 @@ public static class Items
         Fish("arctic_char", "Arctic Char", 10, "Red-bellied, from icy northern water."),
         Fish("ice_pike", "Ice Pike", 17, "Pale as frost, and just as cold to hold."),
         Mat("pearl", "Pearl", 45, "A pearl from a harbour oyster, pale and perfect."),
+        Mat("black_pearl", "Black Pearl", 220, "From the bottom of a sea trench. It has a light in it that isn't a reflection."),
+        Mat("saurian_hide", "Saurian Hide", 70, "Scaled, thick as a thumb, and tougher than any leather a tanner's seen. From the Elderwild."),
+        Mat("great_fang", "Great Fang", 55, "A tooth as long as a hand, off something that should have died out before there were people."),
+        Mat("thunder_egg", "Thunder-Lizard Egg", 600, "Warm, heavy, the size of a helm. Something in it turns over when you hold it."),
         Mat("old_boot", "Old Boot", 1, "Somebody's boot. Somebody's foot isn't in it, thankfully."),
         // ---- the quarry and the mines --------------------------------------------------------------------
         Mat("iron_ore", "Iron Ore", 4, "Rust-red rock. A forge smelts two into an iron ingot."),

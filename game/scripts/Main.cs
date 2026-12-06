@@ -410,6 +410,7 @@ public partial class Main : Node3D
         _player.Struck += (enemy, hit, kind) =>
         {
             if (hit.Killed) HellSlain(enemy); // a demon down in the Hells (see HellsLife)
+            if (hit.Killed) DeepSlain(enemy); // the Sunken Gate's Warden, or one of the Elderwild's great beasts (see DeepSeaLife)
             if (enemy.Sparring || enemy.Yielded || enemy.HeroesRival || enemy.Hero is not null) return; // a duel in the yard, or a fight with another player, isn't a battle
             _tracker.Engaged(enemy.Id, enemy.Kind.Id, enemy.Kind.Name, enemy.Stats.MaxHealth, ToNumerics(enemy.GlobalPosition), _area, ToNumerics(_player.GlobalPosition), _clock, enemy.DeviantId);
             _tracker.Hit(enemy.Id, kind, _player.Company, _clock);
@@ -940,6 +941,7 @@ public partial class Main : Node3D
         TendOrderKey();
         TendSiege(delta);
         TendHells(delta);
+        TendDeepSea(delta);
         _hud.FightReady(_drawn && !_player.Downed);
         if (Keys.Pressed("summon") && !_hud.Talking) CallSummon();
         if (Keys.Pressed("ride")) ToggleRide();
@@ -1016,7 +1018,7 @@ public partial class Main : Node3D
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? HellsAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? HellsAction(pos) ?? DeepSeaAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>
@@ -1170,6 +1172,7 @@ public partial class Main : Node3D
         if (scripted && Godot.FileAccess.FileExists(_savePath)) DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(_savePath));
         if (Choice.Account is not null) _savePath = $"user://saves/{string.Concat(Choice.Account.Where(char.IsLetterOrDigit))}-{company}.json";
         _city = CityEconomy.Start(_world.Seed);
+        SyncElderwild(); // whether anyone's been through the Sunken Gate yet: the land past it has nobody in it till then
         TownCouncils.Grown = id => _city.GrownOf(id); // a refuge that's built its chamber has a council (and a tavern makes it a home)
         _trade.Roads = _city.Roads;
         _pursuits = new PursuitBook();

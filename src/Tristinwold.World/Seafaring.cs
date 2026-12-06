@@ -174,6 +174,9 @@ public sealed partial class FleetShip
     public bool Flies { get; set; }
     public double Fuel { get; set; }
     public int SteamLevel { get; set; } = 1;
+    /// <summary>A Saboteur's work: a pressure hull, to take her under the sea (see DeepSea). An Ether-Aeronaut's: a sealed hull and an ether-engine, to take her past the sky.</summary>
+    public bool Dives { get; set; }
+    public bool Voids { get; set; }
     /// <summary>Her berth in Tristinwold harbour, off the end of the piers (see Main.FleetBerth).</summary>
     public int Berth { get; set; }
     public string? RunTo { get; set; }
@@ -212,6 +215,9 @@ public sealed partial class SeaBook
     public bool Flies { get; set; }
     public double Fuel { get; set; }
     public int SteamLevel { get; set; } = 1;
+    /// <summary>A Saboteur's work: a pressure hull, to take her under the sea (see DeepSea). An Ether-Aeronaut's: a sealed hull and an ether-engine, to take her past the sky.</summary>
+    public bool Dives { get; set; }
+    public bool Voids { get; set; }
     /// <summary>A lifeboat made over into a skyboat, where it was left, what's in its firebox, and its maker's level.</summary>
     public bool Skyboat { get; set; }
     /// <summary>Where the hero's own ship was left on the open water (at her berth off the middle pier, unless they've sailed her somewhere).</summary>
@@ -348,6 +354,8 @@ public sealed partial class SeaBook
         (Flies, f.Flies) = (f.Flies, Flies);
         (Fuel, f.Fuel) = (f.Fuel, Fuel);
         (SteamLevel, f.SteamLevel) = (f.SteamLevel, SteamLevel);
+        (Dives, f.Dives) = (f.Dives, Dives);
+        (Voids, f.Voids) = (f.Voids, Voids);
     }
 
     /// <summary>

@@ -32,7 +32,8 @@ public partial class Main
 
     /// <summary>Why a hall can't stand here, if it can't: it wants open land of its own, out of the towns.</summary>
     /// <summary>Whether this is an island out in the ocean that nobody lives on.</summary>
-    bool UninhabitedIsland(Vector3 at) => Northwood.Island(at.X, at.Z) > 0.5 && _world.Height(at.X, at.Z) > WorldGen.WaterLevel + 0.3 && !_world.SettlementsNear(at.X, at.Z, 500).Any();
+    bool UninhabitedIsland(Vector3 at) => (Northwood.Island(at.X, at.Z) > 0.5 || Elderwild.Inside(at.X, at.Z)) // (or anywhere in the Elderwild: it's all nobody's, till it's somebody's)
+        && _world.Height(at.X, at.Z) > WorldGen.WaterLevel + 0.3 && !_world.SettlementsNear(at.X, at.Z, 500).Any();
 
     /// <summary>How much room a colony wants: as far from any town as Tristinwold is from the nearer of its two neighbours.</summary>
     double ColonySpacing => new[] { "city:druitt", "city:greywater" }.Select(_world.Find).OfType<Settlement>().Select(s => Math.Sqrt(s.X * s.X + s.Z * s.Z)).DefaultIfEmpty(1200).Min();

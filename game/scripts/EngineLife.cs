@@ -16,7 +16,13 @@ public partial class Main
     double _skyTick;
     bool _fuelSaid;
 
+    /// <summary>The way past the sky isn't open yet: the yard doesn't offer it till it is.</summary>
+    const bool SpaceBuilt = false;
+
     bool Artificer => Engines.IsArtificer(_player.Class.Id);
+
+    /// <summary>Whether this hero can do a work with their own hands: any artificer for steam; only a Saboteur for the deep; only an Ether-Aeronaut for the dark.</summary>
+    bool CanFit(string work) => Engines.MakerOf(work) is { } maker ? _player.Class.Id == maker || _player.Hero.Classes.Contains(maker) : Artificer;
 
     /// <summary>What can be done at the yard (Osric's, for the ship and the skyboat; Garrick's, for the wagon) about engines.</summary>
     IEnumerable<(string, Action)> EngineTalk(Person person)
@@ -25,30 +31,42 @@ public partial class Main
         if (id != Shipwright && id != Master) yield break;
         CollectOrders();
         var works = id == Shipwright
-            ? new[] { (Engines.ShipSteam, _sea.OwnShip && !_sea.Steam), (Engines.ShipFlight, _sea.OwnShip && _sea.Steam && !_sea.Flies), (Engines.Skyboat, !_sea.Skyboat) }
+            ? new[] { (Engines.ShipSteam, _sea.OwnShip && !_sea.Steam), (Engines.ShipFlight, _sea.OwnShip && _sea.Steam && !_sea.Flies), (Engines.Skyboat, !_sea.Skyboat),
+                (Engines.ShipDive, _sea.OwnShip && !_sea.Dives), (Engines.ShipVoid, SpaceBuilt && _sea.OwnShip && _sea.Flies && !_sea.Voids) }
             : [(Engines.WagonSteam, _trade.OwnWagon && !_trade.Steam && !Artificer)]; // an artificer bolts their own on with Garrick (see SteamTalk)
         foreach (var (work, wanted) in works.Where(w => w.Item2))
         {
             var (name, _, _) = Engines.Works[work];
-            var extra = work == Engines.Skyboat ? $" and {Engines.LifeboatPrice} crowns for the lifeboat" : work == Engines.ShipFlight ? $" and {_sea.LiftYardPrice} crowns for the gas and rigging, for a {SeaBook.Hulls[_sea.Size].Name}" : "";
-            if (Artificer) yield return ($"Fit {name} myself. ({Engines.Makings(work)}{extra})", () => FitMyself(person, work));
+            // The deep and the dark are a city's undertaking: the yard won't lay a plate till a council with the till for it stands behind the hero.
+            if (VentureWanting(work) is { } standing)
+            {
+                yield return (work == Engines.ShipDive ? $"Could {_sea.ShipName} be made over to go under the sea?" : $"Could {_sea.ShipName} be made over to leave the sky?", () => Say(person,
+                    $"{(work == Engines.ShipDive ? "It's a Saboteur's work, sinking a ship on purpose and bringing her up again" : "It's an Ether-Aeronaut's work, sealing a hull for where there's no air")}, and it's not one company's undertaking. {standing.Said()}"));
+                continue;
+            }
+            var extra = Engines.IsVenture(work) ? $" and {YardPrice(work):N0} crowns to the yard; {Engines.MakerOf(work) switch { "Saboteur" => "a Saboteur's work", _ => "an Ether-Aeronaut's work" }}" : work == Engines.Skyboat ? $" and {Engines.LifeboatPrice} crowns for the lifeboat" : work == Engines.ShipFlight ? $" and {_sea.LiftYardPrice} crowns for the gas and rigging, for a {SeaBook.Hulls[_sea.Size].Name}" : "";
+            if (CanFit(work)) yield return ($"Fit {name} myself. ({Engines.Makings(work)}{extra})", () => FitMyself(person, work));
             else if (_city.Orders.ContainsKey($"{_player.Company}#{work}"))
                 yield return ($"Take back my order for {name}.", () => TakeBackOrder(person, work));
             else yield return ($"Leave an order for an artificer: {name}. (the makings: {Engines.Makings(work)}{extra}; and what you'll pay them)", () => PostOrder(person, work));
         }
         if (Artificer)
-            foreach (var o in _city.Orders.Values.Where(o => o.FittedBy is null && o.Owner != _player.Company && (id == Shipwright) == (o.Work != Engines.WagonSteam)).Take(6).ToList())
+            foreach (var o in _city.Orders.Values.Where(o => o.FittedBy is null && o.Owner != _player.Company && (id == Shipwright) == (o.Work != Engines.WagonSteam) && CanFit(o.Work)).Take(6).ToList())
                 yield return ($"Do {o.Owner}'s order: {Engines.Works[o.Work].Name}. (they pay {o.Pay} crowns)", () => DoOrder(person, o));
         if (id == Shipwright && _sea.Steam) yield return ($"Stoke {_sea.ShipName}'s boiler ({_sea.Fuel:0} seconds of steam)", () => Firebox(_sea.ShipName, () => _sea.Fuel, f => _sea.Fuel = f, _sea.SteamLevel, () => Say(person, "She'll go.")));
     }
 
+    /// <summary>What a hero's council still wants before the yard will touch a venture past the map's edge; null if nothing (or their order's already on the board).</summary>
+    BeyondStanding? VentureWanting(string work) =>
+        Engines.IsVenture(work) && _city.BeyondFor(_player.Company) is { Open: false } standing && !_city.Orders.ContainsKey($"{_player.Company}#{work}") ? standing : null;
+
     /// <summary>What the yard asks on top of the makings: the lifeboat for a skyboat; the gas and rigging for a ship's lift, by her size.</summary>
-    int YardPrice(string work) => work == Engines.Skyboat ? Engines.LifeboatPrice : work == Engines.ShipFlight ? _sea.LiftYardPrice : 0;
+    int YardPrice(string work) => work switch { Engines.Skyboat => Engines.LifeboatPrice, Engines.ShipFlight => _sea.LiftYardPrice, Engines.ShipDive => Engines.DivePrice, Engines.ShipVoid => Engines.VoidPrice, _ => 0 };
 
     void FitMyself(Person person, string work)
     {
         var price = YardPrice(work);
-        if (!Engines.HasMakings(_player.Pack, work) || _player.Crowns < price) { Say(person, $"You'll want {Engines.Makings(work)}{(price > 0 ? $", and {price} crowns {(work == Engines.Skyboat ? "for the boat" : "for the gas and rigging")}" : "")}. Bring them and the yard's yours."); return; }
+        if (!Engines.HasMakings(_player.Pack, work) || _player.Crowns < price) { Say(person, $"You'll want {Engines.Makings(work)}{(price > 0 ? $", and {price:N0} crowns {(work == Engines.Skyboat ? "for the boat" : Engines.IsVenture(work) ? "to the yard" : "for the gas and rigging")}" : "")}. Bring them and the yard's yours."); return; }
         Engines.TakeMakings(_player.Pack, work);
         _player.Crowns -= price;
         Fitted(work, _player.Hero.Level, null);
@@ -128,6 +146,8 @@ public partial class Main
             case Engines.ShipSteam: (_sea.Steam, _sea.SteamLevel) = (true, level); break;
             case Engines.ShipFlight: (_sea.Flies, _sea.SteamLevel) = (true, Math.Max(level, _sea.SteamLevel)); break;
             case Engines.Skyboat: (_sea.Skyboat, _sea.SkyLevel, _sea.SkyX, _sea.SkyZ) = (true, level, SkyboatBerth.X, SkyboatBerth.Z); break;
+            case Engines.ShipDive: _sea.Dives = true; break;
+            case Engines.ShipVoid: _sea.Voids = true; break;
             default:
                 (_trade.Steam, _trade.SteamLevel) = (true, level);
                 foreach (var horse in _bonds.Where(b => b.Hitched).ToList()) Unhitch(horse);
@@ -140,6 +160,8 @@ public partial class Main
             Engines.ShipSteam => $"{_sea.ShipName} has a boiler and paddle-wheels: she'll go faster than the wind while there's fire in her.",
             Engines.ShipFlight => $"{_sea.ShipName} has a lift and a gas-bag: with fire in her she'll go up, faster still, and no pirate can board her.",
             Engines.Skyboat => "A skyboat of your own waits on the end of the north pier. Feed her, and take the helm.",
+            Engines.ShipDive => $"{_sea.ShipName} has a pressure hull, ballast tanks and a brass eye in her bow. Take her out over deep water, past the islands, and press C at the wheel: she'll go down.",
+            Engines.ShipVoid => $"{_sea.ShipName} is sealed for the dark, with an ether-engine under her lift. Take her up, and keep going up (Space): past the sky there are other worlds.",
             _ => "Your wagon has a boiler: no horse in the shafts, and anything that burns to drive her.",
         }) + (by is null ? "" : $" ({by} did the work.)"), 10);
         Save();
@@ -255,6 +277,8 @@ public partial class Main
     public void LeaveSkyboatForTest() => LeaveSkyboat();
     public void TendSkyboatForTest() { _skyTick = 0; TendSkyboat(0); }
     public void CollectOrdersForTest() => CollectOrders();
+    public BeyondStanding? VentureWantingForTest(string work) => VentureWanting(work);
+    public bool CanFitForTest(string work) => CanFit(work);
 }
 
 /// <summary>A lifeboat made over by an artificer: a planked, double-ended boat slung under a netted, striped gas-bag with fins at its tail,

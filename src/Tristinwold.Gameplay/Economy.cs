@@ -132,6 +132,10 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction OrderPost(string owner, string work, int pay) => new("order_post", work, pay, owner);
     public static CityAction OrderFit(string key, string by, int level) => new("order_fit", by, Contract: key, N: level);
     public static CityAction OrderDone(string key) => new("order_done", Contract: key);
+    // The ventures past the map's edge (see Beyond): crowns paid into a council's purse by a hero at its table; the first to reach the Elderwild; the first to leave the sky.
+    public static CityAction CouncilPay(string town, string hero, int crowns) => new("council_pay", hero, N: crowns, Town: town);
+    public static CityAction ElderwildFound(string by) => new("elderwild_found", by);
+    public static CityAction VoidReached(string by) => new("void_reached", by);
     /// <summary>A hero's carpentry finished in a town (see Carpentry).</summary>
     public static CityAction Carpentered(string town, CarpentryWork work, string by) => new("carpentry", by, N: (int)work, Town: town);
     /// <summary>A hero's bounty as it stands: on the list of known outlaws, or (at 0) off it.</summary>
@@ -766,6 +770,7 @@ public sealed partial class CityEconomy
             case { } guild when guild.StartsWith("guild_", StringComparison.Ordinal): return GuildAct(a);
             case "plant" when a.Contract is not null: return Plant(a.Contract, a.X, a.Z);
             case { } order when order.StartsWith("order_", StringComparison.Ordinal): return OrderAct(a);
+            case "council_pay" or "elderwild_found" or "void_reached": return BeyondAct(a);
             case "outlaw" when a.Item is { } outlaw: return Outlawed(outlaw, a.N);
             case "word" when a.Word is { } word: return Heard(word);
             case "hire": return Hired(a.Hire);

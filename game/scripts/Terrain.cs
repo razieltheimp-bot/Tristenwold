@@ -19,6 +19,7 @@ public static class Palette
             Biome.Marsh => new Color("#56603a"),
             Biome.Tundra => new Color("#7d7a5f"),
             Biome.Snowfield => new Color("#c4ccd4"),
+            Biome.Jungle => height < 4.4 ? new Color("#d8c88e") : new Color("#3f7a34"), // the Elderwild: pale sand along the shore, deep green behind it
             _ => new Color("#6e6a64"),
         };
         var rock = new Color("#6e6a64");
@@ -188,7 +189,7 @@ public partial class Terrain(WorldGen world) : Node3D
     static Color GrassTint(Biome b) => b switch
     {
         Biome.AutumnForest => new Color("#9fae52"), Biome.Marsh => new Color("#6c9a44"), Biome.Tundra => new Color("#a8ac7c"),
-        Biome.Crags => new Color("#8a9a5e"), _ => new Color("#7cae4e"),
+        Biome.Crags => new Color("#8a9a5e"), Biome.Jungle => new Color("#5fb040"), _ => new Color("#7cae4e"),
     };
 
     /// <summary>The wildflowers' colours: each patch of them is mostly one.</summary>
@@ -202,7 +203,7 @@ public partial class Terrain(WorldGen world) : Node3D
         var rng = Noise.Dice(world.Seed, 9, cx, cz);
         var (x0, z0) = (cx * ChunkSize, cz * ChunkSize);
         var biome = world.BiomeAt(x0 + ChunkSize / 2, z0 + ChunkSize / 2);
-        var count = biome switch { Biome.Marsh => 900, Biome.AutumnForest => 800, Biome.PineForest => 900, Biome.Tundra => 420, Biome.Crags => 200, _ => 0 };
+        var count = biome switch { Biome.Marsh => 900, Biome.AutumnForest => 800, Biome.PineForest => 900, Biome.Tundra => 420, Biome.Crags => 200, Biome.Jungle => 1000, _ => 0 };
         count = (int)(count * 1.0f * GrassDensity); // each tuft is a clump of blades: enough of them to make a meadow, not a few tussocks
         var clear = world.SettlementsNear(x0 + ChunkSize / 2, z0 + ChunkSize / 2, ChunkSize).ToList();
         var lairs = LairsNear(x0, z0);
@@ -331,6 +332,7 @@ public partial class Terrain(WorldGen world) : Node3D
             Biome.Marsh => (Mud, GrassLayer, 0.35),
             Biome.Tundra => (TundraGrass, GrassLayer, 0.25),
             Biome.Snowfield => (Snow, TundraGrass, 0.15),
+            Biome.Jungle => (GrassLayer, Mud, 0.2),
             _ => (TundraGrass, Rock, 0.5),
         };
         var patch = Noise.SmoothStep(0.45, 0.7, Noise.Value(world.Seed + 31, x / 28, z / 28)) * share * 1.6;
@@ -386,6 +388,10 @@ public partial class Terrain(WorldGen world) : Node3D
     static readonly Plant[] Autumns = Grown(Foliage.Kind.Autumn, 0.8f, 1.2f);
     static readonly Plant[] Greens = Grown(Foliage.Kind.Green, 0.8f, 1.2f);
     static readonly Plant[] Bares = Grown(Foliage.Kind.Bare, 0.8f, 1.3f);
+    // The Elderwild: palms, and broad-leaved trees grown to twice and three times what they are anywhere else.
+    static readonly Plant[] Palms = Grown(Foliage.Kind.Palm, 0.8f, 1.35f);
+    static readonly Plant[] ElderTrees = [.. Grown(Foliage.Kind.Green, 1.9f, 2.8f).Select(p => p with { Path = p.Path + ":giant", StandIn = p.StandIn! with { Path = p.StandIn.Path + ":giant" } })];
+    static (Plant Plant, double Weight)[] Tropics => [.. Each(Palms, 4), .. Each(ElderTrees, 3), .. Each(Greens, 1.5)];
 
     static readonly Plant Boulder = new("ph:boulder.glb", 1, 3.5f, 1, Sways: false);
     static readonly Plant FlatBoulder = new("ph:boulder_flat.glb", 1, 2.6f, 1, Sways: false);
@@ -442,6 +448,7 @@ public partial class Terrain(WorldGen world) : Node3D
             Biome.Marsh => [.. Each(Bares, 3), .. Each(Greens, 1.5), (ScanPine, 1), .. Each(Saplings, 0.4)],
             Biome.Tundra => [.. Each(ScanFirs, 3), .. Each(Firs, 2), .. Each(Saplings, 1), .. Each(Bares, 1.5)],
             Biome.Snowfield => [.. Each(ScanFirs, 2), .. Each(Firs, 2), .. Each(Bares, 1)],
+            Biome.Jungle => Tropics,
             _ => [.. Each(ScanFirs, 1.5), (ScanPine, 0.5), .. Each(Firs, 1), .. Each(Bares, 1)],
         }
         : Plain(b);
@@ -452,6 +459,7 @@ public partial class Terrain(WorldGen world) : Node3D
             Biome.AutumnForest => [(OrangeL, 3), (YellowL, 2), (PineB, 2)],
             Biome.PineForest => [(PineA, 5), (PineB, 4), (DeadM, 0.4)],
             Biome.Marsh => [(DeadM, 3), (DeadL, 1), (PineB, 2)],
+            Biome.Jungle => [(PineA, 3), (PineB, 3)],
             _ => [(PineA, 4), (DeadM, 1)],
         }
         : b switch
@@ -461,6 +469,7 @@ public partial class Terrain(WorldGen world) : Node3D
             Biome.Marsh => [.. Each(Bares, 3), .. Each(Greens, 2), .. Each(Firs, 1)],
             Biome.Tundra => [.. Each(Firs, 5), .. Each(Bares, 2)],
             Biome.Snowfield => [.. Each(Firs, 4), .. Each(Bares, 1)],
+            Biome.Jungle => Tropics,
             _ => [.. Each(Firs, 3), .. Each(Bares, 1)],
         };
 
@@ -469,6 +478,7 @@ public partial class Terrain(WorldGen world) : Node3D
         ? b switch
         {
             Biome.AutumnForest or Biome.PineForest => [(Boulder, 1.5), .. Each(MossRocks, 1.5), (Log, 2), (Stump, 1.5), .. Each(Shrubs, 3), .. Each(Nettles, 1)],
+            Biome.Jungle => [.. Each(MossRocks, 1.5), (Log, 2), .. Each(Shrubs, 6), .. Each(Nettles, 1)],
             Biome.Marsh => [.. Each(MossRocks, 2), (Log, 2), (Stump, 1), .. Each(Shrubs, 2), .. Each(Nettles, 2)],
             Biome.Crags => [(RockFace, 3), (RockFaceB, 3), (Cliff, 2), (Boulder, 2), (FlatBoulder, 1), (SmallBoulder, 1), .. Each(MossRocks, 1.5)],
             _ => [(Boulder, 2), (FlatBoulder, 1), (SmallBoulder, 2), (RockFace, 1.5), .. Each(MossRocks, 1), .. Each(Shrubs, 1)],
@@ -488,11 +498,11 @@ public partial class Terrain(WorldGen world) : Node3D
         var mid = world.BiomeAt(x0 + ChunkSize / 2, z0 + ChunkSize / 2);
         var count = mid switch
         {
-            Biome.AutumnForest => 18, Biome.PineForest => 24, Biome.Marsh => 7, Biome.Tundra => 5, Biome.Snowfield => 5, _ => 3,
+            Biome.AutumnForest => 18, Biome.PineForest => 24, Biome.Marsh => 7, Biome.Tundra => 5, Biome.Snowfield => 5, Biome.Jungle => 22, _ => 3,
         };
         var wood = Northwood.Inside(x0 + ChunkSize / 2, z0 + ChunkSize / 2);
         if (wood) count *= 11; // the Northwood: thick, under and between the giants
-        var rocks = Scans && Real ? (mid == Biome.Crags ? 9 : mid is Biome.AutumnForest or Biome.PineForest or Biome.Marsh ? 7 : 3) : mid == Biome.Crags ? 6 : 2;
+        var rocks = Scans && Real ? (mid == Biome.Crags ? 9 : mid is Biome.AutumnForest or Biome.PineForest or Biome.Marsh or Biome.Jungle ? 7 : 3) : mid == Biome.Crags ? 6 : 2;
         var clear = world.SettlementsNear(x0 + ChunkSize / 2, z0 + ChunkSize / 2, ChunkSize).ToList();
         var lairs = LairsNear(x0, z0);
         var groups = new Dictionary<(Plant, Band), List<(Transform3D, Color, float)>>();
@@ -530,7 +540,10 @@ public partial class Terrain(WorldGen world) : Node3D
             var y = At(ix, iz);
             if (y < WorldGen.WaterLevel + 0.5) continue;
             var biome = world.BiomeAt(wx, wz, y);
-            var plant = rng.PickWeighted(isTree ? Woods(biome) : Stones(biome));
+            // The Elderwild's beach is bare sand, but for a palm here and there leaning out over it.
+            var sand = biome == Biome.Jungle && y < 4.4;
+            if (sand && (!isTree || rng.NextDouble() > 0.12)) continue;
+            var plant = sand && Real ? rng.Pick(Palms) : rng.PickWeighted(isTree ? Woods(biome) : Stones(biome));
             // At a grove's edge, a bush now and then where there are any, rather than a young tree.
             if (isTree && grow < 0.8f && Scans && Real && biome is not (Biome.Tundra or Biome.Snowfield) && rng.NextDouble() < 0.3) (plant, grow) = (rng.Pick(Shrubs), 1);
             var scale = (plant.MinScale + (float)rng.NextDouble() * (plant.MaxScale - plant.MinScale)) * (plant.Tree is not null || plant == ScanPine || ScanFirs.Contains(plant) ? grow : 1);

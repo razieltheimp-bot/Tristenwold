@@ -72,7 +72,7 @@ public static class Wildlife
 
     /// <summary>Animals that run rather than fight.</summary>
     public static readonly IReadOnlySet<string> Timid = new HashSet<string> { "deer", "fox", "wild_horse", "cow", "sheep", "pig", "hen", "horse", "dog", "cat",
-        "arctic_fox", "mountain_goat", "hare", "sky_fox", "jackalope", "pegasus" };
+        "arctic_fox", "mountain_goat", "hare", "sky_fox", "jackalope", "pegasus", "elder_stag" };
 
     public static IEnumerable<Herd> Near(WorldGen world, double x, double z, double radius)
     {
@@ -102,6 +102,9 @@ public static class Wildlife
         if (h < WorldGen.WaterLevel + 0.6) return null;
         // Settlements keep their own: no wild animals wander through a town or a bandit camp.
         if (world.SettlementsNear(x, z, 60).Any(s => s.DistanceTo(x, z) < s.Radius + (s.IsCity ? 90 : 40))) return null;
+
+        // Past the Sunken Gate nothing is small, and nothing is safe.
+        if (Elderwild.Region(x, z)) return Elderwild.Inside(x, z) ? Elderwild.Herd(world, rng, cx, cz, x, z, h) : null;
 
         // In an ancient dragon's land, some stretches belong to its kin rather than to beasts.
         if (Dragons.Flight(world, cx, cz, x, z) is { } flight) return flight;

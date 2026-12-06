@@ -40,6 +40,11 @@ public partial class Main
         var me = _player.Company;
         if (council.Owed.GetValueOrDefault(me) is > 0 and var owed)
             yield return ($"Collect what the council voted you ({owed} crowns).", () => CollectOwed(person, town));
+        if (council.Heroes.Contains(me) && council.Warlord is null)
+        {
+            if (_player.Crowns >= 100) yield return ($"Pay crowns into {(council.Colony ? "the colony's" : "the town's")} till ({_city.TillOf(town):N0} in it; you have {_player.Crowns:N0}).", () => PayTill(person, town, name));
+            yield return ("What could this council stand behind, past the edge of the map?", () => Say(person, _city.BeyondFor(me).Said()));
+        }
         if (council.Ruler == me)
         {
             yield return ($"Open {(council.Colony ? "the colony's" : "the town's")} purse ({council.Purse} crowns).", () => TakePurse(person, town));
@@ -154,6 +159,26 @@ public partial class Main
         Sound.Ui("quest");
         Save();
         Say(person, $"It's agreed. There's a seat for you at the table in {name}. Try not to break it.");
+    }
+
+    /// <summary>Crowns out of the hero's own purse and into the council's: a city's undertakings (see Beyond) want a hundred thousand in the till.</summary>
+    void PayTill(Person person, string town, string name)
+    {
+        var options = new[] { 1_000, 10_000, 50_000 }.Where(n => _player.Crowns >= n).Select(n => ($"{n:N0} crowns", (Action)(() => Pay(n)))).ToList();
+        options.Add(($"All of it ({_player.Crowns:N0} crowns)", () => Pay(_player.Crowns)));
+        options.Add(("Not today.", () => Say(person, "The ledger will be here.")));
+        _hud.Talk(person.Npc.Name, $"Into {name}'s till, then. How much? There's {_city.TillOf(town):N0} in it; the great undertakings want {Beyond.TillNeeded:N0}.", [.. options]);
+
+        void Pay(int crowns)
+        {
+            crowns = Math.Min(Math.Min(crowns, _player.Crowns), Beyond.MostPaid);
+            if (crowns <= 0) { Say(person, "With what?"); return; }
+            _player.Crowns -= crowns;
+            DoCity(CityAction.CouncilPay(town, _player.Company, crowns));
+            Sound.Ui("coin");
+            Save();
+            Say(person, $"{crowns:N0} crowns, entered. {name}'s till stands at {_city.TillOf(town):N0}.");
+        }
     }
 
     void TakePurse(Person person, string town)
