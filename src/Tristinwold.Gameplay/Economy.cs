@@ -136,6 +136,10 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction CouncilPay(string town, string hero, int crowns) => new("council_pay", hero, N: crowns, Town: town);
     public static CityAction ElderwildFound(string by) => new("elderwild_found", by);
     public static CityAction VoidReached(string by) => new("void_reached", by);
+    /// <summary>A hero plants a colony on a world out in the dark (see TheVoid): theirs, and nobody else's after.</summary>
+    public static CityAction VoidClaim(string world, string name, string by, bool seat = false) => new("void_claim", by, Town: world, Contract: name, N: seat ? 1 : 0);
+    /// <summary>An Ether-Aeronaut's orbital colony, raised over the home world.</summary>
+    public static CityAction VoidOrbital(string by) => new("void_orbital", by);
     /// <summary>A hero's carpentry finished in a town (see Carpentry).</summary>
     public static CityAction Carpentered(string town, CarpentryWork work, string by) => new("carpentry", by, N: (int)work, Town: town);
     /// <summary>A hero's bounty as it stands: on the list of known outlaws, or (at 0) off it.</summary>
@@ -770,7 +774,7 @@ public sealed partial class CityEconomy
             case { } guild when guild.StartsWith("guild_", StringComparison.Ordinal): return GuildAct(a);
             case "plant" when a.Contract is not null: return Plant(a.Contract, a.X, a.Z);
             case { } order when order.StartsWith("order_", StringComparison.Ordinal): return OrderAct(a);
-            case "council_pay" or "elderwild_found" or "void_reached": return BeyondAct(a);
+            case "council_pay" or "elderwild_found" or "void_reached" or "void_claim" or "void_orbital": return BeyondAct(a);
             case "outlaw" when a.Item is { } outlaw: return Outlawed(outlaw, a.N);
             case "word" when a.Word is { } word: return Heard(word);
             case "hire": return Hired(a.Hire);

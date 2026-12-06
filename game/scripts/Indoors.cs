@@ -13,6 +13,7 @@ public partial class Main
 
     (string Verb, Action Act)? IndoorAction(Vector3 pos)
     {
+        if (_indoors is { Kind: SeaTrenchKind or VoidKind or FarWorldKind or OrbitalKind }) return null; // no door to the street: the ship's the way out (see DeepSeaLife, VoidLife)
         if (_indoors is not null) return pos.DistanceTo(_indoors.WayOut) < 2.4f ? ("step outside", GoOutside) : null;
         if (_cave is not null || _atSea is not null || _player.Mount is not null || Buildings.DoorNear(pos) is not { } door) return null;
         return ($"go inside the {Indoors.Called(door.Kind)}", () => GoInside(door.Kind, door.Seed, door.Step));
@@ -119,6 +120,9 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         "depths" => (64, 150, 26),
         Main.HellsKind => (Main.HellWide, Main.HellDeep, Main.HellHigh),
         Main.SeaTrenchKind => (Main.SeaTrenchWide, Main.SeaTrenchDeep, Main.SeaTrenchHigh),
+        Main.VoidKind => (40, 40, 40),
+        Main.FarWorldKind => (Main.StarWorldWide, Main.StarWorldWide, 80),
+        Main.OrbitalKind => (22, 30, 6),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Wide, p.Deep, p.High),
         _ => (8, 9, 3),
     };
@@ -126,7 +130,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
     public static string Called(string kind) => kind switch
     {
         "longhall" => "long hall", "smithy" => "smithy", "barn" => "barn", "warehouse" => "warehouse", "storehouse" => "old storehouse", "church" => "church", "keep" => "keep", "tower" => "tower",
-        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", Main.SeaTrenchKind => "sea trench", "council" => "council chamber",
+        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", Main.VoidKind => "dark between the worlds", Main.FarWorldKind => "far world", Main.OrbitalKind => "orbital colony", Main.SeaTrenchKind => "sea trench", "council" => "council chamber",
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d => Tristinwold.World.Dungeons.Called(d), _ => "house",
     };
 
@@ -139,7 +143,10 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         City.Below = p => p.Y > Threshold ? Stage.Y : null;
         City.BelowName = p => p.Y > Threshold ? $"Inside the {Called(kind)}" : null;
         City.ShutOutSky(new Color("#b0a090"), 0.3f, 0.002f);
-        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind or Main.SeaTrenchKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
+        // The dark between the worlds has no floor or walls at all, and a world's ground and sky are its own (see VoidLife).
+        if (kind == Main.VoidKind) { main.FurnishVoid(this); return; }
+        if (kind == Main.FarWorldKind) { main.FurnishStarWorld(this, seed); return; }
+        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind or Main.SeaTrenchKind or Main.OrbitalKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
         var stone = kind is "church" or "keep" or "tower" or "smithy" or "warehouse" or "storehouse" or "council";
         Slab(Vector3.Down * 0.1f, new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : stone ? Surface.Stone : Surface.Planks);
         Slab(Vector3.Up * (high + 0.1f), new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : Surface.Timber);
@@ -169,6 +176,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind is "trench" or "depths") main.LeftTheDeep();
         if (kind == Main.HellsKind) main.LeftTheHells();
         if (kind == Main.SeaTrenchKind) main.LeftTheSeaTrench();
+        if (kind is Main.VoidKind or Main.FarWorldKind or Main.OrbitalKind) main.LeftTheVoid(kind);
         if (kind == "council") main.LeftTheCouncil();
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is not null) main.LeftTheDungeon();
         main.LeftTheShop();
@@ -226,6 +234,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == "depths") { main.FurnishDepths(this); return; }
         if (kind == Main.HellsKind) { main.FurnishHells(this, seed); return; }
         if (kind == Main.SeaTrenchKind) { main.FurnishSeaTrench(this, seed); return; }
+        if (kind == Main.OrbitalKind) { main.FurnishOrbital(this); return; }
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is { } dungeon) { FurnishDungeon(dungeon, wide, deep, high); return; }
         var rng = new Rng((ulong)Math.Abs(seed) + 11);
         StashIn(wide, deep);

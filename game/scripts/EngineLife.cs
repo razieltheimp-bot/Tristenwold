@@ -17,7 +17,7 @@ public partial class Main
     bool _fuelSaid;
 
     /// <summary>The way past the sky isn't open yet: the yard doesn't offer it till it is.</summary>
-    const bool SpaceBuilt = false;
+    const bool SpaceBuilt = true;
 
     bool Artificer => Engines.IsArtificer(_player.Class.Id);
 
@@ -32,7 +32,7 @@ public partial class Main
         CollectOrders();
         var works = id == Shipwright
             ? new[] { (Engines.ShipSteam, _sea.OwnShip && !_sea.Steam), (Engines.ShipFlight, _sea.OwnShip && _sea.Steam && !_sea.Flies), (Engines.Skyboat, !_sea.Skyboat),
-                (Engines.ShipDive, _sea.OwnShip && !_sea.Dives), (Engines.ShipVoid, SpaceBuilt && _sea.OwnShip && _sea.Flies && !_sea.Voids) }
+                (Engines.ShipDive, _sea.OwnShip && !_sea.Dives), (Engines.ShipVoid, SpaceBuilt && _sea.OwnShip && _sea.Flies && !_sea.Voids), (Engines.Orbital, SpaceBuilt && _sea.Voids && !_standing.Void.Orbital) }
             : [(Engines.WagonSteam, _trade.OwnWagon && !_trade.Steam && !Artificer)]; // an artificer bolts their own on with Garrick (see SteamTalk)
         foreach (var (work, wanted) in works.Where(w => w.Item2))
         {
@@ -40,8 +40,8 @@ public partial class Main
             // The deep and the dark are a city's undertaking: the yard won't lay a plate till a council with the till for it stands behind the hero.
             if (VentureWanting(work) is { } standing)
             {
-                yield return (work == Engines.ShipDive ? $"Could {_sea.ShipName} be made over to go under the sea?" : $"Could {_sea.ShipName} be made over to leave the sky?", () => Say(person,
-                    $"{(work == Engines.ShipDive ? "It's a Saboteur's work, sinking a ship on purpose and bringing her up again" : "It's an Ether-Aeronaut's work, sealing a hull for where there's no air")}, and it's not one company's undertaking. {standing.Said()}"));
+                yield return (work switch { Engines.ShipDive => $"Could {_sea.ShipName} be made over to go under the sea?", Engines.Orbital => "Could a colony be hung over the world, up where the ship goes?", _ => $"Could {_sea.ShipName} be made over to leave the sky?" }, () => Say(person,
+                    $"{work switch { Engines.ShipDive => "It's a Saboteur's work, sinking a ship on purpose and bringing her up again", Engines.Orbital => "It's an Ether-Aeronaut's work, sealed halls hung where there's no air", _ => "It's an Ether-Aeronaut's work, sealing a hull for where there's no air" }}, and it's not one company's undertaking. {standing.Said()}"));
                 continue;
             }
             var extra = Engines.IsVenture(work) ? $" and {YardPrice(work):N0} crowns to the yard; {Engines.MakerOf(work) switch { "Saboteur" => "a Saboteur's work", _ => "an Ether-Aeronaut's work" }}" : work == Engines.Skyboat ? $" and {Engines.LifeboatPrice} crowns for the lifeboat" : work == Engines.ShipFlight ? $" and {_sea.LiftYardPrice} crowns for the gas and rigging, for a {SeaBook.Hulls[_sea.Size].Name}" : "";
@@ -61,7 +61,7 @@ public partial class Main
         Engines.IsVenture(work) && _city.BeyondFor(_player.Company) is { Open: false } standing && !_city.Orders.ContainsKey($"{_player.Company}#{work}") ? standing : null;
 
     /// <summary>What the yard asks on top of the makings: the lifeboat for a skyboat; the gas and rigging for a ship's lift, by her size.</summary>
-    int YardPrice(string work) => work switch { Engines.Skyboat => Engines.LifeboatPrice, Engines.ShipFlight => _sea.LiftYardPrice, Engines.ShipDive => Engines.DivePrice, Engines.ShipVoid => Engines.VoidPrice, _ => 0 };
+    int YardPrice(string work) => work switch { Engines.Skyboat => Engines.LifeboatPrice, Engines.ShipFlight => _sea.LiftYardPrice, Engines.ShipDive => Engines.DivePrice, Engines.ShipVoid => Engines.VoidPrice, Engines.Orbital => Engines.OrbitalPrice, _ => 0 };
 
     void FitMyself(Person person, string work)
     {
@@ -148,6 +148,10 @@ public partial class Main
             case Engines.Skyboat: (_sea.Skyboat, _sea.SkyLevel, _sea.SkyX, _sea.SkyZ) = (true, level, SkyboatBerth.X, SkyboatBerth.Z); break;
             case Engines.ShipDive: _sea.Dives = true; break;
             case Engines.ShipVoid: _sea.Voids = true; break;
+            case Engines.Orbital:
+                (_standing.Void.Orbital, _standing.Void.OrbitalCounted) = (true, _city.Day);
+                DoCity(CityAction.VoidOrbital(_player.Company));
+                break;
             default:
                 (_trade.Steam, _trade.SteamLevel) = (true, level);
                 foreach (var horse in _bonds.Where(b => b.Hitched).ToList()) Unhitch(horse);
@@ -161,7 +165,8 @@ public partial class Main
             Engines.ShipFlight => $"{_sea.ShipName} has a lift and a gas-bag: with fire in her she'll go up, faster still, and no pirate can board her.",
             Engines.Skyboat => "A skyboat of your own waits on the end of the north pier. Feed her, and take the helm.",
             Engines.ShipDive => $"{_sea.ShipName} has a pressure hull, ballast tanks and a brass eye in her bow. Take her out over deep water, past the islands, and press C at the wheel: she'll go down.",
-            Engines.ShipVoid => $"{_sea.ShipName} is sealed for the dark, with an ether-engine under her lift. Take her up, and keep going up (Space): past the sky there are other worlds.",
+            Engines.ShipVoid => $"{_sea.ShipName} is sealed for the dark, with an ether-engine under her lift. Take her up as high as she'll go and hold Space: past the sky there are other worlds.",
+            Engines.Orbital => "Your orbital colony hangs over the world: a ring of lit halls, and a new star in Tristinwold's sky. Fly up past the sky and you'll find it close by the world; set down on it (C) to count its takings, and your colonies'.",
             _ => "Your wagon has a boiler: no horse in the shafts, and anything that burns to drive her.",
         }) + (by is null ? "" : $" ({by} did the work.)"), 10);
         Save();

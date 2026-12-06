@@ -2,7 +2,7 @@ using Tristinwold.Gameplay;
 
 namespace Tristinwold.Gameplay.Tests;
 
-/// <summary>The ventures past the map's edge are a city's undertaking: a seat, a hundred thousand in the till, three walled places held besides.</summary>
+/// <summary>The ventures past the map's edge are a city's undertaking: a seat in a walled city, a hundred thousand in the till, and two more councils or three walled places besides.</summary>
 public class BeyondTests
 {
     static void Colony(CityEconomy city, string owner, int number, double x)
@@ -58,6 +58,14 @@ public class BeyondTests
         Wall(city, Halls.ColonyTown("Joe", 4));
         s = city.BeyondFor("Joe");
         Assert.Equal(3, s.Walled.Count);
+        // The seat itself has to be a walled city too.
+        Assert.Equal(home, s.Seat);
+        Assert.False(s.SeatWalled);
+        Assert.False(s.Open);
+        Assert.Contains("own stone wall", s.Said());
+        Wall(city, home);
+        s = city.BeyondFor("Joe");
+        Assert.True(s.SeatWalled);
         Assert.True(s.Open);
         Assert.Contains("can stand behind it", s.Said());
     }
@@ -85,6 +93,54 @@ public class BeyondTests
     }
 
     [Fact]
+    public void Seats_on_two_more_walled_cities_councils_will_do_instead_of_three_held_places()
+    {
+        var city = new CityEconomy();
+        foreach (var (id, size) in new[] { ("c:1:1", 0.6), ("c:1:2", 0.35), ("c:2:2", 0.35), ("s:4:4", 0.15) })
+            city.Roads.Towns[id] = new TownMarket { Id = id, Name = id, Size = size };
+        Assert.True(city.SeatHero("c:1:1", "Joe"));
+        city.CouncilOf("c:1:1").Purse = 100_000;
+        Assert.True(city.SeatHero("c:1:2", "Joe"));
+        var s = city.BeyondFor("Joe");
+        Assert.Equal("c:1:1", s.Seat);
+        Assert.Single(s.Councils);
+        Assert.False(s.Open);
+        Assert.Contains("one more walled city's council", s.Said());
+        // A hamlet's council isn't a walled city's.
+        Assert.True(city.SeatHero("s:4:4", "Joe"));
+        s = city.BeyondFor("Joe");
+        Assert.Single(s.Councils);
+        Assert.False(s.Open);
+        Assert.True(city.SeatHero("c:2:2", "Joe"));
+        s = city.BeyondFor("Joe");
+        Assert.Equal(2, s.Councils.Count);
+        Assert.True(s.Open);
+        Assert.Contains("your seats at", s.Said());
+    }
+
+    [Fact]
+    public void The_seat_itself_has_to_be_a_walled_city()
+    {
+        var city = new CityEconomy();
+        foreach (var (id, size) in new[] { ("c:1:1", 0.6), ("c:1:2", 0.35), ("s:4:4", 0.15) })
+            city.Roads.Towns[id] = new TownMarket { Id = id, Name = id, Size = size };
+        foreach (var id in new[] { "s:4:4", "c:1:1", "c:1:2" }) Assert.True(city.SeatHero(id, "Joe"));
+        city.CouncilOf("s:4:4").Purse = 150_000;
+        var s = city.BeyondFor("Joe");
+        Assert.Equal("s:4:4", s.Seat);
+        Assert.False(s.SeatWalled);
+        Assert.True(s.Holds);
+        Assert.False(s.Open);
+        // Once a walled city they sit on has the till, that's the seat; the hamlet doesn't count besides it.
+        city.CouncilOf("c:1:1").Purse = 100_000;
+        s = city.BeyondFor("Joe");
+        Assert.Equal("c:1:1", s.Seat);
+        Assert.True(s.SeatWalled);
+        Assert.Single(s.Councils);
+        Assert.False(s.Open);
+    }
+
+    [Fact]
     public void The_first_through_the_Gate_and_the_first_past_the_sky_are_remembered_once()
     {
         var city = new CityEconomy();
@@ -107,5 +163,38 @@ public class BeyondTests
         Assert.True(Engines.CanFit("Saboteur", Engines.ShipSteam));
         Assert.False(Engines.CanFit("Wizard", Engines.ShipSteam));
         Assert.True(Engines.IsVenture(Engines.ShipDive) && Engines.IsVenture(Engines.ShipVoid) && !Engines.IsVenture(Engines.ShipFlight));
+    }
+
+    [Fact]
+    public void A_world_in_the_dark_is_claimed_once_and_an_orbital_raised_once()
+    {
+        var city = new CityEconomy();
+        var news = city.News.Count;
+        Assert.True(city.Apply(CityAction.VoidClaim("near:cinder", "Cinder", "Joe")));
+        Assert.False(city.Apply(CityAction.VoidClaim("near:cinder", "Cinder", "Mira")));
+        Assert.Equal("Joe", city.VoidClaims["near:cinder"]);
+        Assert.True(city.Apply(CityAction.VoidClaim("near:lumen", "the Lumen Seat", "Mira", seat: true)));
+        Assert.Contains("imperial seat", city.News[^1]);
+        Assert.Equal(news + 2, city.News.Count);
+        Assert.True(city.Apply(CityAction.VoidOrbital("Joe")));
+        Assert.False(city.Apply(CityAction.VoidOrbital("Joe")));
+        Assert.Equal(city.Day, city.Orbitals["Joe"]);
+        Assert.True(city.Apply(CityAction.VoidReached("Joe")));
+        Assert.False(city.Apply(CityAction.VoidReached("Mira")));
+        Assert.Equal("Joe", city.VoidBy);
+    }
+
+    [Fact]
+    public void The_dark_is_an_ether_aeronaut_s_work()
+    {
+        foreach (var work in new[] { Engines.ShipVoid, Engines.Orbital })
+        {
+            Assert.True(Engines.IsVenture(work));
+            Assert.True(Engines.CanFit("EtherAeronaut", work));
+            Assert.False(Engines.CanFit("Saboteur", work));
+            Assert.NotEmpty(Engines.Works[work].Needs);
+            Assert.All(Engines.Works[work].Needs, n => Assert.NotNull(Items.Get(n.Id)));
+        }
+        Assert.True(Engines.OrbitalPrice > Engines.VoidPrice);
     }
 }

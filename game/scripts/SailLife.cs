@@ -125,6 +125,7 @@ public partial class Main
     void LeaveWheel()
     {
         if (_vessel is not { } ship) return;
+        if (InVoid) { _hud.Toast("Not out here: there's nothing past her rail but the dark. Keep the wheel, and set her down by a world (C).", 5); return; }
         ship.Aboard = false;
         ship.Halt();
         (_sea.ShipX, _sea.ShipZ) = (ship.GlobalPosition.X, ship.GlobalPosition.Z);
@@ -496,6 +497,7 @@ public partial class OwnVessel(Main main) : Node3D
         var forward = !talking && (Keys.Held("move_forward") || arrows && Keys.Held("arrow_up"));
         var back = !talking && (Keys.Held("move_back") || arrows && Keys.Held("arrow_down"));
         var turn = talking ? 0 : (Keys.Held("move_left") || arrows && Keys.Held("arrow_left") ? 1 : 0) - (Keys.Held("move_right") || arrows && Keys.Held("arrow_right") ? 1 : 0);
+        if (main.InVoid) { VoidSteer(d, talking, forward, back, turn); return; } // out past the sky she's flown another way (see VoidLife)
         var most = MostSpeed * (float)(forward && main.Sea.Steam && main.Sea.Fuel > 0 ? Engines.SteamPace : 1);
         if (forward && main.Sea.Steam && main.Sea.Fuel > 0) main.Sea.Fuel = Math.Max(0, main.Sea.Fuel - delta);
         _speed = Mathf.Clamp(_speed + (forward ? 5 : back ? -6 : -0.6f) * d, -2, most); // like a wagon's box: W pushes her on, S pulls her up
@@ -534,7 +536,38 @@ public partial class OwnVessel(Main main) : Node3D
         var afloat = y <= floor + 0.05f && main.World.Height(at.X, at.Z) <= WorldGen.WaterLevel;
         GlobalPosition = at with { Y = afloat ? (float)WorldGen.WaterLevel + Mathf.Sin((float)Time.GetTicksMsec() / 900f) * 0.12f : y };
         main.CrewAboard(this); // the company on her deck, not swimming after her
+        // A ship sealed for the dark, held at the top of the sky with Space still down: up she goes, and out of it.
+        if (up && main.Sea.Voids && y >= floor + Skyboat.MostHeight - 0.5f)
+        {
+            if ((_atCeiling += d) > 1.5f) { _atCeiling = 0; main.TryAscend(this); }
+        }
+        else _atCeiling = 0;
     }
+
+    /// <summary>Out in the dark: W and S for her ether-sails, A and D to bring her round, Space and C to rise and sink. She stays where she is and the dark goes by (see VoidLife).</summary>
+    void VoidSteer(float d, bool talking, bool forward, bool back, int turn)
+    {
+        _speed = Mathf.Clamp(_speed + (forward ? 70 : back ? -90 : _speed > 0 ? -22 : 22) * d, -25, Main.VoidSpeed);
+        if (!forward && !back && Mathf.Abs(_speed) < 1) _speed = 0;
+        Rotation = new Vector3(0, Rotation.Y + turn * d * 0.7f, 0);
+        if (main.PlayerNode is { SeenSeated: true } helm)
+        {
+            helm.RotateY(turn * d * 0.7f);
+            helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0);
+        }
+        _spin = turn != 0 ? Mathf.Clamp(_spin + turn * d * 3, -2.5f, 2.5f) : Mathf.MoveToward(_spin, 0, d * 1.5f);
+        if (_wheel is not null) _wheel.Rotation = new Vector3(0, 0, _spin);
+        var up = !talking && Keys.Held("jump");
+        var down = !talking && Keys.Held("descend");
+        if (down && !_wasDown && main.VoidSetDown()) { _wasDown = true; return; } // C by a world sets her down on it
+        _wasDown = down;
+        _climb = Mathf.Lerp(_climb, up ? 70 : down ? -70 : 0, d * 2);
+        if (!main.VoidMove(-GlobalTransform.Basis.Z * _speed * d + Vector3.Up * _climb * d)) (_speed, _climb) = (0, 0);
+        GlobalPosition = Indoors.StageAt;
+        main.CrewAboard(this);
+    }
+
+    float _atCeiling;
 
     float _climb;
     bool _wasDown;

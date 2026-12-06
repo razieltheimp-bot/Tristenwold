@@ -408,6 +408,8 @@ public partial class Main
         var pos = _player.GlobalPosition;
         if (_indoors is { Kind: SeaTrenchKind })
         {
+            // The Warden down by anyone's hand (a companion's, a summons'): the Gate's open all the same.
+            if (_gateWarden is { } fallen && (!IsInstanceValid(fallen) || fallen.State == EnemyState.Dead)) DeepSlain(fallen);
             _trenchFoes.RemoveAll(e => !IsInstanceValid(e));
             if (!_player.Downed)
                 foreach (var e in _trenchFoes)

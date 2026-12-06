@@ -140,7 +140,7 @@ public static class City
     public static bool Shut => _letIn is not null;
 
     /// <summary>Under a roof or a mountain: no sky, no sun, a little light from nowhere and whatever lamps there are.</summary>
-    public static void ShutOutSky(Color ambient, float energy, float fog)
+    public static void ShutOutSky(Color ambient, float energy, float fog, Color? sky = null)
     {
         LetInSky();
         var env = Sky;
@@ -152,12 +152,12 @@ public static class City
             Sun.Visible = sun;
         };
         env.BackgroundMode = Godot.Environment.BGMode.Color;
-        env.BackgroundColor = new Color("#050404");
+        env.BackgroundColor = sky ?? new Color("#050404");
         env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
         env.AmbientLightColor = ambient;
         env.AmbientLightEnergy = energy;
         env.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
-        env.FogLightColor = new Color("#0c0a08");
+        env.FogLightColor = sky ?? new Color("#0c0a08");
         env.FogDensity = fog;
         Sun.Visible = false;
     }

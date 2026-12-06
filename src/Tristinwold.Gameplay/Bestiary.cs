@@ -165,6 +165,11 @@ public static class Bestiary
         new("elder_stag", "Elder Stag", 700, 20, 9.0, 60, 2.8, 1.4, DamageKind.Physical, "#8a6a48", 4.0, Timid: true),
         new("elder_crab", "Elder Crab", 600, 30, 3.6, 300, 2.6, 1.3, DamageKind.Physical, "#b0683a", 1.8),
         new("raptor", "Raptor", 320, 30, 9.5, 60, 2.2, 0.9, DamageKind.Physical, "#6a7a3a", 1.9),
+        // Out in the dark between the worlds (see TheVoid): what crawls a dead world, what hunts a living one, and an empire's soldiers.
+        new("dust_crawler", "Dust Crawler", 520, 34, 4.2, 320, 2.4, 1.3, DamageKind.Physical, "#8a8078", 1.5),
+        new("void_stalker", "Void Stalker", 760, 46, 9.0, 120, 2.6, 1.0, DamageKind.Frost, "#6a3a9a", 2.0),
+        new("star_legionary", "Imperial Legionary", 900, 50, 6.0, 380, 2.4, 1.1, DamageKind.Physical, "#c8a040", 2.0),
+        new("star_legate", "the Imperial Legate", 12000, 90, 6.2, 520, 3.2, 1.3, DamageKind.Shock, "#e8d070", 3.2),
         new("tyrant", "Tyrant Lizard", 3200, 70, 7.5, 220, 5.0, 1.7, DamageKind.Physical, "#5a4a32", 6.5),
         new("longneck", "Longneck", 4200, 46, 4.5, 200, 6.0, 2.4, DamageKind.Physical, "#6a7a6a", 11, Wary: true),
         new("threehorn", "Threehorn", 1700, 52, 6.5, 320, 3.6, 1.6, DamageKind.Physical, "#7a6a4a", 3.2, Wary: true),

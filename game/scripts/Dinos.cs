@@ -161,6 +161,15 @@ public partial class Saurian : Body
         foreach (var m in _materials) m.AlbedoColor = m.AlbedoColor.Lerp(colour, 0.35f);
     }
 
+    /// <summary>An empire's soldier: a knight's body in gilt plate.</summary>
+    static Body Gilded(float scale, Color gilt)
+    {
+        var f = Figure.Create("Knight");
+        Models.Tint(f, gilt, 0);
+        f.Scale = Vector3.One * scale;
+        return f;
+    }
+
     /// <summary>The body for one of the Elderwild's great beasts or the sea trenches' dwellers, if this is one.</summary>
     public static Body? For(string look) => look switch
     {
@@ -182,6 +191,12 @@ public partial class Saurian : Body
         "gate_warden" => Beast.Crab(8.5f, new Color("#24424e"), new Color("#0e2028")),
         "abyss_eel" => Serpent.Create(Serpent.Look.Land),
         "drowned_diver" => Figure.Create("draugr"),
+        // Out in the dark (see VoidLife): what crawls a dead world, what hunts a living one, its own people, and an empire's soldiers.
+        "dust_crawler" => Beast.Crab(2.2f, new Color("#8a8078"), new Color("#4a443e")),
+        "void_stalker" => (Body?)Creature.Create("tiger.glb", 2.0f, new Color("#8a5ad0")) ?? Beast.Wolf(new Color("#6a3a9a")),
+        "starborn" or "starborn_elder" => (Body?)Creature.Create("forest_monster.glb", look == "starborn_elder" ? 2.6f : 2.1f, new Color("#7ad0c0")) ?? Figure.Create("townsfolk"),
+        "star_legionary" => Gilded(1f, new Color("#c8a040")),
+        "star_legate" => Gilded(1.6f, new Color("#f0d870")),
         _ => null,
     };
 }

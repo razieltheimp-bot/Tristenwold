@@ -389,6 +389,9 @@ public static class Items
         Mat("saurian_hide", "Saurian Hide", 70, "Scaled, thick as a thumb, and tougher than any leather a tanner's seen. From the Elderwild."),
         Mat("great_fang", "Great Fang", 55, "A tooth as long as a hand, off something that should have died out before there were people."),
         Mat("thunder_egg", "Thunder-Lizard Egg", 600, "Warm, heavy, the size of a helm. Something in it turns over when you hold it."),
+        Mat("star_metal", "Star-Metal", 400, "Fell out of no sky anyone on the home world has seen. Lighter than tin, and a file won't mark it."),
+        Mat("void_relic", "Relic of the Dark", 900, "Made by hands, a very long time ago, on a world that isn't this one. Nobody can say what for."),
+        Mat("imperial_seal", "Imperial Seal", 2500, "A legate's seal of office, heavy as a horseshoe. There are ports where this would open any door, and ports where it would get you hanged."),
         Mat("old_boot", "Old Boot", 1, "Somebody's boot. Somebody's foot isn't in it, thankfully."),
         // ---- the quarry and the mines --------------------------------------------------------------------
         Mat("iron_ore", "Iron Ore", 4, "Rust-red rock. A forge smelts two into an iron ingot."),

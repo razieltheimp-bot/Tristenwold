@@ -1,0 +1,198 @@
+using Tristinwold.Deviant;
+
+namespace Tristinwold.World;
+
+/// <summary>What a world out in the dark is, when a ship first comes to it.</summary>
+public enum StarWorldKind
+{
+    /// <summary>Dust and rock and nothing else: anyone's for the taking.</summary>
+    Barren,
+    /// <summary>People of its own live there, and beasts.</summary>
+    Inhabited,
+    /// <summary>Somebody else's spacefarers got there first and have a port on it.</summary>
+    Colonised,
+    /// <summary>An empire's seat: a legate, legions, tariffs.</summary>
+    Imperial,
+}
+
+/// <summary>One world in the dark: where it hangs, how big it is, and what's on it.</summary>
+public sealed record StarWorld(string Id, string Name, double X, double Y, double Z, double Radius, StarWorldKind Kind, int Seed, int Level, string Ground, string Sky, string Sea)
+{
+    public double DistanceTo(double x, double y, double z) => Math.Sqrt((X - x) * (X - x) + (Y - y) * (Y - y) + (Z - z) * (Z - z));
+
+    /// <summary>What it is, in a few words (for the label that hangs by it).</summary>
+    public string What => Kind switch
+    {
+        StarWorldKind.Barren => "a barren waste",
+        StarWorldKind.Inhabited => "inhabited",
+        StarWorldKind.Colonised => "colonised",
+        _ => "an imperial seat",
+    };
+}
+
+/// <summary>A colony a hero has planted on another world.</summary>
+public sealed class StarColony
+{
+    public string World { get; set; } = "";
+    public string Name { get; set; } = "";
+    public StarWorldKind Kind { get; set; }
+    public int Founded { get; set; }
+    /// <summary>The day its takings were last brought away.</summary>
+    public int Collected { get; set; }
+}
+
+/// <summary>A hero's own dealings with the dark between the worlds.</summary>
+public sealed class VoidBook
+{
+    public int Flights { get; set; }
+    /// <summary>Where the ship left the sky, to come down again at.</summary>
+    public double UpX { get; set; }
+    public double UpZ { get; set; }
+    /// <summary>Where she is in the dark (the home world's at the middle of it).</summary>
+    public double X { get; set; }
+    public double Y { get; set; } = TheVoid.HomeRadius + 160;
+    public double Z { get; set; }
+    /// <summary>The worlds this hero has set foot on.</summary>
+    public List<string> Landed { get; set; } = [];
+    /// <summary>The caches they've emptied (world:number).</summary>
+    public List<string> Opened { get; set; } = [];
+    /// <summary>Tariffs paid, gifts given and charters bought, by world: what the people there have agreed to.</summary>
+    public List<string> Welcome { get; set; } = [];
+    /// <summary>Imperial seats this hero has thrown down.</summary>
+    public List<string> Seats { get; set; } = [];
+    public Dictionary<string, StarColony> Colonies { get; set; } = [];
+    /// <summary>Whether they've raised an orbital colony over the home world, and the day its takings were last counted.</summary>
+    public bool Orbital { get; set; }
+    public int OrbitalCounted { get; set; }
+}
+
+/// <summary>
+/// The dark between the worlds. The home world hangs at the middle of it; four worlds are near enough to see from its
+/// sky (a dead moon, a green world with people of its own, another power's port, and an empire's seat), and past them
+/// it goes on for ever, in every direction, a world or none to every stretch of it, stranger and harder the further
+/// out. Some are barren, some inhabited, some colonised already, some an empire's. Any of them can be walked on, and
+/// any of them, one way or another, can be made a colony.
+/// </summary>
+public static class TheVoid
+{
+    /// <summary>The dark is dealt out in cubes this wide: a world, or none, to each.</summary>
+    public const double Sector = 5200;
+    public const double HomeRadius = 900;
+    /// <summary>How close a ship has to be to a world's surface to set down on it.</summary>
+    public const double LandWithin = 220;
+    /// <summary>What a hero wants to be to go out there at all.</summary>
+    public const int BaseLevel = 35;
+    public const double LevelEvery = 1500;
+    /// <summary>A colony's takings wait this many days at most before the strongbox is full.</summary>
+    public const int MostDays = 30;
+    /// <summary>What it costs to land at an imperial seat without a fight.</summary>
+    public const int Tariff = 500;
+    /// <summary>What an orbital colony earns its founder a day.</summary>
+    public const int OrbitalIncome = 150;
+
+    /// <summary>The four worlds that can be seen from the home world's sky: one of each kind.</summary>
+    public static readonly IReadOnlyList<StarWorld> Neighbours =
+    [
+        new("near:cinder", "Cinder", 1500, 700, -1300, 160, StarWorldKind.Barren, 0x1001, BaseLevel, "#8a8078", "#0a0a10", "#5a5048"),
+        new("near:verdance", "Verdance", -2100, -300, 1500, 320, StarWorldKind.Inhabited, 0x1002, BaseLevel + 1, "#4a8a4a", "#6aa8d8", "#2a5a9a"),
+        new("near:halcyon", "Port Halcyon", 2300, 500, 1900, 280, StarWorldKind.Colonised, 0x1003, BaseLevel + 2, "#b89a68", "#d8b890", "#3a7a8a"),
+        new("near:lumen", "the Lumen Seat", -2200, 1100, -2000, 380, StarWorldKind.Imperial, 0x1004, BaseLevel + 4, "#c8c0a8", "#f0e0b0", "#8a6a2a"),
+    ];
+
+    /// <summary>The world in one cube of the dark, if there's one. The cube at the middle holds the home world and its neighbours.</summary>
+    public static StarWorld? In(long i, long j, long k)
+    {
+        if (i == 0 && j == 0 && k == 0) return null;
+        var rng = new Rng(Noise.Hash(0x51A2D, i, j, k));
+        if (!rng.Chance(0.55)) return null;
+        var radius = 150 + rng.NextDouble() * 300;
+        var room = Sector / 2 - radius - 400; // never touching the next cube's
+        var (x, y, z) = (i * Sector + (rng.NextDouble() * 2 - 1) * room, j * Sector + (rng.NextDouble() * 2 - 1) * room, k * Sector + (rng.NextDouble() * 2 - 1) * room);
+        var far = Math.Sqrt(x * x + y * y + z * z);
+        // Near home most of what's out there is nobody's; the further out, the more of it somebody already holds.
+        var held = Math.Min(1, far / 250_000);
+        var kind = rng.PickWeighted<StarWorldKind>(
+        [
+            (StarWorldKind.Barren, 4 - held * 3), (StarWorldKind.Inhabited, 3), (StarWorldKind.Colonised, 1.5 + held * 3), (StarWorldKind.Imperial, 0.8 + held * 4),
+        ]);
+        var seed = (int)(rng.NextULong() & 0x3FFFFFFF);
+        var (ground, sky, sea) = kind switch
+        {
+            StarWorldKind.Barren => rng.Pick<(string, string, string)>([("#8a8078", "#0a0a10", "#5a5048"), ("#a06a4a", "#2a1410", "#6a3a2a"), ("#c8d0d8", "#0c1018", "#8a98a8"), ("#5a5a6a", "#08080c", "#3a3a48")]),
+            StarWorldKind.Inhabited => rng.Pick<(string, string, string)>([("#4a8a4a", "#6aa8d8", "#2a5a9a"), ("#8a5a9a", "#d8a0c8", "#4a2a7a"), ("#3a8a8a", "#a0e0d0", "#1a5a6a"), ("#b8a040", "#e8d890", "#6a8a2a")]),
+            StarWorldKind.Colonised => rng.Pick<(string, string, string)>([("#b89a68", "#d8b890", "#3a7a8a"), ("#7a9a6a", "#b8d0e0", "#3a5a8a"), ("#9a7a7a", "#e0b0a0", "#5a3a4a")]),
+            _ => rng.Pick<(string, string, string)>([("#c8c0a8", "#f0e0b0", "#8a6a2a"), ("#a8a8c0", "#d0d0f0", "#4a4a8a"), ("#c0a0a0", "#f0c8c0", "#8a3a3a")]),
+        };
+        return new($"w:{i}:{j}:{k}", Name(rng, kind), x, y, z, radius, kind, seed, LevelAt(x, y, z), ground, sky, sea);
+    }
+
+    /// <summary>Every world within reach of a point in the dark, the neighbours among them.</summary>
+    public static IEnumerable<StarWorld> Near(double x, double y, double z, double radius)
+    {
+        foreach (var n in Neighbours)
+            if (n.DistanceTo(x, y, z) <= radius + n.Radius) yield return n;
+        var (i0, i1) = (Cell(x - radius), Cell(x + radius));
+        var (j0, j1) = (Cell(y - radius), Cell(y + radius));
+        var (k0, k1) = (Cell(z - radius), Cell(z + radius));
+        for (var i = i0; i <= i1; i++)
+            for (var j = j0; j <= j1; j++)
+                for (var k = k0; k <= k1; k++)
+                    if (In(i, j, k) is { } w && w.DistanceTo(x, y, z) <= radius + w.Radius) yield return w;
+    }
+
+    /// <summary>A world by its id, wherever it is.</summary>
+    public static StarWorld? Find(string id)
+    {
+        if (Neighbours.FirstOrDefault(n => n.Id == id) is { } near) return near;
+        var parts = id.Split(':');
+        return parts.Length == 4 && parts[0] == "w" && long.TryParse(parts[1], out var i) && long.TryParse(parts[2], out var j) && long.TryParse(parts[3], out var k) ? In(i, j, k) : null;
+    }
+
+    static long Cell(double v) => (long)Math.Floor(v / Sector + 0.5);
+
+    public static int LevelAt(double x, double y, double z) => BaseLevel + (int)(Math.Sqrt(x * x + y * y + z * z) / LevelEvery);
+
+    static string Name(Rng rng, StarWorldKind kind)
+    {
+        string[] fore = ["Ar", "Bel", "Cor", "Dra", "El", "Fen", "Gal", "Hes", "Ith", "Jor", "Kal", "Lor", "Mor", "Nys", "Or", "Pel", "Quil", "Rho", "Sar", "Tal", "Um", "Vel", "Wen", "Xan", "Yr", "Zeth"];
+        string[] mid = ["a", "e", "i", "o", "u", "ae", "ia", "y", "ou"];
+        string[] aft = ["dis", "ra", "non", "th", "mar", "vex", "lia", "rin", "tor", "sis", "phon", "gard", "nar", "bos", "ine"];
+        var bare = fore[rng.Next(fore.Length)] + mid[rng.Next(mid.Length)] + aft[rng.Next(aft.Length)];
+        return kind switch
+        {
+            StarWorldKind.Barren => rng.Pick<string>([$"{bare}", $"{bare}'s Husk", $"the {bare} Waste", $"Dead {bare}"]),
+            StarWorldKind.Inhabited => bare,
+            StarWorldKind.Colonised => rng.Pick<string>([$"Port {bare}", $"New {bare}", $"{bare} Landing", $"{bare} Freehold"]),
+            _ => rng.Pick<string>([$"the {bare} Seat", $"{bare} Imperial", $"the Throne of {bare}"]),
+        };
+    }
+
+    /// <summary>What a colony on a world of this kind earns its founder a day.</summary>
+    public static int Income(StarWorldKind kind) => kind switch { StarWorldKind.Barren => 60, StarWorldKind.Inhabited => 110, StarWorldKind.Colonised => 160, _ => 400 };
+
+    /// <summary>What planting a colony costs: stores for a waste, a gift to the people of a living world, a charter from a port's governor. An empire's seat isn't for sale.</summary>
+    public static int ColonyCost(StarWorldKind kind) => kind switch { StarWorldKind.Barren => 5_000, StarWorldKind.Inhabited => 8_000, StarWorldKind.Colonised => 20_000, _ => 0 };
+
+    /// <summary>What's waiting in a colony's strongbox: a day's takings for every day since it was last emptied, up to a month.</summary>
+    public static int Takings(StarColony c, int day) => Income(c.Kind) * Math.Clamp(day - c.Collected, 0, MostDays);
+
+    public static int OrbitalTakings(VoidBook book, int day) => book.Orbital ? OrbitalIncome * Math.Clamp(day - book.OrbitalCounted, 0, MostDays) : 0;
+
+    /// <summary>What's in the caches left on a world (three to each).</summary>
+    public static (int Crowns, (string Id, int N)[] Items) Cache(StarWorld w, int n)
+    {
+        var rng = new Rng((ulong)w.Seed * 131 + (ulong)n + 0x57A2);
+        (string, int)[][] finds = [[("star_metal", 1 + rng.Next(2))], [("star_metal", 1), ("void_relic", 1)], [("void_relic", 1)], [("star_metal", 2), ("gold_ingot", 1)]];
+        return (600 + rng.Next(900) + w.Level * 10, finds[rng.Next(finds.Length)]);
+    }
+
+    /// <summary>What walks a world, by its kind: nothing much on a waste; beasts on a living one; an empire's legions at its seat.</summary>
+    public static IReadOnlyList<string> Dwellers(StarWorldKind kind) => kind switch
+    {
+        StarWorldKind.Barren => ["dust_crawler"],
+        StarWorldKind.Inhabited => ["void_stalker", "void_stalker", "dust_crawler"],
+        StarWorldKind.Imperial => ["star_legionary"],
+        _ => [],
+    };
+    public const string Legate = "star_legate";
+}

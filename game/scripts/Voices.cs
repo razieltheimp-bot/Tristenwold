@@ -41,7 +41,7 @@ public static class Voices
         ["mud_crab"] = new("crab"), ["crystal_basilisk"] = new("serpent", 0.8f, 3), ["crocodile"] = new("serpent", 0.7f, 2),
         ["sea_serpent"] = new("serpent", 0.85f, 4), ["leviathan"] = new("serpent", 0.55f, 8),
         // The sea trenches and the Elderwild: the old voices, pitched down for the size of them.
-        ["trench_crab"] = new("crab", 0.7f, 2), ["elder_crab"] = new("crab", 0.65f, 2), ["gate_warden"] = new("crab", 0.4f, 8), ["abyss_eel"] = new("serpent", 0.9f, 2), ["drowned_diver"] = new("zombie", 0.9f),
+        ["dust_crawler"] = new("crab", 0.8f, 2), ["void_stalker"] = new("cat", 0.5f, 5), ["trench_crab"] = new("crab", 0.7f, 2), ["elder_crab"] = new("crab", 0.65f, 2), ["gate_warden"] = new("crab", 0.4f, 8), ["abyss_eel"] = new("serpent", 0.9f, 2), ["drowned_diver"] = new("zombie", 0.9f),
         ["raptor"] = new("serpent", 1.2f, 1), ["tyrant"] = new("serpent", 0.45f, 9), ["sailback"] = new("serpent", 0.55f, 7), ["longneck"] = new("bear", 0.4f, 9), ["threehorn"] = new("bear", 0.6f, 5), ["plateback"] = new("bear", 0.55f, 5),
         ["elder_bear"] = new("bear", 0.6f, 6), ["elder_croc"] = new("serpent", 0.5f, 5), ["elder_wolf"] = new("wolf", 0.6f, 4), ["elder_boar"] = new("boar", 0.6f, 4),
         ["elder_tiger"] = new("cat", 0.6f, 6), ["elder_stag"] = new("deer", 0.6f, 4), ["elder_aurochs"] = new("cow", 0.55f, 6),
