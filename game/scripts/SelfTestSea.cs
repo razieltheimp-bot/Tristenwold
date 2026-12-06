@@ -135,10 +135,30 @@ public partial class SelfTest
         foreach (var e in theirs) e.TakeHitFrom(wolf!, 1e7, false);
         for (var t = 0; t < 300 && main.FightForTest is not null; t++) await Hold(1);
         Check(raven.Beaten && p.Crowns > crowns, $"beaten, and her captain's chest is yours too (+{p.Crowns - crowns} crowns)");
-        Check(main.ActionForTest()?.Verb == "cross back to the Wren", $"and you cross back to your own deck ({main.ActionForTest()?.Verb})");
+        // Beaten, she's a prize: her armoury's yours, and she can be crewed as your own, or sold.
+        Check(main.ActionForTest()?.Verb == "take the Grey Raven as a prize", $"on her deck, E takes her as a prize ({main.ActionForTest()?.Verb})");
+        var fleetWas = sea.Fleet.Count;
         main.ActionForTest()?.Act();
+        Check(hud.Talking && hud.Options.Any(c => c.StartsWith("Put a prize crew aboard")) && hud.Options.Any(c => c.StartsWith("Sell her to the prize court")) && raven.PrizeHold is { Count: > 0 },
+            $"what's in her hold, and what to do with her: crew her or sell her ({string.Join(" | ", hud.Options)}; hold {raven.PrizeHold?.Values.Sum()})");
+        Check(hud.Choose("Put a prize crew aboard"), "you put a prize crew aboard");
         await Hold(10);
-        Check(ship.OnDeck(p.GlobalPosition), "back aboard the Wren");
+        var prize = sea.Fleet.FirstOrDefault(f => f.Name == "The Grey Raven");
+        Check(sea.Fleet.Count == fleetWas + 1 && prize is { Sailing: true, Crewed: true } && prize.Cargo.Values.Sum() > 0 && raven.Claimed && raven.Now == RoverShip.Doing.Leaving,
+            $"she's in your fleet, crewed and sailing herself home with her hold ({prize?.Name}, {prize?.Whereabouts(main.PlaySecondsForTest)}, {prize?.Hands} hands, {prize?.Cargo.Values.Sum()} loads)");
+        Check(ship.OnDeck(p.GlobalPosition) && main.ActionForTest()?.Verb != "take the Grey Raven as a prize", "and you're back aboard the Wren");
+        // The first one's still drifting: sell her where she lies.
+        crowns = p.Crowns;
+        main.PrizeTalkForTest(pirates);
+        Check(hud.Choose("Sell her to the prize court") && p.Crowns > crowns + 500 && pirates.Claimed, $"the Lucky Tooth sold to the prize court, her hold with her (+{p.Crowns - crowns} crowns)");
+        // The prize makes harbour: her hold goes to the Exchange and the crowns to you; then she can be sold at the yard.
+        crowns = p.Crowns;
+        prize!.Arrives = main.PlaySecondsForTest - 1;
+        main.TendFleetForTest();
+        Check(!prize.Sailing && prize.At is null && prize.Cargo.Count == 0 && p.Crowns > crowns + 100, $"she's in, her hold sold at the Exchange (+{p.Crowns - crowns} crowns): {prize.Whereabouts(main.PlaySecondsForTest)}");
+        crowns = p.Crowns;
+        main.SellToYardForTest(prize);
+        Check(!sea.Fleet.Contains(prize) && p.Crowns > crowns, $"and Osric buys her off you (+{p.Crowns - crowns} crowns)");
 
         // A hull at nothing: she's towed home, and you're put ashore.
         var lost = sea.Lost;

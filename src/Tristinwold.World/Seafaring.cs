@@ -289,6 +289,53 @@ public sealed partial class SeaBook
         return ship;
     }
 
+    /// <summary>Whether there's a berth free in the harbour for another ship of the fleet.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool FleetRoom => Fleet.Count < MostFleet;
+
+    /// <summary>The state a taken ship's in: she's been fought over, but she swims.</summary>
+    public static double PrizeHull(Rng rng) => 45 + rng.NextDouble() * 25;
+
+    /// <summary>What the prize court in Tristinwold pays for a taken ship, sold where she lies: two fifths of a new hull, by what's left of hers.</summary>
+    public static int PrizePrice(ShipSize size, double hull) => (int)Math.Round(Hulls[size].Price * 0.4 * Math.Clamp(hull, 0, 100) / 100);
+
+    /// <summary>What Osric pays for a ship of the fleet: half of a new hull, by the state of hers (what's fitted to her goes for nothing).</summary>
+    public static int YardPays(FleetShip f) => (int)Math.Round(Hulls[f.Size].Price * 0.5 * Math.Clamp(f.Hull, 0, 100) / 100);
+
+    /// <summary>
+    /// A rover's ship, beaten and taken as a prize: she joins the fleet under her own name, crewed by the hands off her
+    /// who'd sooner sign on than swim, her hold and strongbox as she was taken, and sails herself home to the harbour,
+    /// where what's in her hold is sold, her hull's mended out of it, and the rest comes to the hero. Null if there's no berth for her.
+    /// </summary>
+    public FleetShip? TakePrize(SeaRover r, Dictionary<Good, int> hold, int plunder, double hull, double now, double sailFor)
+    {
+        if (!FleetRoom) return null;
+        var taken = Fleet.Select(f => f.Name).Append(ShipName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = r.Ship.Length == 0 ? "Prize" : char.ToUpperInvariant(r.Ship[0]) + r.Ship[1..];
+        if (taken.Contains(name)) for (var k = 2; ; k++) if (!taken.Contains($"{name} {k}")) { name = $"{name} {k}"; break; }
+        var berth = Enumerable.Range(0, MostFleet).First(b => Fleet.All(f => f.Berth != b));
+        var size = r.PrizeSize;
+        var ship = new FleetShip
+        {
+            Name = name, Size = size, Hull = Math.Clamp(hull, 10, 100), Hands = HandsFor(size), Berth = berth,
+            Cargo = new(hold.Where(g => g.Value > 0)), Paid = hold.Keys.ToDictionary(g => g, _ => 0),
+            Purse = Math.Max(0, plunder), MasterName = "Her prize crew",
+            Bound = Seas.Tristinwold, From = Seas.Tristinwold, Departed = now, Arrives = now + Math.Max(30, sailFor),
+            Plan = [Seas.Tristinwold],
+        };
+        ship.Note($"Taken from {r.Crew} at sea: a prize, bound home.");
+        Fleet.Add(ship);
+        return ship;
+    }
+
+    /// <summary>A ship of the fleet sold at Osric's yard, and anything in her hold at the Exchange: what she fetched. Only one tied up at home with nobody in command.</summary>
+    public int SellFleetShip(FleetShip f, IDock home)
+    {
+        if (!Fleet.Contains(f) || f.Away || f.Mastered) return 0;
+        var crowns = YardPays(f) + f.Cargo.Sum(c => home.Sell(c.Key, c.Value)) + f.Purse;
+        Fleet.Remove(f);
+        return crowns;
+    }
+
     /// <summary>The ship the hero sails and one of their fleet change places: she's theirs to sail now, and the other's tied up at her berth with her own crew.</summary>
     public void Flagship(FleetShip f)
     {

@@ -1,4 +1,5 @@
 using Tristinwold.Deviant;
+using Tristinwold.Gameplay;
 
 namespace Tristinwold.World;
 
@@ -54,6 +55,36 @@ public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Shi
         if (Level >= 8) goods.Add((rng.Chance(0.5) ? "rough_sapphire" : "rough_garnet", 1 + Level / 12)); // a far crew's chest has stones in it
         return (crowns, goods);
     }
+
+    /// <summary>What she'd be as a ship of the hero's, taken as a prize: a sloop with a small crew, a pinnace, a galleon with a full one.</summary>
+    public ShipSize PrizeSize => Hands <= 7 ? ShipSize.Small : Hands <= 10 ? ShipSize.Medium : ShipSize.Large;
+
+    /// <summary>
+    /// What's in her hold, off the ships they've taken: loads of goods by her crew's sort, more the harder they are (and
+    /// something precious, more on a far crew's ship), and never more than she holds.
+    /// </summary>
+    public Dictionary<Good, int> Hold(Rng rng)
+    {
+        Good[] goods = Kind switch
+        {
+            RoverKind.Pirates => [Good.Ale, Good.Iron, Good.Leather, Good.Potions, Good.Timber],
+            RoverKind.Bandits => [Good.Bread, Good.Leather, Good.Iron, Good.Ale, Good.Herbs],
+            _ => [Good.Meat, Good.Fish, Good.Leather, Good.Ore, Good.Timber],
+        };
+        var room = SeaBook.Hulls[PrizeSize].Hold;
+        var hold = new Dictionary<Good, int>();
+        var loads = Math.Min(room, 6 + Level + rng.Next(6));
+        hold[Good.Precious] = Math.Min(loads / 3, 1 + Level / 6); // silver, gold and gems off the ships they've taken
+        for (var n = hold.Values.Sum(); n < loads; n++)
+        {
+            var g = goods[rng.Next(goods.Length)];
+            hold[g] = hold.GetValueOrDefault(g) + 1;
+        }
+        return hold;
+    }
+
+    /// <summary>The strongbox below decks: the crew's share of what they've taken, which the captain's chest isn't.</summary>
+    public int Plunder(Rng rng) => (int)Math.Round((80 + 30 * Level + 10 * Hands) * (0.8 + 0.4 * rng.NextDouble()));
 
     static readonly string[] BanditShips = ["the Gallows Bride", "the Hangman's Purse", "the Turnpike", "the Cut Purse", "the Highwayman's Widow", "the Toll-Taker", "the Black Ledger", "the Broken Wheel"];
     static readonly string[] BanditCrews = ["the Roadless Men", "the Salt Thieves", "the Sea-Footpads", "the Wet Highwaymen", "the Bilge Brotherhood", "the Tollmen of the Deep"];

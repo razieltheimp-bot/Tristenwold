@@ -287,9 +287,84 @@ public partial class Main
         r.Drift();
         EndFight();
         var list = string.Join(", ", goods.Select(g => $"{g.N} {Items.Get(g.Id)?.Name ?? g.Id}"));
-        _hud.Toast($"{r.Rover.Captain} is down, and {r.Rover.Crew} with them. The captain's chest is yours: {crowns} crowns, and {list}. {Capital(r.Rover.Ship)} is left drifting, and she won't swim long.", 12);
+        _hud.Toast($"{r.Rover.Captain} is down, and {r.Rover.Crew} with them. The captain's chest is yours: {crowns} crowns, and {list}. {Capital(r.Rover.Ship)} is left drifting: E on her deck, or alongside her, to take her as a prize before she goes down.", 12);
         Sound.Ui("coin", -2);
         Save();
+    }
+
+    // ---- prizes ----------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// E on a beaten ship, or alongside her: her armoury's stripped for the hero (the first time), and what's to be done
+    /// with her. Put a prize crew aboard (the hands off her who'd sooner sign on than swim) and she's a ship of the
+    /// fleet, sailing herself home with her hold, which is sold when she's in and the crowns sent to the hero; or sell her
+    /// where she lies to the prize court, her hold with her; or leave her to go down.
+    /// </summary>
+    void PrizeTalk(RoverShip r)
+    {
+        if (!IsInstanceValid(r) || !r.Beaten || r.Claimed) return;
+        var name = Capital(r.Rover.Ship);
+        var armoury = "";
+        if (r.PrizeHold is null)
+        {
+            r.PrizeHold = r.Rover.Hold(_lootRng);
+            r.PrizeHull = SeaBook.PrizeHull(_lootRng);
+            r.PrizeCoin = r.Rover.Plunder(_lootRng);
+            var a = Loot.Roll(r.Rover.CaptainKind, _lootRng);
+            var b = Loot.Roll(r.Rover.HandKind, _lootRng);
+            var items = a.Items.Concat(b.Items).ToList();
+            var coin = a.Crowns + b.Crowns;
+            Take(items);
+            _player.Crowns += coin;
+            if (items.Count > 0 || coin > 0)
+            {
+                armoury = $" In her arms locker and the mates' bunks: {Loot.Describe(items)}{(coin > 0 ? $"{(items.Count > 0 ? ", " : "")}{coin} crowns" : "")}. It's yours.";
+                Sound.Ui("pickup", -4);
+            }
+            Save();
+        }
+        var size = r.Rover.PrizeSize;
+        var hull = SeaBook.Hulls[size];
+        var dock = new HomeDock(_city);
+        var holdWorth = r.PrizeHold.Sum(g => dock.Pays(g.Key) * g.Value);
+        var price = SeaBook.PrizePrice(size, r.PrizeHull) + holdWorth + r.PrizeCoin;
+        var hold = string.Join(", ", r.PrizeHold.Where(g => g.Value > 0).Select(g => $"{g.Value} {g.Key.ToString().ToLowerInvariant()}"));
+        var options = new List<(string, Action)>();
+        if (_sea.FleetRoom)
+            options.Add(($"Put a prize crew aboard: she's mine. ({SeaBook.HandsFor(size)} of her hands sign on; she sails herself home to the harbour and joins your fleet)", () => KeepPrize(r)));
+        options.Add(($"Sell her to the prize court. ({price} crowns, her hold and strongbox with her)", () => SellPrize(r, price)));
+        options.Add(("Leave her to go down.", () => _hud.EndTalk()));
+        _hud.Talk(name, $"{name}, a {hull.Name} that was {r.Rover.Crew}'s, her hull at {r.PrizeHull:0}%. In her hold: {(hold.Length > 0 ? hold : "nothing")} (about {holdWorth} crowns at the Exchange), and a strongbox below decks with {r.PrizeCoin} crowns in it.{armoury}"
+            + (_sea.FleetRoom ? "" : $" There's no berth for her in the harbour: your fleet's full ({SeaBook.MostFleet} ships)."), [.. options]);
+    }
+
+    /// <summary>She's the hero's: a prize crew aboard, and she makes sail for home.</summary>
+    void KeepPrize(RoverShip r)
+    {
+        var sailFor = Flat(r.GlobalPosition, Main.ShipBerth) / 6.0;
+        if (_sea.TakePrize(r.Rover, r.PrizeHold ?? [], r.PrizeCoin, r.PrizeHull, _guilds.PlaySeconds, sailFor) is not { } f) { _hud.Toast("There's no berth for her: your fleet's full.", 5); return; }
+        Claim(r);
+        _hud.Toast($"{f.Name} is yours. {f.Hands} of her hands sign on rather than swim, and she makes sail for Tristinwold with her hold and strongbox. When she's in, her hold goes to the Exchange, her hull's mended out of the takings, and the rest comes to you; then she's tied up with your fleet, a {SeaBook.Hulls[f.Size].Name}, to sail, send trading, or sell at Osric's yard.", 12);
+        Sound.Ui("quest", -6);
+        Save();
+    }
+
+    /// <summary>Sold where she lies: the prize court's agent pays on word, and a prize crew takes her in.</summary>
+    void SellPrize(RoverShip r, int price)
+    {
+        _player.Crowns += price;
+        Claim(r);
+        _hud.Toast($"Sold to the prize court: {price} crowns are yours. A prize crew takes {r.Rover.Ship} in to Tristinwold.", 8);
+        Sound.Ui("coin", -2);
+        Save();
+    }
+
+    void Claim(RoverShip r)
+    {
+        _hud.EndTalk();
+        r.Claimed = true;
+        r.Now = RoverShip.Doing.Leaving;
+        if (r.OnDeck(_player.GlobalPosition)) GoAboard(); // back over to your own deck before she sails
     }
 
     /// <summary>The hero's down on their own deck: the boarders strip her hold and cast off.</summary>
@@ -324,8 +399,11 @@ public partial class Main
             var near = _rovers.Where(r => IsInstanceValid(r) && !r.Beaten && r.Now != RoverShip.Doing.Leaving).MinBy(r => Flat(r.GlobalPosition, ship.GlobalPosition));
             if (near is not null && Flat(near.GlobalPosition, ship.GlobalPosition) < BoardReach && Mathf.Abs(near.GlobalPosition.Y - ship.GlobalPosition.Y) < 2)
                 return ($"board {near.Rover.Ship}", () => BoardRover(near));
+            var prize = _rovers.Where(r => IsInstanceValid(r) && r.Beaten && !r.Claimed && r.Drifted < RoverShip.Sinks).MinBy(r => Flat(r.GlobalPosition, ship.GlobalPosition));
+            if (prize is not null && Flat(prize.GlobalPosition, ship.GlobalPosition) < BoardReach + 4) return ($"take {prize.Rover.Ship} as a prize", () => PrizeTalk(prize));
             return null;
         }
+        if (RoverUnder(pos) is { Beaten: true, Claimed: false } taken && taken.Drifted < RoverShip.Sinks) return ($"take {taken.Rover.Ship} as a prize", () => PrizeTalk(taken));
         if (RoverUnder(pos) is { } under && Flat(under.GlobalPosition, ship.GlobalPosition) < 30) return ($"cross back to {_sea.ShipName}", GoAboard);
         return null;
     }
@@ -514,6 +592,7 @@ public partial class Main
     public void WatchTheSeaForTest() => WatchTheSea();
     public string? RoverVerbForTest => RoverAction(_player.GlobalPosition)?.Verb;
     public void BoardRoverForTest(RoverShip r) => BoardRover(r);
+    public void PrizeTalkForTest(RoverShip r) => PrizeTalk(r);
     public bool OnOwnShipForTest => OnOwnShip;
     public IEnumerable<string> HullPackForTest => HullPack().Select(o => o.Item1);
     public void PatchForTest(bool skyboat) => Patch(skyboat);

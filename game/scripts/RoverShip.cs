@@ -1,4 +1,5 @@
 using Godot;
+using Tristinwold.Gameplay;
 using Tristinwold.World;
 
 namespace Tristinwold.Game;
@@ -113,6 +114,13 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
         _figures.Clear();
     }
 
+    /// <summary>Taken as a prize (kept or sold): her prize crew sail her off, and she's nobody's to take again.</summary>
+    public bool Claimed { get; set; }
+    /// <summary>What's in her hold and how her hull is, once the hero's been over her (null till then), and whether her armoury's been stripped.</summary>
+    public Dictionary<Good, int>? PrizeHold { get; set; }
+    public double PrizeHull { get; set; }
+    public int PrizeCoin { get; set; }
+
     /// <summary>Beaten: she's left to drift, and in a while she goes down.</summary>
     public void Drift()
     {
@@ -158,7 +166,7 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
     }
 
     /// <summary>How long a beaten ship drifts before she starts to go down.</summary>
-    public const double Sinks = 75;
+    public const double Sinks = 150;
     public double Drifted => _drift;
 
     float Flat(Vector3 to) => new Vector2(to.X - GlobalPosition.X, to.Z - GlobalPosition.Z).Length();

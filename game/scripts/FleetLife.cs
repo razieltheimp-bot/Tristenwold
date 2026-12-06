@@ -194,6 +194,8 @@ public partial class Main
     /// <summary>Osric's hulls for the fleet: the ship the hero sails stays theirs, and this one ties up beside her.</summary>
     IEnumerable<(string, Action)> FleetYard(Person master)
     {
+        foreach (var f in _sea.Fleet.Where(f => !f.Away && !f.Mastered).ToList())
+            yield return ($"Buy {f.Name} off me. ({SeaBook.YardPays(f)} crowns for her, a {SeaBook.Hulls[f.Size].Name} at {f.Hull:0}%{(f.Cargo.Count > 0 ? ", and her hold to the Exchange" : "")})", () => SellToYard(master, f));
         if (!_sea.OwnShip || _sea.Fleet.Count >= SeaBook.MostFleet) yield break;
         foreach (var size in Enum.GetValues<ShipSize>())
         {
@@ -210,7 +212,21 @@ public partial class Main
         }
     }
 
+    /// <summary>A ship of the fleet sold to Osric: her hands are paid off, and she's his to sell on.</summary>
+    void SellToYard(Person? master, FleetShip f)
+    {
+        var crowns = _sea.SellFleetShip(f, new HomeDock(_city));
+        if (crowns <= 0 && _sea.Fleet.Contains(f)) { if (master is not null) Say(master, $"{f.Name}'s not here to sell, or someone's still in command of her."); return; }
+        _player.Crowns += crowns;
+        if (_fleetDrawn.Remove(f, out var drawn) && IsInstanceValid(drawn)) drawn.QueueFree();
+        Sound.Ui("coin", -2);
+        if (master is not null) Say(master, $"Done: {crowns} crowns for {f.Name}, and I'll pay her hands off. She'll fetch a buyer.");
+        else _hud.Toast($"Sold {f.Name} for {crowns} crowns.", 6);
+        Save();
+    }
+
     /// <summary>For the self-test.</summary>
+    public void SellToYardForTest(FleetShip f) => SellToYard(null, f);
     public void TendFleetForTest() { _fleetTick = 0; TendFleet(0); }
     public OwnVessel? FleetVesselForTest(FleetShip f) => _fleetDrawn.GetValueOrDefault(f);
     public FleetShip? BuyForFleetForTest(ShipSize size) { var c = _player.Crowns + 99999; var s = _sea.BuyForFleet(size, _sea.FreshName(_lootRng), ref c); return s; }
