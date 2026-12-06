@@ -141,8 +141,9 @@ public partial class Main
         if (ship.Grappled) { _hud.Toast("Grapples in her and boarders on her deck: there's no sailing her off till they're beaten.", 4); return; }
         ship.Aboard = true;
         ShipShopUnderWay(true); // the shop aboard shuts while she sails
-        _player.Rotation = new Vector3(0, ship.Rotation.Y, 0);
-        _player.SitAt(() => ship.SeatAt);
+        // At the wheel she's seen from behind and above her stern, the hero standing at it: the whole of her, and the water ahead under her sail.
+        _player.SitAt(() => ship.HelmAt, behind: OwnVessel.HelmView);
+        _player.LookToward(ship.Rotation.Y, OwnVessel.HelmPitch);
         _hud.Toast($"At {_sea.ShipName}'s wheel. W and S for the sails, A and D to bring her round{(_sea.Flies ? ", Space to take her up and C to bring her down: with fire in her she flies anywhere" : "")}. Whatever you come close to is found. E to let go of the wheel and walk her deck.", 10);
     }
 
@@ -238,6 +239,15 @@ public partial class OwnVessel(Main main) : Node3D
     public const float DeckTop = 1.7f, QuarterTop = 2.7f;
 
     public Vector3 SeatAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, 3.1f, 4.6f);
+    /// <summary>Where the hero stands at her wheel, on the quarterdeck just behind it.</summary>
+    public Vector3 HelmAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, QuarterTop + 0.05f, 4.6f);
+    /// <summary>The view from her wheel: the camera this far behind the hero and this far over their head, looking a little down.</summary>
+    public static readonly (float Back, float Up) HelmView = (13, 2.2f);
+    public const float HelmPitch = -0.12f;
+    /// <summary>How far her mast was raised, so the foot of her sail is over the helm's line of sight.</summary>
+    const float Raised = 4.6f;
+    /// <summary>The foot of her sail (the boom), above her waterline.</summary>
+    public const float SailFoot = 4.9f + Raised;
     /// <summary>The wheel, and where the hero stands up from it (just behind, on the quarterdeck).</summary>
     public Vector3 WheelAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, QuarterTop + 0.9f, 3.75f);
     public Vector3 BesideWheel => GlobalPosition + GlobalTransform.Basis * new Vector3(0.9f, QuarterTop + 0.2f, 4.8f);
@@ -432,19 +442,19 @@ public partial class OwnVessel(Main main) : Node3D
         }
 
         // ---- the mast: yards, a crow's nest, a pennant, the shrouds and stays ----
-        AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.2f, Height = 11 }, MaterialOverride = spar, Position = new Vector3(0, 6.5f, -0.5f) });
+        AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.2f, Height = 11 + Raised }, MaterialOverride = spar, Position = new Vector3(0, 6.5f + Raised / 2, -0.5f) });
         _solid.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.2f, Height = 3 }, Position = new Vector3(0, DeckTop + 1.5f, -0.5f) });
         Cyl(this, new Vector3(0, DeckTop + 0.15f, -0.5f), 0.32f, 0.3f, rail); // its step on the deck
-        Rod(this, new Vector3(-3.3f, 9.9f, -0.4f), new Vector3(3.3f, 9.9f, -0.4f), 0.08f, spar); // the yard, the sail hung from it
-        Rod(this, new Vector3(-3f, 4.9f, -0.4f), new Vector3(3f, 4.9f, -0.4f), 0.07f, spar); // and the boom under it
-        Cyl(this, new Vector3(0, 10.7f, -0.5f), 0.6f, 0.5f, rail); // the crow's nest
-        Cyl(this, new Vector3(0, 11f, -0.5f), 0.62f, 0.06f, cap);
-        Box(this, new Vector3(0.45f, 12.3f, -0.5f), new Vector3(0.8f, 0.35f, 0.02f), Mat("#a8302a")); // a pennant
-        AddChild(_sail = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6, 5, 0.08f) }, MaterialOverride = Mat("#e8dcc0", 1), Position = new Vector3(0, 7.4f, -0.3f) });
+        Rod(this, new Vector3(-3.3f, 9.9f + Raised, -0.4f), new Vector3(3.3f, 9.9f + Raised, -0.4f), 0.08f, spar); // the yard, the sail hung from it
+        Rod(this, new Vector3(-3f, SailFoot, -0.4f), new Vector3(3f, SailFoot, -0.4f), 0.07f, spar); // and the boom under it
+        Cyl(this, new Vector3(0, 10.7f + Raised, -0.5f), 0.6f, 0.5f, rail); // the crow's nest
+        Cyl(this, new Vector3(0, 11f + Raised, -0.5f), 0.62f, 0.06f, cap);
+        Box(this, new Vector3(0.45f, 12.3f + Raised, -0.5f), new Vector3(0.8f, 0.35f, 0.02f), Mat("#a8302a")); // a pennant
+        AddChild(_sail = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6, 5, 0.08f) }, MaterialOverride = Mat("#e8dcc0", 1), Position = new Vector3(0, 7.4f + Raised, -0.3f) });
         foreach (var side in new[] { -1f, 1f })
-            for (var k = 0; k < 3; k++) Rod(this, new Vector3(0, 10.4f, -0.5f), new Vector3(side * 1.95f, DeckTop + 0.65f, -1.6f + k * 1.1f), 0.02f, rope); // the shrouds
-        Rod(this, new Vector3(0, 11.8f, -0.5f), new Vector3(0, 3.2f, -12f), 0.025f, rope); // the forestay, to the bowsprit
-        Rod(this, new Vector3(0, 11.8f, -0.5f), new Vector3(0, QuarterTop + 0.5f, 5.9f), 0.025f, rope); // the backstay
+            for (var k = 0; k < 3; k++) Rod(this, new Vector3(0, 10.4f + Raised, -0.5f), new Vector3(side * 1.95f, DeckTop + 0.65f, -1.6f + k * 1.1f), 0.02f, rope); // the shrouds
+        Rod(this, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, 3.2f, -12f), 0.025f, rope); // the forestay, to the bowsprit
+        Rod(this, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, QuarterTop + 0.5f, 5.9f), 0.025f, rope); // the backstay
 
         // ---- her cargo: barrels and crates lashed by the rails ----
         var barrel = Mat("#7a5634");
@@ -466,23 +476,35 @@ public partial class OwnVessel(Main main) : Node3D
             Cyl(this, new Vector3(1.0f, DeckTop + 3.2f, 1.6f), 0.34f, 0.12f, brass);
             Solid(new Vector3(1.0f, DeckTop + 1.6f, 1.6f), new Vector3(0.6f, 3.2f, 0.6f));
         }
-        AddChild(new Label3D { Text = name, Position = new Vector3(0, 13.4f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
+        AddChild(new Label3D { Text = name, Position = new Vector3(0, 13.4f + Raised, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
         if (Ghost) (_solid.CollisionLayer, _solid.CollisionMask) = (0, 0);
     }
 
     public override void _PhysicsProcess(double delta)
     {
         var d = (float)delta;
-        if (_sail is not null) _sail.Scale = new Vector3(1, 0.55f + 0.45f * Mathf.Clamp(_speed / MostSpeed, 0, 1), 1); // the sail fills
+        if (_sail is not null)
+        {
+            // The sail fills: let down from the yard as she gathers way, never lower than its boom.
+            var full = 0.55f + 0.45f * Mathf.Clamp(_speed / MostSpeed, 0, 1);
+            _sail.Scale = new Vector3(1, full, 1);
+            _sail.Position = _sail.Position with { Y = 9.9f + Raised - 2.5f * full };
+        }
         if (!Aboard || Moored) return;
         var talking = main.HudNode.Talking;
-        var forward = !talking && Keys.Held("move_forward");
-        var back = !talking && Keys.Held("move_back");
-        var turn = talking ? 0 : (Keys.Held("move_left") ? 1 : 0) - (Keys.Held("move_right") ? 1 : 0);
+        var arrows = Player.ArrowSteer; // the arrow keys work her too, if the player has them on
+        var forward = !talking && (Keys.Held("move_forward") || arrows && Keys.Held("arrow_up"));
+        var back = !talking && (Keys.Held("move_back") || arrows && Keys.Held("arrow_down"));
+        var turn = talking ? 0 : (Keys.Held("move_left") || arrows && Keys.Held("arrow_left") ? 1 : 0) - (Keys.Held("move_right") || arrows && Keys.Held("arrow_right") ? 1 : 0);
         var most = MostSpeed * (float)(forward && main.Sea.Steam && main.Sea.Fuel > 0 ? Engines.SteamPace : 1);
         if (forward && main.Sea.Steam && main.Sea.Fuel > 0) main.Sea.Fuel = Math.Max(0, main.Sea.Fuel - delta);
         _speed = Mathf.Clamp(_speed + (forward ? 5 : back ? -6 : -0.6f) * d, -2, most); // like a wagon's box: W pushes her on, S pulls her up
         Rotation += new Vector3(0, turn * d * 0.7f, 0); // and A and D put her wherever you like
+        if (main.PlayerNode is { SeenSeated: true } helm)
+        {
+            helm.RotateY(turn * d * 0.7f); // the view comes round with her (the mouse still looks about)
+            helm.Figure.GlobalRotation = new Vector3(0, Rotation.Y, 0); // and the hero faces her bow, hands on the wheel
+        }
         _spin = turn != 0 ? Mathf.Clamp(_spin + turn * d * 3, -2.5f, 2.5f) : Mathf.MoveToward(_spin, 0, d * 1.5f);
         if (_wheel is not null) _wheel.Rotation = new Vector3(0, 0, _spin); // the wheel goes round under your hands
         // A ship with a lift goes up with fire in her, and flies anywhere, over land or sea, till the fire's out.

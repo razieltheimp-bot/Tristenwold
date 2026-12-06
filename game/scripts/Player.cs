@@ -183,20 +183,27 @@ public partial class Player : Fighter
     /// <summary>Turns the view to face this way (for the self-test).</summary>
     public void LookToward(float yaw, float pitch) { Rotation = Rotation with { Y = yaw }; _pivot.Rotation = new Vector3(pitch, 0, 0); }
 
-    public void SitAt(Func<Vector3> seat)
+    /// <param name="behind">Seen from behind and above instead of through their own eyes (a ship's wheel): how far back the camera stands, and how far above the hero's head. They stand there in plain sight.</param>
+    public void SitAt(Func<Vector3> seat, (float Back, float Up)? behind = null)
     {
         if (Seat is not null) return;
         Seat = seat;
         _armWas = (_arm.SpringLength, _arm.Position);
-        (_arm.SpringLength, _arm.Position) = (0, Vector3.Zero);
-        Figure.Visible = false;
+        (_arm.SpringLength, _arm.Position) = behind is { } b ? (b.Back, new Vector3(0, b.Up, 0)) : (0, Vector3.Zero);
+        SeenSeated = behind is not null;
+        if (SeenSeated && _firstPerson) See(); // first person or not, at a wheel they're seen from behind (back to their own eyes when they let go)
+        Figure.Visible = SeenSeated;
         Velocity = Vector3.Zero;
     }
+
+    /// <summary>Sat (or stood at a wheel) where the camera's behind them, and they can be seen.</summary>
+    public bool SeenSeated { get; private set; }
 
     public void StandUp(Vector3 at)
     {
         if (Seat is null) return;
         Seat = null;
+        SeenSeated = false;
         (_arm.SpringLength, _arm.Position) = _armWas;
         Figure.Visible = true;
         GlobalPosition = at;
@@ -432,6 +439,7 @@ public partial class Player : Fighter
         if (Seat is { } seat)
         {
             GlobalPosition = seat();
+            if (SeenSeated) Figure.Move(0, true, false); // standing easy at the wheel
             return;
         }
         if (Frozen)

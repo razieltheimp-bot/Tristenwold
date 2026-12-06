@@ -6315,6 +6315,18 @@ public partial class SelfTest(Main main) : Node
         main.BoardVesselForTest();
         Check(main.AboardShip && p.Seat is not null, "and you're at the helm again");
         await Frames(10);
+        // At the wheel she's seen from behind and above her stern, the hero standing at it, the water ahead clear under her sail.
+        var eye = ship.ToLocal(p.Camera.GlobalPosition);
+        Check(p.SeenSeated && p.Figure.Visible && eye.Z > 12 && Mathf.Abs(eye.X) < 1.5f && eye.Y > 6 && eye.Y < OwnVessel.SailFoot,
+            $"at the wheel the view's from behind her stern, over the hero's head and under the foot of her sail ({eye.Z:0.0} m astern, {eye.Y:0.0} m up; the sail's foot at {OwnVessel.SailFoot:0.0})");
+        Check(ship.ToLocal(p.GlobalPosition).DistanceTo(new Vector3(0, OwnVessel.QuarterTop + 0.05f, 4.6f)) < 0.3f, "the hero standing at the wheel, on her quarterdeck");
+        var (headed, looked) = (ship.Rotation.Y, p.Rotation.Y);
+        Input.ActionPress("move_left");
+        await Frames(40);
+        Input.ActionRelease("move_left");
+        Check(Mathf.Abs(Mathf.AngleDifference(headed, ship.Rotation.Y)) > 0.2f && Mathf.Abs(Mathf.AngleDifference(ship.Rotation.Y - headed, p.Rotation.Y - looked)) < 0.02f,
+            $"bring her round and the view comes round with her ({Mathf.RadToDeg(Mathf.AngleDifference(headed, ship.Rotation.Y)):0} degrees)");
+        await Frames(5);
         var crew = main.CrewForTest.ToList();
         Check(crew.Count > 0 && crew.All(c => ship.OnDeck(c.GlobalPosition)), $"your company rides on her deck ({crew.Count} aboard)");
         main.LeaveVesselForTest();
