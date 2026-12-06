@@ -77,7 +77,7 @@ public partial class Shots
             Still(main.TrenchFoesForTest);
             await Shot("04-sea-trench-by-the-pool");
             var pool = main.TrenchPoolForTest;
-            await Seen("05-sea-trench-the-pool-and-the-ship", pool + new Vector3(16, 9, 18), pool + Vector3.Up * 2);
+            await Seen("05-sea-trench-the-pool-and-the-ship", pool + new Vector3(7, 4.5f, 9), pool + Vector3.Up * 2);
             var gate = main.TrenchGateForTest;
             p.GlobalPosition = gate + new Vector3(0, 1, 16);
             await Wait(60);
@@ -136,7 +136,7 @@ public partial class Shots
             var mid = row + new Vector3((n - 1) * 6.5f, 0, 0);
             p.GlobalPosition = (row + new Vector3(-5, 0, 2)) with { Y = City.FloorAt(row) + 1 };
             await Wait(60);
-            await Seen("12-elderwild-the-dinosaurs-and-a-hero-for-scale", mid + new Vector3(0, City.FloorAt(mid) + 11, 46), mid + new Vector3(0, City.FloorAt(mid) + 3, 0));
+            await Seen("12-elderwild-the-dinosaurs-and-a-hero-for-scale", mid with { Y = City.FloorAt(mid) + 9 } + new Vector3(-8, 0, 40), mid with { Y = City.FloorAt(mid) + 3 });
             n = 0;
             var grown = row + new Vector3(0, 0, -60);
             main.TerrainNode.EnsureAround(grown, 1);
@@ -150,7 +150,7 @@ public partial class Shots
             var midGrown = grown + new Vector3((n - 1) * 5.5f, 0, 0);
             p.GlobalPosition = (grown + new Vector3(-5, 0, 2)) with { Y = City.FloorAt(grown) + 1 };
             await Wait(60);
-            await Seen("13-elderwild-the-giant-animals-and-a-hero-for-scale", midGrown + new Vector3(0, City.FloorAt(midGrown) + 10, 44), midGrown + new Vector3(0, City.FloorAt(midGrown) + 2.5f, 0));
+            await Seen("13-elderwild-the-giant-animals-and-a-hero-for-scale", midGrown with { Y = City.FloorAt(midGrown) + 8 } + new Vector3(-8, 0, 38), midGrown with { Y = City.FloorAt(midGrown) + 2.5f });
         }
         GetTree().Quit();
     }
@@ -203,7 +203,7 @@ public partial class Shots
         p.LookToward(0, OwnVessel.HelmPitch);
         await Wait(60);
         await Shot("20-the-dark-home-from-the-helm");
-        await Seen("21-the-dark-her-fighters-at-her-sides", Ship(15, 7, 11), Ship(0, 3, -1));
+        await Seen("21-the-dark-her-fighters-at-her-sides", Ship(16, 9, 12), Ship(0, 3, -1));
         await Seen("22-the-dark-the-ship-and-home", Ship(-22, 9, 30), Ship(0, 4, -20));
         main.LeaveWheelForTest();
         await Wait(40);
@@ -231,18 +231,40 @@ public partial class Shots
         main.VoidHelmActionForTest()?.Act();
         await Wait(150);
         await Shot("26-the-dark-fighters-away");
-        for (var i = 0; i < 3; i++)
+        // Over a fighter's shoulder at the reaver she's after, then the other way about, then from the ship.
+        async Task Duel(string name, int view)
         {
-            await Wait(140);
-            var mark = main.FighterAtForTest(i) ?? Ship(0, 6, -60);
-            await Seen($"27-the-dark-the-fight-{i + 1}", Ship(-16, 10, 24), mark);
+            cam.MakeCurrent();
+            for (var n = 0; n < 14; n++)
+            {
+                if (main.DuelForTest is not { } duel) break;
+                var (near, far) = view == 1 ? (duel.Theirs, duel.Ours) : (duel.Ours, duel.Theirs);
+                var along = (far - near).Normalized();
+                var side = along.Cross(Vector3.Up).Normalized();
+                cam.Fov = view == 2 ? 28 : 60;
+                cam.GlobalPosition = view == 2 ? Ship(0, 11, 14) : near - along * 11 + side * 3.5f + Vector3.Up * 3;
+                cam.LookAt(view == 2 ? (near + far) / 2 : near + along * 14, Vector3.Up);
+                await Wait(1);
+            }
+            GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); // no settling: they're doing sixty metres a second
+            GD.Print($"shot {name}");
+            cam.Fov = 75;
+            p.Camera.MakeCurrent();
+        }
+        for (var i = 0; i < 6; i++)
+        {
+            await Wait(45);
+            await Duel($"27-the-dark-the-fight-{i + 1}", i % 3);
         }
         main.LeaveWheelForTest();
         await Wait(30);
         p.GlobalPosition = ship.DeckSpot;
-        p.LookToward(0.3f, 0.2f);
-        await Wait(90);
-        await Shot("28-the-dark-watching-the-fight-from-her-deck");
+        await Wait(40);
+        {
+            var mark = main.NearestCraftForTest ?? Ship(0, 6, -60);
+            var to = (mark - p.GlobalPosition).Normalized();
+            await Seen("28-the-dark-watching-the-fight-from-her-deck", p.GlobalPosition - to * 5 + Vector3.Up * 2.6f, mark);
+        }
         p.GlobalPosition = ship.BesideWheel;
         await Wait(20);
         main.BoardVesselForTest();
@@ -263,9 +285,8 @@ public partial class Shots
         await Seen("31-verdance-the-people-and-their-elder", heart + new Vector3(10, 7, 30), heart + Vector3.Up * 2);
         if (main.StarFoesForTest.FirstOrDefault(e => GodotObject.IsInstanceValid(e) && e.State != EnemyState.Dead) is { } foe)
         {
-            p.GlobalPosition = foe.GlobalPosition + new Vector3(0, 1, 14);
-            await Wait(40);
-            await Seen($"32-verdance-{foe.Kind.Id}", foe.GlobalPosition + new Vector3(6, 3, 9), foe.GlobalPosition + Vector3.Up * 1.5f);
+            var (kind, at) = (foe.Kind.Id, foe.GlobalPosition);
+            await Seen($"32-verdance-{kind}", at + new Vector3(6, 3, 9), at + Vector3.Up * 1.5f);
         }
         p.GlobalPosition = main.StarShipForTest + new Vector3(11, 1, 0);
         await Wait(20);
@@ -285,7 +306,9 @@ public partial class Shots
         var lumen = TheVoid.Neighbours[3];
         At(lumen.X, lumen.Y + lumen.Radius + 120, lumen.Z);
         main.VoidHelmActionForTest()?.Act();
-        await Wait(120);
+        await Wait(10);
+        Still(main.StarFoesForTest);
+        await Wait(110);
         heart = main.StarHeartForTest;
         p.GlobalPosition = heart + new Vector3(0, 1, 10);
         await Wait(60);
@@ -297,7 +320,7 @@ public partial class Shots
         // An orbital colony, outside and in.
         book.Orbital = true;
         var ring = Main.OrbitalAtForTest(p.Company);
-        ship.Rotation = Vector3.Zero;
+        if (main.VesselNode is { } now) now.Rotation = Vector3.Zero;
         At(ring.X, ring.Y + 25, ring.Z + 135);
         p.LookToward(0, OwnVessel.HelmPitch);
         await Wait(90);

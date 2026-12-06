@@ -47,8 +47,12 @@ public partial class Main
     /// <summary>A hulk's lanterns carry this far: nearer than a world can be seen from, so the dark isn't hung with their names.</summary>
     const double HulkSeen = 6500;
 
-    /// <summary>Where each fighter hangs when she's in her bay: slung at the ship's sides, wings folded up.</summary>
-    static readonly Vector3[] Bays = [new(3.1f, 2.4f, 0.8f), new(-3.1f, 2.4f, 0.8f), new(3.1f, 2.4f, -5.2f), new(-3.1f, 2.4f, -5.2f)];
+    /// <summary>Where each fighter hangs when she's in her bay: out at the ship's sides, wingtip to her rail.</summary>
+    static readonly Vector3[] Bays = [new(7.5f, 0.8f, 1.2f), new(-7.5f, 0.8f, 1.2f), new(7.5f, 0.8f, -5.0f), new(-7.5f, 0.8f, -5.0f)];
+    /// <summary>A hulk's a big dead ship: this many times the size she's modelled at.</summary>
+    const float HulkSize = 3;
+    /// <summary>The ship's fighters keep this close to her, so the fight's about her and can be watched from her deck.</summary>
+    const float KeepBy = 130;
 
     public bool InReaveFight => _reaving is { Over: false };
 
@@ -89,8 +93,10 @@ public partial class Main
                     h.Label.QueueFree();
                     _voidHulks.Remove(id);
                 }
+            var named = _voidHulks.Values.OrderBy(v => v.Hulk.DistanceTo(book.X, book.Y, book.Z)).Take(2).Select(v => v.Hulk.Id).ToHashSet();
             foreach (var (h, _, label) in _voidHulks.Values)
             {
+                label.Visible = named.Contains(h.Id);
                 var off = h.DistanceTo(book.X, book.Y, book.Z);
                 var back = book.Reaved.TryGetValue(h.Id, out var day) ? Reaving.Back - (_city.Day - day) : 0;
                 label.Text = HulkCrewed(h)
@@ -100,9 +106,9 @@ public partial class Main
         }
         foreach (var (h, node, label) in _voidHulks.Values)
         {
-            PlaceInVoid(node, label, new Vector3((float)h.X, (float)h.Y, (float)h.Z), 1);
+            PlaceInVoid(node, label, new Vector3((float)h.X, (float)h.Y, (float)h.Z), HulkSize);
             node.RotateY((float)delta * 0.03f);
-            label.Position = node.Position + Vector3.Up * 52 * node.Scale.X;
+            label.Position = node.Position + Vector3.Up * 40 * node.Scale.X;
         }
         if (_reaving is { } fight) ReaveStep(fight, ship, delta);
         else
@@ -124,8 +130,8 @@ public partial class Main
     {
         f.State = CraftState.Docked;
         f.Vel = Vector3.Zero;
-        // Wings folded up alongside her hull, nose to her bow.
-        f.Node.GlobalTransform = ship.GlobalTransform * new Transform3D(new Basis(Vector3.Back, Bays[f.Bay].X > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2), Bays[f.Bay]);
+        // Level at her side, a wingtip against her rail, nose to her bow.
+        f.Node.GlobalTransform = ship.GlobalTransform * new Transform3D(Basis.Identity, Bays[f.Bay]);
     }
 
     // ---- a fight ------------------------------------------------------------------------------------------------------------
@@ -175,7 +181,9 @@ public partial class Main
             foreach (var f in out_)
             {
                 if (flying.MinBy(r => r.At.DistanceSquaredTo(f.At)) is not { } mark) break;
-                Fly(f, mark.At, 62, 58, d);
+                // They keep by her: out to meet whatever comes in, and no chasing it off into the dark.
+                var chase = f.At.DistanceTo(from) < KeepBy || mark.At.DistanceTo(from) < KeepBy;
+                Fly(f, chase ? mark.At : from + Vector3.Up * 10, 62, 58, d, shun: from);
                 if (Lined(f, mark.At, 115) && Shoots(f, 0.9))
                 {
                     Tracer(f, mark.At, from, "#7fe0ff");
@@ -258,7 +266,7 @@ public partial class Main
     static bool Lined(Craft c, Vector3 mark, float reach)
     {
         var to = mark - c.At;
-        return to.Length() < reach && c.Vel.LengthSquared() > 1 && c.Vel.Normalized().Dot(to.Normalized()) > 0.8f;
+        return to.Length() < reach && c.Vel.LengthSquared() > 1 && c.Vel.Normalized().Dot(to.Normalized()) > 0.72f;
     }
 
     bool Shoots(Craft c, double every)
@@ -325,7 +333,7 @@ public partial class Main
         var (p, q) = (Indoors.StageAt + (a - from), Indoors.StageAt + (b - from));
         var bolt = new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.16f, p.DistanceTo(q)) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Mesh = new BoxMesh { Size = new Vector3(0.3f, 0.3f, p.DistanceTo(q)) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(colour), EmissionEnabled = true, Emission = new Color(colour), EmissionEnergyMultiplier = 5, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
         };
         room.AddChild(bolt);
@@ -425,6 +433,21 @@ public partial class Main
     public void ReaveStepForTest(double delta) { if (_reaving is { } f && _vessel is { } ship) ReaveStep(f, ship, delta); }
     public void FireChasersForTest() { if (_reaving is { } f && _vessel is { } ship) { _chaserReload = 0; FireChasersNow(f, ship); } }
     public Vector3? ReaverFromShipForTest(int i) => _reaving is { } f && i < _reavers.Count && _reavers[i].State == CraftState.Away ? _reavers[i].At - ShipFrom(f.Hulk) : null;
+    /// <summary>Where the nearest thing flying is, as it's drawn (for pictures).</summary>
+    public Vector3? NearestCraftForTest => _fighters.Concat(_reavers).Where(c => c.State == CraftState.Away && IsInstanceValid(c.Node))
+        .Select(c => (Vector3?)c.Node.GlobalPosition).MinBy(at => at!.Value.DistanceSquaredTo(Indoors.StageAt));
+    /// <summary>One of ours that's flying and the reaver nearest it, as they're drawn (for pictures).</summary>
+    public (Vector3 Ours, Vector3 Theirs)? DuelForTest
+    {
+        get
+        {
+            var ours = _fighters.Where(c => c.State == CraftState.Away && IsInstanceValid(c.Node)).ToList();
+            var theirs = _reavers.Where(c => c.State == CraftState.Away && IsInstanceValid(c.Node)).ToList();
+            if (ours.Count == 0 || theirs.Count == 0) return null;
+            var (f, r) = ours.SelectMany(f => theirs.Select(r => (f, r))).MinBy(p => p.f.At.DistanceSquaredTo(p.r.At));
+            return (f.Node.GlobalPosition, r.Node.GlobalPosition);
+        }
+    }
     public double ReaverHullsForTest => _reavers.Where(r => r.State == CraftState.Away).Sum(r => r.Hull);
     public void WeakenReaversForTest() { foreach (var r in _reavers) r.Hull = Math.Min(r.Hull, 1); }
     public void SpendFightersForTest() { foreach (var f in _fighters.Where(f => f.State == CraftState.Away)) (f.Spent, f.State) = (true, CraftState.Home); }

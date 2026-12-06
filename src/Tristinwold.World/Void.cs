@@ -95,7 +95,7 @@ public static class Reaving
     /// <summary>Whether there's deck enough to get up from the wheel and walk about, out in the dark.</summary>
     public static bool WalksAbout(ShipSize size) => size != ShipSize.Small;
 
-    public static double ReaverHull(int level) => 80 + 2 * level;
+    public static double ReaverHull(int level) => 140 + 5 * level;
     public static double ReaverShot(int level) => 5 + level / 5.0;
     public static double FighterHull(int heroLevel) => 120 + 3 * heroLevel;
     public static double FighterShot(int heroLevel) => 10 + heroLevel / 2.0;

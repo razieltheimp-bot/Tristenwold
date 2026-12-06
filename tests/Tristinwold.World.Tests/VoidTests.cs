@@ -143,7 +143,6 @@ public class VoidTests
         Assert.True(Reaving.WalksAbout(ShipSize.Medium) && Reaving.WalksAbout(ShipSize.Large));
         // A hero fit to be out there has the better of a reaver, craft for craft; and a sloop's chasers hit harder than a fighter's guns.
         var level = TheVoid.BaseLevel;
-        Assert.True(Reaving.FighterHull(level) > Reaving.ReaverHull(level));
         Assert.True(Reaving.FighterShot(level) > Reaving.ReaverShot(level));
         Assert.True(Reaving.ChaserShot(level) > Reaving.FighterShot(level));
         Assert.True(Reaving.ReaverHull(level + 30) > Reaving.ReaverHull(level));

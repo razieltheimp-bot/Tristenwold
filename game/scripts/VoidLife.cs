@@ -22,6 +22,7 @@ public partial class Main
     const string Outlander = "outlander";
     const float VoidDrawn = 1050; // a world further off than this is drawn at this distance, as small as it would look
     const double VoidSeen = 16_000;
+    const int NamedWorlds = 5;
 
     readonly Dictionary<string, (StarWorld World, Node3D Ball, Label3D Label)> _voidWorlds = [];
     readonly Dictionary<string, (Vector3 At, Node3D Node, Label3D Label)> _voidStations = [];
@@ -117,6 +118,8 @@ public partial class Main
         if (then < TheVoid.HomeRadius + 30 && then < now) return false;
         foreach (var (w, _, _) in _voidWorlds.Values)
             if (w.DistanceTo(x, y, z) < w.Radius + 30 && w.DistanceTo(x, y, z) < w.DistanceTo(book.X, book.Y, book.Z)) return false;
+        foreach (var (h, _, _) in _voidHulks.Values) // nor through a hulk's ribs
+            if (h.DistanceTo(x, y, z) < 130 && h.DistanceTo(x, y, z) < h.DistanceTo(book.X, book.Y, book.Z)) return false;
         (book.X, book.Y, book.Z) = (x, y, z);
         return true;
     }
@@ -386,8 +389,11 @@ public partial class Main
             // What she's close enough to set down on, and what there is to steer for.
             var home = here.Length();
             StarWorld? nearest = null;
+            // Only the handful nearest have their names hung by them: the rest are lights, till she's closer.
+            var named = _voidWorlds.Values.OrderBy(v => v.World.DistanceTo(book.X, book.Y, book.Z) - v.World.Radius).Take(NamedWorlds).Select(v => v.World.Id).ToHashSet();
             foreach (var (w, _, label) in _voidWorlds.Values)
             {
+                label.Visible = named.Contains(w.Id);
                 var off = w.DistanceTo(book.X, book.Y, book.Z) - w.Radius;
                 var claimed = ClaimOn(w);
                 label.Text = $"{w.Name}\n{(claimed is null ? w.What : claimed == _player.Company ? "your colony" : $"{claimed}'s colony")}, level {w.Level}\n{Math.Max(0, off):N0} off";
@@ -403,7 +409,7 @@ public partial class Main
             if (hulk is not null) _voidNear = hulk.Id;
             var prompt = _voidNear switch
             {
-                not null when hulk is not null => $"E: close with {hulk.Name} and fight her reavers ({hulk.Reavers} fighters, level {hulk.Level}). They stay in her unless you do.",
+                not null when hulk is not null => $"E: close with {hulk.Name} ({hulk.Reavers} reavers, level {hulk.Level}). They stay in her unless you do.",
                 "home" => "C (or E): take her back down into the sky",
                 "orbital" => "C (or E): put in at your orbital colony",
                 { } id when _voidWorlds.TryGetValue(id, out var w) => $"C (or E): set her down on {w.World.Name}",

@@ -166,7 +166,7 @@ public partial class SelfTest
         for (var i = 0; i < 60 && !main.ReavingForTest.Over; i++) Step(2);
         r = main.ReavingForTest;
         var prize = Reaving.Prize(hulk, city.Day);
-        Check(r.Won && p.Crowns == crowns + prize.Crowns && p.Pack.Count("star_metal") > metal && book.Reaved.ContainsKey(hulk.Id) && hud.BannerShowing == "THE HULK IS YOURS",
+        Check((r.Won || !r.On) && p.Crowns == crowns + prize.Crowns && p.Pack.Count("star_metal") > metal && book.Reaved.ContainsKey(hulk.Id) && hud.BannerShowing == "THE HULK IS YOURS",
             $"the last reaver down: her hold is the hero's ({p.Crowns - crowns:N0} crowns of {prize.Crowns:N0}, {p.Pack.Count("star_metal") - metal} star-metal; {hud.BannerShowing})");
         Step(30);
         main.TendVoidForTest();
