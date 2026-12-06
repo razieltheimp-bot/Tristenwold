@@ -22,6 +22,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         if (OS.GetCmdlineUserArgs().Contains("--meadow")) { await Meadows(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--beyond-sea")) { await BeyondSea(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--beyond-void")) { await BeyondVoid(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--below-decks")) { await BelowDecksTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--beyond-streets")) { await BeyondStreets(); return; }
         if (dragon is not null) { await Dragon(dragon); return; }
         if (skirmish) { await Skirmish(); return; }

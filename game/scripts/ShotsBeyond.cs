@@ -80,6 +80,61 @@ public partial class Shots
             await seen($"{prefix}-{name.ToLowerInvariant().Replace(' ', '-')}", new Vector3(foot.X + (door.X - foot.X) * 0.55f, door.Y + 1.5f, door.Z + 0.6f), at + Vector3.Up * 0.8f);
     }
 
+    /// <summary>--shots dir --below-decks: a sloop, a pinnace and a galleon, each from her hatch on deck down to her hall, her beds, the captain's quarters and her rooms.</summary>
+    async Task BelowDecksTour()
+    {
+        var (p, sea) = (main.PlayerNode, main.Sea);
+        var cam = new Camera3D { Far = 3000 };
+        main.AddChild(cam);
+        async Task Wait(int frames)
+        {
+            for (var i = 0; i < frames; i++) { if (!p.Downed) p.Stats.Heal(1e9); await Frames(1); }
+        }
+        async Task Seen(string name, Vector3 eye, Vector3 look)
+        {
+            cam.GlobalPosition = eye;
+            cam.LookAt(look, Vector3.Up);
+            cam.MakeCurrent();
+            await Wait(20);
+            await Shot(name);
+            p.Camera.MakeCurrent();
+        }
+        foreach (var (size, tag) in new[] { (ShipSize.Small, "50-sloop"), (ShipSize.Medium, "51-pinnace"), (ShipSize.Large, "52-galleon") })
+        {
+            (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Dives, sea.Voids) = (true, "the Wren", size, 100, null, false, false, false, false);
+            (sea.ShipX, sea.ShipZ) = (Main.ShipBerth.X, Main.ShipBerth.Z);
+            p.GlobalPosition = new Vector3(138, 2, 0);
+            await Wait(40);
+            main.GoAboardForTest();
+            await Wait(30);
+            if (main.VesselNode is not { } ship) { GD.Print("no ship"); break; }
+            if (size == ShipSize.Small)
+            {
+                Vector3 Hull(float x, float y, float z) => ship.GlobalPosition + ship.GlobalTransform.Basis * new Vector3(x, y, z);
+                p.GlobalPosition = ship.HatchAt + ship.GlobalTransform.Basis * new Vector3(0.9f, 0, 0.6f);
+                await Wait(30);
+                await Seen("50-sloop-at-her-hatch-on-deck", Hull(3.4f, 4.6f, 1.5f), Hull(0, 1.6f, -3.2f));
+                await Shot("50-sloop-at-her-hatch-the-prompt");
+            }
+            main.GoBelowForTest();
+            await Wait(60);
+            if (main.ShipInsideNode is not { } inside) { GD.Print("nothing below decks"); break; }
+            var (foot, door, cabin) = (inside.FootOfLadder, inside.CabinDoor, inside.CabinAt);
+            await Shot($"{tag}-down-the-hatch-as-the-hero-sees-it");
+            await Seen($"{tag}-her-hall-from-the-ladder", foot + new Vector3(0.4f, 1.7f, 1.0f), door + Vector3.Up * 1.0f);
+            await Seen($"{tag}-her-hall-from-the-captains-door", door + new Vector3(0.4f, 1.6f, 0.9f), foot + Vector3.Up * 1.2f);
+            await Seen($"{tag}-the-captains-quarters", door + new Vector3(0.3f, 1.8f, -0.5f), cabin + new Vector3(-0.6f, 0.7f, -3.0f));
+            await Seen($"{tag}-the-captains-quarters-from-her-stern", cabin + new Vector3(3.2f, 2.0f, -3.0f), cabin + new Vector3(-1.5f, 0.6f, 1.2f));
+            foreach (var ((name, at), way) in inside.Rooms.Zip(inside.Doors).Where(r => r.First.Name != "Captain's quarters"))
+                await Seen($"{tag}-{name.ToLowerInvariant().Replace(' ', '-')}", new Vector3(foot.X + (way.X - foot.X) * 0.55f, way.Y + 1.5f, way.Z + 0.6f), at + Vector3.Up * 0.8f);
+            main.UpTheHatchForTest();
+            await Wait(40);
+            main.LeaveVesselForTest();
+            await Wait(20);
+        }
+        GetTree().Quit();
+    }
+
     async Task BeyondSea()
     {
         var (p, sea, world) = (main.PlayerNode, main.Sea, main.World);

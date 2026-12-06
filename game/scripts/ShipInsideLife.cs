@@ -10,6 +10,9 @@ namespace Tristinwold.Game;
 /// one she has, and taking it is how she's driven. Out in the dark the hero is never anywhere else: at her wheel, or
 /// about her hall and rooms. A ship gone down into a sea trench comes up in its pool with the hero still inside her,
 /// and her hatch is the way out into it.
+///
+/// A sailing ship has a below decks too, down the grating amidships: a hall of her hands' beds and the captain's
+/// quarters, and two more rooms for every size she is over a sloop. Her wheel stays up on her quarterdeck.
 /// </summary>
 public partial class Main
 {
@@ -30,7 +33,9 @@ public partial class Main
     /// <summary>Below decks, built: in a room of its own on the home world or in a trench, or as part of the dark.</summary>
     ShipInside NewInside(Node3D room, Vector3 at, bool live)
     {
-        var inside = new ShipInside(_sea.ShipName, _sea.Voids ? 4 : 2, deep: !_sea.Voids, live) { Position = at };
+        var inside = _sea.Voids || _sea.Dives
+            ? new ShipInside(_sea.ShipName, _sea.Voids ? 4 : 2, deep: !_sea.Voids, live) { Position = at }
+            : new ShipInside(_sea.ShipName, SideRooms(_sea.Size), deep: false, live: false, berths: SeaBook.HandsFor(_sea.Size)) { Position = at };
         room.AddChild(inside);
         inside.Eye = () => _vessel is { } v && IsInstanceValid(v) ? v.EyeView : new Transform3D(Basis.Identity, Indoors.StageAt);
         inside.Outside = OutsideWords;
@@ -41,9 +46,12 @@ public partial class Main
         return inside;
     }
 
+    /// <summary>The rooms off a sailing ship's hall, besides the captain's quarters across its end: none in a sloop, and two more for each size up.</summary>
+    public static int SideRooms(ShipSize size) => size switch { ShipSize.Small => 0, ShipSize.Medium => 2, _ => 4 };
+
     public void FurnishShipInside(Indoors room)
     {
-        City.ShutOutSky(new Color("#8f8a80"), 0.35f, 0.002f);
+        City.ShutOutSky(_sea.Voids || _sea.Dives ? new Color("#8f8a80") : new Color("#a08a68"), 0.35f, 0.002f);
         City.BelowName = p => p.Y > Indoors.Threshold ? $"Below decks, {_sea.ShipName}" : null;
         _inside = NewInside(room, Indoors.StageAt, live: false);
     }
@@ -113,7 +121,7 @@ public partial class Main
     {
         if (!BelowDecks || ShipInsideNode is not { } inside) return null;
         var dark = InVoid;
-        if (pos.DistanceTo(inside.WheelAt) < 2.2f)
+        if (inside.HasWheel && pos.DistanceTo(inside.WheelAt) < 2.2f)
             return dark ? ("take the wheel", BoardVessel)
                 : _lies == Lies.Trench ? ($"take the wheel, and take {_sea.ShipName} up", SurfaceFromTrench)
                 : ("take the wheel", WheelFromBelow);
@@ -137,6 +145,8 @@ public partial class Main
         CrewAtEase();
         ShipShopUnderWay(false);
         EnterShipInside(Lies.Home, atWheel);
+        if (ShipInsideNode is { Timber: true } below)
+            _hud.Toast($"Below decks in {_sea.ShipName}: her hands' beds down the hall, and the captain's quarters at the far end{(below.RoomCount > 1 ? ", with her other rooms off the hall on the way" : "")}. E at the ladder to climb back up.", 7);
     }
 
     /// <summary>Inside her, in a room of her own: at the foot of the ladder, or standing at her wheel.</summary>
@@ -150,7 +160,7 @@ public partial class Main
         if (ShipInsideNode is not { } inside) return;
         var at = atWheel ? inside.BesideWheel : inside.FootOfLadder;
         _player.GlobalPosition = at;
-        _player.Rotation = Vector3.Zero; // facing forward, up her hall to the bridge
+        _player.Rotation = Vector3.Zero; // facing forward, up her hall to the bridge (or the captain's door)
         _player.Velocity = Vector3.Zero;
         _player.ResetPhysicsInterpolation();
         CrewBelow(inside);

@@ -10,14 +10,34 @@ public readonly record struct ChartMark(string Name, Vector3 At, Color Colour, b
 /// a long hall, with rooms opening off both sides of it (four in a ship for the dark, two in one for the deep) and her
 /// bridge at its forward end. On the bridge are her wheel, a screen that shows what her brass eye sees outside, and a
 /// chart. The wheel is the only one she has: taking it is how she's driven, from in here.
+///
+/// A sailing ship (one with berths) is timber below as above: down her hatch is one long hall with her hands' beds
+/// down both sides of it, and the captain's quarters across its end. A sloop has no more than that; every size up is
+/// a longer hall with more beds, and two more rooms off it (a pinnace: galley and hold; a galleon: an armoury and a
+/// sail locker besides). Her wheel stays where it always was, up on her quarterdeck.
 /// </summary>
-public partial class ShipInside(string ship, int rooms, bool deep, bool live) : Node3D
+public partial class ShipInside(string ship, int rooms, bool deep, bool live, int berths = 0) : Node3D
 {
-    public const float HallWide = 3, High = 3, RoomWide = 5.5f, RoomDeep = 5.5f, BridgeWide = 9, BridgeDeep = 6.5f, Ladder = 3;
+    public const float HallWide = 3, TimberHall = 5, High = 3, RoomWide = 5.5f, RoomDeep = 5.5f, BridgeWide = 9, BridgeDeep = 6.5f, Ladder = 3, BerthLong = 2.6f;
     const float T = 0.3f; // a bulkhead's thickness
 
-    int Pairs => Math.Max(1, rooms / 2);
-    float HallLong => Pairs * (RoomDeep + T) + T + Ladder;
+    /// <summary>A sailing ship's: timber, beds in the hall, a captain's cabin where a closed hull has her bridge, and no wheel down here.</summary>
+    public bool Timber => berths > 0;
+    public bool HasWheel => !Timber;
+    public bool HasCabin => Timber;
+    /// <summary>How many beds are slung in her hall.</summary>
+    public int Berths { get; private set; }
+    /// <summary>The middle of the captain's quarters' floor, and its doorway.</summary>
+    public Vector3 CabinAt => ToGlobal(new Vector3(0, 0.3f, Fore - BridgeDeep / 2 + 0.6f));
+    public Vector3 CabinDoor => ToGlobal(new Vector3(0, 0.3f, Fore));
+    public float HallWidth => Hall;
+
+    float Hall => Timber ? TimberHall : HallWide;
+    int Tiers => berths <= 4 ? 1 : 2;
+    int BerthsASide => Timber ? (berths + 2 * Tiers - 1) / (2 * Tiers) : 0;
+    float BerthStretch => Timber ? BerthsASide * BerthLong + 0.8f : 0;
+    int Pairs => Timber ? rooms / 2 : Math.Max(1, rooms / 2);
+    float HallLong => Pairs * (RoomDeep + T) + T + BerthStretch + Ladder;
     float Fore => -HallLong / 2;
     float Aft => HallLong / 2;
     float WheelZ => Fore - BridgeDeep + 2.3f;
@@ -41,12 +61,13 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
     public bool Holds(Vector3 at)
     {
         var l = ToLocal(at);
-        return Mathf.Abs(l.X) < HallWide / 2 + T + RoomWide + 0.2f && l.Z > Fore - BridgeDeep - 0.2f && l.Z < Aft + 0.2f && l.Y > -1 && l.Y < High + 0.5f;
+        return Mathf.Abs(l.X) < Hall / 2 + T + RoomWide + 0.2f && l.Z > Fore - BridgeDeep - 0.2f && l.Z < Aft + 0.2f && l.Y > -1 && l.Y < High + 0.5f;
     }
 
     /// <summary>Where the hero's company stand about in here: down the hall and on the bridge.</summary>
     public Vector3 CrewSpot(int i)
     {
+        if (Timber) return ToGlobal(new Vector3(i % 2 == 0 ? -0.7f : 0.7f, 0.3f, Mathf.Max(Fore + 0.8f, Aft - Ladder - 0.6f - i / 2 * 1.4f))); // down the middle of the hall, between the beds
         Vector3[] spots =
         [
             new(-0.8f, 0.3f, Fore + 1.5f), new(0.8f, 0.3f, Fore + 3.2f), new(-2.6f, 0.3f, Fore - 1.6f), new(2.6f, 0.3f, Fore - 1.6f),
@@ -133,15 +154,17 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
         AddChild(_solid = new StaticBody3D());
         // A ship for the dark is plated in grey iron and brass, lit warm; one for the deep is green-painted iron, lit like a ship's lamp, with her pipes showing.
         // Plate inside as out: bright steel on a ship for the dark, sea-green iron on one for the deep.
-        var wall = deep ? Mat("#50666a", 0.42f, 0.6f) : Mat("#8a94a0", 0.36f, 0.65f);
-        var floor = deep ? Mat("#2e3a3c", 0.6f, 0.5f) : Mat("#4a515a", 0.55f, 0.55f);
-        var roof = deep ? Mat("#42555a", 0.48f, 0.55f) : Mat("#6e7782", 0.42f, 0.6f);
-        var rib = deep ? Mat("#28363a", 0.42f, 0.7f) : Mat("#4e5660", 0.38f, 0.7f);
+        // A sailing ship is planked: warm timber sides, a darker deck, and black oak for her beams and knees.
+        var wall = Timber ? Mat("#8a6844", 0.85f) : deep ? Mat("#50666a", 0.42f, 0.6f) : Mat("#8a94a0", 0.36f, 0.65f);
+        var floor = Timber ? Mat("#6a4c2e", 0.9f) : deep ? Mat("#2e3a3c", 0.6f, 0.5f) : Mat("#4a515a", 0.55f, 0.55f);
+        var roof = Timber ? Mat("#7a5a38", 0.9f) : deep ? Mat("#42555a", 0.48f, 0.55f) : Mat("#6e7782", 0.42f, 0.6f);
+        var rib = Timber ? Mat("#3e2a18", 0.8f) : deep ? Mat("#28363a", 0.42f, 0.7f) : Mat("#4e5660", 0.38f, 0.7f);
         var brass = Mat("#c49a3a", 0.35f, 0.8f);
         var iron = Mat("#2e2e32", 0.5f, 0.5f);
         var wood = Mat("#6a4a2c");
-        var lamp = deep ? "#f0e6a8" : "#ffd9a0";
-        var half = HallWide / 2;
+        var trim = Timber ? rib : brass; // what frames a doorway
+        var lamp = Timber ? "#ffc878" : deep ? "#f0e6a8" : "#ffd9a0";
+        var half = Hall / 2;
         var outer = half + T + RoomWide; // the inside face of a room's far wall
         var (fore, aft) = (Fore, Aft);
 
@@ -150,11 +173,16 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
         var mid = (fore - BridgeDeep - T + aft + T) / 2;
         Solid(new Vector3(0, -0.15f, mid), new Vector3(2 * (outer + T), 0.3f, long_), floor);
         Solid(new Vector3(0, High + 0.15f, mid), new Vector3(2 * (outer + T), 0.3f, long_), roof);
-        Box(new Vector3(0, 0.005f, (fore + aft) / 2), new Vector3(0.9f, 0.01f, HallLong), rib); // a runner of plate down the middle of the hall
-        foreach (var x in new[] { -0.47f, 0.47f }) Box(new Vector3(x, 0.012f, (fore + aft) / 2), new Vector3(0.04f, 0.01f, HallLong), brass);
+        if (Timber)
+            for (var x = -half + 0.5f; x < half; x += 0.5f) Box(new Vector3(x, 0.004f, (fore + aft) / 2), new Vector3(0.025f, 0.008f, HallLong), rib); // the seams of her deck planks
+        else
+        {
+            Box(new Vector3(0, 0.005f, (fore + aft) / 2), new Vector3(0.9f, 0.01f, HallLong), rib); // a runner of plate down the middle of the hall
+            foreach (var x in new[] { -0.47f, 0.47f }) Box(new Vector3(x, 0.012f, (fore + aft) / 2), new Vector3(0.04f, 0.01f, HallLong), brass);
+        }
 
         // ---- the hall: a bulkhead down each side, with a doorway to every room ----
-        string[] names = deep ? ["Bunks", "Engine room"] : ["Bunks", "Galley", "Hold", "Engine room"];
+        string[] names = Timber ? ["Galley", "Hold", "Armoury", "Sail locker"] : deep ? ["Bunks", "Engine room"] : ["Bunks", "Galley", "Hold", "Engine room"];
         var n = 0;
         foreach (var side in new[] { -1f, 1f })
         {
@@ -164,8 +192,8 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
                 var z = fore + T + RoomDeep / 2 + i * (RoomDeep + T);
                 Solid(new Vector3(side * (half + T / 2), High / 2, (z0 + z - 0.75f) / 2), new Vector3(T, High, z - 0.75f - z0), wall);
                 Solid(new Vector3(side * (half + T / 2), (2.25f + High) / 2, z), new Vector3(T, High - 2.25f, 1.5f), wall); // over the doorway
-                foreach (var dz in new[] { -0.79f, 0.79f }) Box(new Vector3(side * half, 1.125f, z + dz), new Vector3(T + 0.08f, 2.25f, 0.08f), brass); // its frame
-                Box(new Vector3(side * half, 2.29f, z), new Vector3(T + 0.08f, 0.08f, 1.66f), brass);
+                foreach (var dz in new[] { -0.79f, 0.79f }) Box(new Vector3(side * half, 1.125f, z + dz), new Vector3(T + 0.08f, 2.25f, 0.08f), trim); // its frame
+                Box(new Vector3(side * half, 2.29f, z), new Vector3(T + 0.08f, 0.08f, 1.66f), trim);
                 z0 = z + 0.75f;
                 var name = names[Math.Min(side < 0 ? i * 2 : i * 2 + 1, names.Length - 1)];
                 if (deep) name = names[side < 0 ? 0 : 1];
@@ -176,11 +204,11 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
             }
             Solid(new Vector3(side * (half + T / 2), High / 2, (z0 + aft) / 2), new Vector3(T, High, aft - z0), wall);
         }
-        Solid(new Vector3(0, High / 2, aft + T / 2), new Vector3(HallWide + 2 * T, High, T), wall); // the after end of the hall
+        Solid(new Vector3(0, High / 2, aft + T / 2), new Vector3(Hall + 2 * T, High, T), wall); // the after end of the hall
         // Frames across the hall every few paces, and her pipes if she's for the deep.
         for (var z = fore + 0.2f; z < aft; z += 2.9f)
         {
-            Box(new Vector3(0, High - 0.09f, z), new Vector3(HallWide, 0.18f, 0.14f), rib);
+            Box(new Vector3(0, High - 0.09f, z), new Vector3(Hall, 0.18f, 0.14f), rib);
             foreach (var side in new[] { -1f, 1f }) Box(new Vector3(side * (half - 0.07f), High / 2, z), new Vector3(0.14f, High, 0.14f), rib);
         }
         if (deep)
@@ -189,12 +217,47 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
         for (var z = fore + 2.5f; z < aft - 1; z += 5.5f) Lamp(new Vector3(0, High - 0.25f, z), 1.0f, 8, lamp);
 
         // ---- the ladder up to her hatch, at the after end ----
-        foreach (var x in new[] { -0.28f, 0.28f }) Box(new Vector3(x, High / 2, aft - 0.2f), new Vector3(0.06f, High, 0.06f), iron);
-        for (var y = 0.3f; y < High; y += 0.3f) Box(new Vector3(0, y, aft - 0.2f), new Vector3(0.56f, 0.04f, 0.05f), brass);
-        Cyl(new Vector3(0, High - 0.03f, aft - 0.75f), 0.62f, 0.06f, iron); // the hatch over it, dogged down
-        Cyl(new Vector3(0, High - 0.09f, aft - 0.75f), 0.2f, 0.06f, brass);
-        AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.26f, OuterRadius = 0.31f, Rings = 20, RingSegments = 6 }, MaterialOverride = brass, Position = new Vector3(0, High - 0.14f, aft - 0.75f) });
+        foreach (var x in new[] { -0.28f, 0.28f }) Box(new Vector3(x, High / 2, aft - 0.2f), new Vector3(0.06f, High, 0.06f), Timber ? wood : iron);
+        for (var y = 0.3f; y < High; y += 0.3f) Box(new Vector3(0, y, aft - 0.2f), new Vector3(0.56f, 0.04f, 0.05f), Timber ? wood : brass);
+        if (Timber)
+        {
+            // Her hatch is a grating: daylight comes down through it in bars.
+            Box(new Vector3(0, High - 0.01f, aft - 0.75f), new Vector3(1.3f, 0.02f, 1.3f), Lit("#cfe4ff", 2.0f));
+            for (var i = -2; i <= 2; i++) Box(new Vector3(i * 0.26f, High - 0.04f, aft - 0.75f), new Vector3(0.07f, 0.05f, 1.3f), rib);
+            foreach (var dz in new[] { -0.66f, 0.66f }) Box(new Vector3(0, High - 0.04f, aft - 0.75f + dz), new Vector3(1.4f, 0.07f, 0.08f), rib);
+            AddChild(new OmniLight3D { Position = new Vector3(0, High - 0.5f, aft - 0.9f), LightColor = new Color("#d8e8ff"), LightEnergy = 1.1f, OmniRange = 5 });
+        }
+        else
+        {
+            Cyl(new Vector3(0, High - 0.03f, aft - 0.75f), 0.62f, 0.06f, iron); // the hatch over it, dogged down
+            Cyl(new Vector3(0, High - 0.09f, aft - 0.75f), 0.2f, 0.06f, brass);
+            AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.26f, OuterRadius = 0.31f, Rings = 20, RingSegments = 6 }, MaterialOverride = brass, Position = new Vector3(0, High - 0.14f, aft - 0.75f) });
+        }
         Words(new Vector3(0, 2.2f, aft - 0.01f), "Hatch", Mathf.Pi, 36);
+
+        // ---- a sailing ship's hands sleep in the hall: beds down both sides of it, between the ladder and the rooms ----
+        if (Timber)
+        {
+            var bedding = Mat("#c8bfa8", 1);
+            for (var k = 0; k < BerthsASide; k++)
+                foreach (var side in new[] { -1f, 1f })
+                {
+                    var z = aft - Ladder - 0.4f - BerthLong / 2 - k * BerthLong;
+                    var x = side * (half - 0.52f);
+                    for (var tier = 0; tier < Tiers && Berths < berths; tier++)
+                    {
+                        var y = 0.45f + tier * 1.05f;
+                        Solid(new Vector3(x, y, z), new Vector3(0.96f, 0.14f, 2.1f), wood);
+                        Box(new Vector3(x, y + 0.13f, z), new Vector3(0.86f, 0.12f, 2.0f), bedding);
+                        Box(new Vector3(x, y + 0.2f, z + 0.3f), new Vector3(0.88f, 0.06f, 1.3f), Mat((Berths % 3) switch { 0 => "#7a3a34", 1 => "#34507a", _ => "#4a6a3a" }, 1)); // a blanket
+                        Box(new Vector3(x, y + 0.24f, z - 0.8f), new Vector3(0.56f, 0.1f, 0.32f), Mat("#e6e0d0", 1)); // a pillow
+                        Berths++;
+                    }
+                    foreach (var dz in new[] { -1.02f, 1.02f }) Box(new Vector3(side * (half - 1.0f), Tiers * 0.55f + 0.3f, z + dz), new Vector3(0.08f, Tiers * 1.1f + 0.6f, 0.08f), rib); // its posts
+                    Solid(new Vector3(side * (half - 1.3f), 0.2f, z + 0.55f), new Vector3(0.44f, 0.4f, 0.7f), wood); // a sea-chest by each
+                    Box(new Vector3(side * (half - 1.3f), 0.41f, z + 0.55f), new Vector3(0.48f, 0.04f, 0.74f), iron);
+                }
+        }
 
         // ---- the bridge, across her forward end ----
         var bz = fore - BridgeDeep / 2;
@@ -206,6 +269,11 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
         }
         Solid(new Vector3(0, High / 2, fore - BridgeDeep - T / 2), new Vector3(BridgeWide + 2 * T, High, T), wall);
         Lamp(new Vector3(0, High - 0.25f, bz + 1.4f), 0.8f, 9, lamp);
+        if (Timber)
+        {
+            Cabin(fore, half, wall, rib, brass, iron, wood);
+            return;
+        }
         Words(new Vector3(0, 2.62f, fore + 0.02f), "Bridge", 0, 44);
         // Her wheel, on its post, facing whoever stands to it.
         Solid(new Vector3(0, 0.5f, WheelZ), new Vector3(0.26f, 1.0f, 0.26f), wood);
@@ -233,6 +301,76 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
             }
         }
         Screens(fore, brass, iron);
+    }
+
+    /// <summary>
+    /// The captain's quarters, across the end of a sailing ship's hall: a door in a bulkhead, the stern windows with a
+    /// seat under them, a boxed bed, the chart table with its chair, a desk with a globe, a sea-chest and a rug.
+    /// </summary>
+    void Cabin(float fore, float half, Material wall, Material rib, Material brass, Material iron, Material wood)
+    {
+        // The bulkhead between hall and cabin, and its door.
+        foreach (var side in new[] { -1f, 1f }) Solid(new Vector3(side * (0.75f + half) / 2, High / 2, fore - T / 2), new Vector3(half - 0.75f, High, T), wall);
+        Solid(new Vector3(0, (2.25f + High) / 2, fore - T / 2), new Vector3(1.5f, High - 2.25f, T), wall);
+        foreach (var dx in new[] { -0.79f, 0.79f }) Box(new Vector3(dx, 1.125f, fore - T / 2), new Vector3(0.08f, 2.25f, T + 0.08f), rib);
+        Box(new Vector3(0, 2.29f, fore - T / 2), new Vector3(1.66f, 0.08f, T + 0.08f), rib);
+        Words(new Vector3(0, 2.62f, fore + 0.02f), "Captain's quarters", 0, 40);
+        _doors.Add(new Vector3(0, 0.3f, fore));
+        _rooms.Add(("Captain's quarters", new Vector3(0, 0.3f, fore - BridgeDeep / 2 + 0.6f)));
+        var back = fore - BridgeDeep; // the stern, where her windows are
+        var bw = BridgeWide / 2;
+        // Her stern windows: three lights of small panes, the day coming in through them, and a cushioned seat beneath.
+        foreach (var x in new[] { -2.6f, 0f, 2.6f })
+        {
+            Box(new Vector3(x, 1.75f, back + 0.02f), new Vector3(2.0f, 1.2f, 0.03f), Lit("#d6e8ff", 1.8f));
+            foreach (var dx in new[] { -0.5f, 0f, 0.5f }) Box(new Vector3(x + dx, 1.75f, back + 0.05f), new Vector3(0.05f, 1.2f, 0.04f), rib);
+            Box(new Vector3(x, 1.75f, back + 0.05f), new Vector3(2.0f, 0.05f, 0.04f), rib);
+            foreach (var (dx, dy, w, h) in new[] { (0f, 0.63f, 2.16f, 0.1f), (0f, -0.63f, 2.16f, 0.1f), (1.04f, 0f, 0.1f, 1.3f), (-1.04f, 0f, 0.1f, 1.3f) })
+                Box(new Vector3(x + dx, 1.75f + dy, back + 0.06f), new Vector3(w, h, 0.08f), rib);
+        }
+        AddChild(new OmniLight3D { Position = new Vector3(0, 1.8f, back + 1.2f), LightColor = new Color("#dcebff"), LightEnergy = 1.3f, OmniRange = 7 });
+        Solid(new Vector3(0, 0.25f, back + 0.4f), new Vector3(7.4f, 0.5f, 0.7f), wood);
+        Box(new Vector3(0, 0.54f, back + 0.4f), new Vector3(7.3f, 0.08f, 0.64f), Mat("#7a2e2a", 1));
+        // A rug, the chart table on it with a chart weighted open, a lantern, dividers, and the captain's chair.
+        Box(new Vector3(0, 0.006f, back + 3.1f), new Vector3(4.2f, 0.012f, 2.8f), Mat("#6a2a26", 1));
+        Box(new Vector3(0, 0.009f, back + 3.1f), new Vector3(3.6f, 0.012f, 2.2f), Mat("#8a6a34", 1));
+        Box(new Vector3(0, 0.012f, back + 3.1f), new Vector3(3.3f, 0.012f, 1.9f), Mat("#6a2a26", 1));
+        Solid(new Vector3(0, 0.78f, back + 3.1f), new Vector3(2.2f, 0.08f, 1.2f), wood);
+        foreach (var (a, b) in new[] { (-0.95f, -0.45f), (0.95f, -0.45f), (-0.95f, 0.45f), (0.95f, 0.45f) }) Box(new Vector3(a, 0.37f, back + 3.1f + b), new Vector3(0.1f, 0.74f, 0.1f), wood);
+        Box(new Vector3(-0.1f, 0.83f, back + 3.1f), new Vector3(1.4f, 0.012f, 0.9f), Mat("#e6d8b0", 1)); // the chart
+        Box(new Vector3(-0.4f, 0.838f, back + 3.0f), new Vector3(0.5f, 0.004f, 0.3f), Mat("#9ab8c8", 1)); // sea on it
+        foreach (var (a, b) in new[] { (-0.75f, -0.4f), (0.55f, 0.4f) }) Cyl(new Vector3(a, 0.86f, back + 3.1f + b), 0.05f, 0.05f, brass); // weights on its corners
+        Cyl(new Vector3(0.85f, 0.93f, back + 2.8f), 0.07f, 0.2f, brass); // a lantern
+        Box(new Vector3(0.85f, 1.0f, back + 2.8f), new Vector3(0.09f, 0.1f, 0.09f), Lit("#ffc060", 2.4f));
+        AddChild(new OmniLight3D { Position = new Vector3(0.85f, 1.3f, back + 2.8f), LightColor = new Color("#ffc878"), LightEnergy = 0.7f, OmniRange = 4 });
+        Solid(new Vector3(0, 0.45f, back + 4.2f), new Vector3(0.55f, 0.08f, 0.5f), wood); // the chair, its back to the door
+        foreach (var (a, b) in new[] { (-0.22f, -0.2f), (0.22f, -0.2f), (-0.22f, 0.2f), (0.22f, 0.2f) }) Box(new Vector3(a, 0.21f, back + 4.2f + b), new Vector3(0.06f, 0.42f, 0.06f), wood);
+        Box(new Vector3(0, 0.85f, back + 4.43f), new Vector3(0.55f, 0.75f, 0.06f), wood);
+        // The bed, boxed in against the port side, with its curtain drawn back.
+        var bx = -bw + 0.75f;
+        var bedZ = back + 3.9f;
+        Solid(new Vector3(bx, 0.3f, bedZ), new Vector3(1.3f, 0.6f, 2.3f), wood);
+        Box(new Vector3(bx, 0.67f, bedZ), new Vector3(1.2f, 0.16f, 2.2f), Mat("#d8cfb8", 1));
+        Box(new Vector3(bx, 0.76f, bedZ + 0.35f), new Vector3(1.22f, 0.08f, 1.45f), Mat("#2e4a7a", 1));
+        Box(new Vector3(bx, 0.8f, bedZ - 0.85f), new Vector3(0.8f, 0.12f, 0.36f), Mat("#efe8d8", 1));
+        foreach (var dz in new[] { -1.18f, 1.18f }) Box(new Vector3(bx + 0.62f, 1.25f, bedZ + dz), new Vector3(0.08f, 2.5f, 0.08f), rib);
+        Box(new Vector3(bx, 2.46f, bedZ), new Vector3(1.34f, 0.08f, 2.44f), rib);
+        Box(new Vector3(bx + 0.63f, 1.6f, bedZ + 1.0f), new Vector3(0.04f, 1.6f, 0.36f), Mat("#7a2e2a", 1)); // the curtain
+        // A desk against the starboard side: a globe, the log, an inkwell; and a sea-chest banded in iron by it.
+        var dx0 = bw - 0.5f;
+        Solid(new Vector3(dx0, 0.4f, back + 3.4f), new Vector3(0.9f, 0.8f, 1.8f), wood);
+        Cyl(new Vector3(dx0, 0.86f, back + 3.9f), 0.12f, 0.1f, brass);
+        AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.24f, Height = 0.48f }, MaterialOverride = Mat("#3a6a8a", 0.5f), Position = new Vector3(dx0, 1.15f, back + 3.9f) });
+        AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.25f, OuterRadius = 0.28f, Rings = 20, RingSegments = 6 }, MaterialOverride = brass, Position = new Vector3(dx0, 1.15f, back + 3.9f), Rotation = new Vector3(0.4f, 0, 0) });
+        Box(new Vector3(dx0 - 0.05f, 0.83f, back + 3.1f), new Vector3(0.4f, 0.05f, 0.3f), Mat("#5a2e22", 1)); // the log
+        Cyl(new Vector3(dx0 + 0.2f, 0.85f, back + 2.75f), 0.04f, 0.08f, iron);
+        Solid(new Vector3(dx0 - 0.1f, 0.3f, back + 5.3f), new Vector3(1.1f, 0.6f, 0.7f), wood);
+        foreach (var dz in new[] { -0.22f, 0.22f }) Box(new Vector3(dx0 - 0.1f, 0.3f, back + 5.3f + dz), new Vector3(1.14f, 0.62f, 0.06f), iron);
+        Box(new Vector3(dx0 - 0.67f, 0.4f, back + 5.3f), new Vector3(0.04f, 0.12f, 0.14f), brass);
+        // A cutlass and a spyglass on the forward bulkhead, beside the door.
+        Box(new Vector3(2.4f, 1.7f, fore - T - 0.03f), new Vector3(1.1f, 0.05f, 0.03f), iron, new Vector3(0, 0, 0.5f));
+        Box(new Vector3(1.98f, 1.47f, fore - T - 0.03f), new Vector3(0.12f, 0.2f, 0.05f), brass, new Vector3(0, 0, 0.5f));
+        Cyl(new Vector3(-2.4f, 1.6f, fore - T - 0.06f), 0.05f, 0.8f, brass, new Vector3(0, 0, Mathf.Pi / 2), 0.035f);
     }
 
     /// <summary>The three things to read on the bridge: what's outside (ahead of the wheel), the chart (to port), and her glass (to starboard).</summary>
@@ -301,7 +439,7 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
     /// <summary>One room off the hall: its three bulkheads, a lamp, and what that kind of room has in it.</summary>
     void Room(string name, float side, float z, Material wall, Material rib, Material brass, Material iron, Material wood, string lamp)
     {
-        var half = HallWide / 2;
+        var half = Hall / 2;
         var x0 = side * (half + T);              // the hall's side of it
         var x1 = side * (half + T + RoomWide);   // its far side
         var cx = (x0 + x1) / 2;
@@ -359,6 +497,45 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live) : 
                     _solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.6f, 0.9f, 0.6f) }, Position = P(a, 0.45f, across) });
                 }
                 Box(P(RoomWide - 0.05f, 1.5f, 1.2f), new Vector3(0.04f, 1.6f, 1.8f), Mat("#8c7a58", 1)); // a cargo net hung on the far wall
+                break;
+            case "Armoury":
+                // A rack of cutlasses down the far wall, boarding pikes in a corner, powder kegs, and shot stacked in a tray.
+                Solid(P(RoomWide - 0.2f, 1.2f, 0), new Vector3(0.3f, 0.12f, 4.0f), wood);
+                Box(P(RoomWide - 0.1f, 1.7f, 0), new Vector3(0.1f, 0.1f, 4.0f), wood);
+                for (var k = 0; k < 7; k++)
+                {
+                    Box(P(RoomWide - 0.22f, 1.75f, -1.65f + k * 0.55f), new Vector3(0.04f, 0.9f, 0.07f), iron, new Vector3(0, 0, side * 0.12f)); // a blade
+                    Box(P(RoomWide - 0.28f, 1.24f, -1.65f + k * 0.55f), new Vector3(0.08f, 0.16f, 0.18f), brass); // its guard
+                }
+                for (var k = 0; k < 4; k++) Cyl(P(0.35f + k * 0.14f, 1.25f, -2.45f), 0.03f, 2.5f, wood, new Vector3(0.08f, 0, side * (0.05f + k * 0.03f))); // pikes
+                foreach (var (a, across) in new[] { (RoomWide - 0.8f, 2.1f), (RoomWide - 1.5f, 2.1f), (RoomWide - 1.15f, 1.5f) })
+                {
+                    Cyl(P(a, 0.3f, across), 0.26f, 0.6f, Mat("#5a4028"));
+                    foreach (var y in new[] { 0.1f, 0.5f }) Cyl(P(a, y, across), 0.275f, 0.04f, brass); // copper hoops: no sparks by the powder
+                    _solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.5f, 0.6f, 0.5f) }, Position = P(a, 0.3f, across) });
+                }
+                Solid(P(1.2f, 0.1f, 1.9f), new Vector3(1.2f, 0.2f, 1.2f), wood); // the shot tray
+                foreach (var (a, across, y) in new[] { (0.9f, 1.6f, 0.34f), (1.5f, 1.6f, 0.34f), (0.9f, 2.2f, 0.34f), (1.5f, 2.2f, 0.34f), (1.2f, 1.9f, 0.7f) })
+                    AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.26f, Height = 0.52f, RadialSegments = 12, Rings = 6 }, MaterialOverride = iron, Position = P(a, y, across) });
+                Solid(P(2.6f, 0.4f, -1.9f), new Vector3(1.6f, 0.8f, 0.8f), wood); // the gunner's bench
+                Box(P(2.6f, 0.86f, -1.9f), new Vector3(0.7f, 0.1f, 0.12f), iron); // a pistol left on it
+                break;
+            case "Sail locker":
+                // Spare canvas in rolls against the far wall, coils of rope, a spare spar slung on the bulkhead, and blocks.
+                foreach (var (a, y) in new[] { (RoomWide - 0.45f, 0.36f), (RoomWide - 1.2f, 0.36f), (RoomWide - 0.82f, 1.0f) })
+                    Cyl(P(a, y, 0), 0.36f, 4.2f, Mat("#e0d6ba", 1), new Vector3(Mathf.Pi / 2, 0, 0));
+                _solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1.6f, 1.3f, 4.2f) }, Position = P(RoomWide - 0.82f, 0.65f, 0) });
+                foreach (var (a, across) in new[] { (1.1f, 1.9f), (2.2f, 2.0f), (1.2f, -2.0f) })
+                    for (var k = 0; k < 3; k++)
+                        AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 0.22f, OuterRadius = 0.38f, Rings = 18, RingSegments = 6 }, MaterialOverride = Mat("#8c7a58", 1), Position = P(a, 0.08f + k * 0.14f, across) });
+                Cyl(P(2.6f, 2.3f, -2.6f), 0.09f, 4.6f, wood, new Vector3(0, 0, Mathf.Pi / 2)); // a spare yard, slung on the forward bulkhead
+                foreach (var a in new[] { 1.0f, 4.2f }) Box(P(a, 2.3f, -2.62f), new Vector3(0.12f, 0.3f, 0.2f), iron);
+                foreach (var (a, across) in new[] { (3.0f, -2.2f), (3.5f, -2.3f) })
+                {
+                    Box(P(a, 0.14f, across), new Vector3(0.22f, 0.28f, 0.16f), wood); // blocks
+                    Cyl(P(a, 0.14f, across), 0.08f, 0.18f, brass, new Vector3(Mathf.Pi / 2, 0, 0));
+                }
+                Box(P(RoomWide - 2.4f, 0.03f, 1.2f), new Vector3(1.6f, 0.05f, 1.2f), Mat("#d8ceb0", 1)); // a sail half-mended on the deck
                 break;
             default:
                 // The engine: a great banded drum with the fire (or the ether) showing in its door, pipes off it, and a glass.

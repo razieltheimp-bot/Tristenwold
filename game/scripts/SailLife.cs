@@ -75,7 +75,9 @@ public partial class Main
         if (ship.OnDeck(pos))
             return ship.Closed
                 ? pos.DistanceTo(ship.HatchAt) < 1.8f ? ($"go below, down {_sea.ShipName}'s hatch", () => GoBelow()) : ("step ashore", LeaveVessel) // her wheel's below, on her bridge
-                : pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel) : ("step ashore", LeaveVessel);
+                : pos.DistanceTo(ship.WheelAt) < 2.4f ? ("take the wheel", BoardVessel)
+                : pos.DistanceTo(ship.HatchAt) < 1.8f ? ($"go below, down {_sea.ShipName}'s hatch", () => GoBelow()) // her hands' beds and the captain's quarters
+                : ("step ashore", LeaveVessel);
         if (pos.DistanceTo(ship.GlobalPosition with { Y = pos.Y }) > 9) return null;
         return ($"go aboard {_sea.ShipName}", GoAboard);
     }
@@ -131,7 +133,7 @@ public partial class Main
         CrewTo(ship.DeckSpot, ship); // and your company with you
         _hud.Toast(ship.Closed
             ? $"Aboard {_sea.ShipName}. Her hatch is just forward of you: E at it to go below, where her wheel is. E anywhere else on her deck to step ashore."
-            : $"Aboard {_sea.ShipName}. Walk about her deck; E at the wheel, up on the quarterdeck, to take her out, or E at the rail to step ashore.", 7);
+            : $"Aboard {_sea.ShipName}. Walk about her deck; E at the wheel, up on the quarterdeck, to take her out, E at the hatch amidships to go below, or E at the rail to step ashore.", 7);
     }
 
     /// <summary>E at the wheel: let go of it and stand up on the quarterdeck. She drifts to a stop and waits.</summary>
@@ -224,7 +226,7 @@ public partial class Main
     public void LeaveWheelForTest() => LeaveWheel();
     public IEnumerable<Enemy> CrewForTest => _companions.Where(IsInstanceValid);
     public Bond AdoptForTest(string kind) => Adopt(kind, dragon: false, _player.GlobalPosition + Vector3.Back * 2, level: 6);
-    public void GoAboardForTest() => GoAboard();
+    public void GoAboardForTest() { TendVessel(); GoAboard(); }
     public string? VesselVerbForTest => VesselAction(_player.GlobalPosition)?.Verb;
     public bool UninhabitedIslandForTest(Vector3 at) => UninhabitedIsland(at);
     public string? NoRoomForColonyForTest(Vector3 at) => NoRoomForColony(at);
