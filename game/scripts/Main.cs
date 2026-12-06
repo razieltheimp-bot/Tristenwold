@@ -440,7 +440,7 @@ public partial class Main : Node3D
         AddWatchHouse();
         AddShadows();
         AddPursuits();
-        City.Declutter(GetTree());
+        City.Streets(GetTree());
         _herbPatch = new HerbPatch(this);
         AddChild(_herbPatch);
         foreach (var raid in Raids.All)

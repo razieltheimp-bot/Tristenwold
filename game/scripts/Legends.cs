@@ -98,7 +98,13 @@ public partial class Legends(Main main) : Node
     public Enemy? Soren => _soren;
     public RoverShip? Flagship => _reckoning;
     /// <summary>Where his landing party are making for: the heart of the town under siege.</summary>
-    public Vector3? Heart => _landing?.Heart;
+    public Vector3? Heart => _landing is { } l ? Goal(l.Town, l.Heart) : null;
+
+    /// <summary>
+    /// What a landing party make for. At Tristinwold it's the square inside the east gate, where the docks come into
+    /// the town (the middle of the city is the Crown on its hill, behind two more walls); anywhere else, the town's heart.
+    /// </summary>
+    static Vector3 Goal(string town, Vector3 heart) => town == ReputationBook.Capital ? new Vector3(City.InnerRadius + 16, 0, 0) : heart;
     /// <summary>Where they came ashore.</summary>
     public Vector3? Landed => _landing?.Land;
     /// <summary>Shot from the Red Reckoning that has come down ashore (for the self-test).</summary>
@@ -207,22 +213,29 @@ public partial class Legends(Main main) : Node
     }
 
     /// <summary>
-    /// The landing party push in for the town's heart: whoever isn't in a fight just now goes on up the street, a few
-    /// strides at a time, round whatever's in the way. A fight holds them where it finds them, so a town that stands
-    /// and fights keeps them out; one that doesn't, they walk right into.
+    /// The landing party push in for the town's heart at a soldier's pace: whoever isn't in a fight just now goes on up
+    /// the street, a few strides at a time, round whatever's in the way. A fight holds them where it finds them, so a
+    /// town that stands and fights keeps them out; one that doesn't, they march right into, and hold it.
     /// </summary>
     void March()
     {
         if (_hunting || _leaving > 0 || _landing is not { } l) return;
+        var goal = Goal(l.Town, l.Heart);
+        var n = 0;
         foreach (var e in _crew.Append(_soren!))
         {
+            n++;
             if (!IsInstanceValid(e) || e.State is EnemyState.Dead or EnemyState.Fighting) continue;
-            var to = (l.Heart - e.GlobalPosition) with { Y = 0 };
+            // Each to a place of their own about it, so they stand in a knot and not one on top of another.
+            var mine = goal + new Vector3(Mathf.Cos(n * 0.9f), 0, Mathf.Sin(n * 0.9f)) * (e == _soren ? 0 : 5);
+            var to = (mine - e.GlobalPosition) with { Y = 0 };
             var far = to.Length();
-            if (far < 12) { e.Wander(l.Heart); continue; } // there: they hold the town's heart
+            if (far < 2) { (e.March, e.Roam) = (null, 3); e.Wander(mine); continue; } // there: they hold the town's heart
             var side = new Vector3(-to.Z, 0, to.X) / far;
-            var step = to / far * Mathf.Min(12, far) + side * (float)(_aim.NextDouble() * 2 - 1) * 4;
-            e.Wander(e.GlobalPosition + step);
+            var step = far < 14 ? to : to / far * 12 + side * (float)(_aim.NextDouble() * 2 - 1) * 3;
+            var next = e.GlobalPosition + step;
+            e.March = next with { Y = City.FloorAt(next) };
+            e.Wander(e.GlobalPosition); // home is wherever they've got to: no walking back to the waterfront
         }
     }
 

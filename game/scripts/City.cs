@@ -24,7 +24,6 @@ public static class City
     public static readonly Vector3 GallowsPerch = new(79, 0, -27);
     /// <summary>The warehouse the dock work carries crates to, by the east gate; and an old storehouse at the back of the Warrens, its door to the wall, that nobody goes into.</summary>
     public static readonly Vector3 DockWarehouse = new(91, 0, -9), OldStorehouse = new(-42, 0, -77);
-    static readonly Vector3[] Reserved = [DockWarehouse, OldStorehouse];
     public static readonly Vector3 PlayerStart = new(78, 0, -6);
     public static readonly Vector3 Needle = new(210, 0, 70);
 
@@ -279,14 +278,8 @@ public static class City
         Landmark(root, "tavern", "blue", ScholarsRest, 8, Facing(ScholarsRest), "The Scholar's Rest");
         Landmark(root, "store", "green", Apothecary, 8, Facing(Apothecary), "Saffron's Remedies");
         Landmark(root, "store", "gold", Menagerie, 8, Facing(Menagerie), "Wren's Menagerie");
-        // Streets (after the landmarks, so they keep clear of them) of houses in each ring, crowded at the bottom, grander at the top.
-        // Out to 90 and no further: a house's back (up to ~4.3 m behind its middle, and the eave past that) then stops
-        // short of the town wall's inner face by a lane you can walk, not a sliver you get wedged in.
-        // On the upper ring, 41 to 51: a house's front then stands a lane off the Crown's wall, and its back a lane off the
-        // ring's own wall.
-        // Fewer than there were: a street of empty houses is a lot to draw for nothing in them.
-        Houses(root, rng, 68, 90, 0, StreetHouses, ["house", "house", "house", "cottage"]);
-        Houses(root, rng, 41, 51, InnerHeight, UpperHouses, ["house", "house", "tower"]);
+        // The streets of houses in each ring go up last of all, once everything else in the city is standing (see Streets).
+        _root = root;
 
         // The Warrens: a crush of ruins and hovels, each set a little askew, in two staggered rows with a lane between
         // every one of them all the same.
@@ -388,32 +381,87 @@ public static class City
     public const float Lane = 3;
 
     /// <summary>
-    /// How far apart two houses of a street stand, middle to middle: the widest of them side by side, turned to face the
-    /// centre, with a lane between. (Any that still come too close, to each other or to anything else, Declutter takes down.)
+    /// The street kept clear all round every house of the streets, wall to wall, from the next house and from whatever
+    /// else is built by it: wide enough that their jutting upper floors and eaves still leave sky between them, and the
+    /// view from behind a hero isn't shut in a crack between two walls. (Against the town's own walls a lane will do.)
     /// </summary>
-    const float HouseSpacing = 12.5f;
+    public const float Street = 7;
 
-    /// <summary>How many houses go up on the streets of the lower ring and the upper (before Declutter takes down any too close).</summary>
+    /// <summary>
+    /// How far apart two houses of a street stand, middle to middle: the widest of them side by side, turned to face the
+    /// centre, with a street between.
+    /// </summary>
+    const float HouseSpacing = 9.5f + Street;
+
+    /// <summary>How many houses go up on the streets of the lower ring and the upper (where there's room for so many).</summary>
     public const int StreetHouses = 30, UpperHouses = 10;
 
-    static void Houses(Node3D parent, Rng rng, float rMin, float rMax, float y, int count, string[] kinds)
+    static Node3D? _root;
+
+    /// <summary>What a house would stand on, built here and turned so: the box round its walls (before it's built).</summary>
+    static List<Buildings.Foot> Plot(string kind, int seed, Surface roof, Vector3 at, float yaw)
     {
-        for (int placed = 0, tries = 0; placed < count && tries < count * 80; tries++) // a ring that's full is full
+        var (half, back, front) = Buildings.Extent(kind, seed, roof);
+        var turn = new Basis(Vector3.Up, yaw);
+        var mid = at + turn * new Vector3(0, 0, (front - back) / 2);
+        return [new Buildings.Foot(new Vector2(mid.X, mid.Z), new Vector2(turn.X.X, turn.X.Z).Normalized(), new Vector2(turn.Z.X, turn.Z.Z).Normalized(), half, (front + back) / 2, at.Y, at.Y + 8)];
+    }
+
+    /// <summary>
+    /// The houses of the streets, put up once everything else in the city is standing (its landmarks, shops, guild
+    /// yards, the Warrens, the walls), so they fit round what's there: in rows round each ring, front door to the
+    /// centre, a plot wherever there's a <see cref="Street"/> clear all round it from the next house and from anything
+    /// else built (a <see cref="Lane"/> from the town's own walls). Not every plot is built on: so many to a ring, picked
+    /// by lot, so the streets aren't the same all the way round and there's less to draw.
+    /// </summary>
+    public static void Streets(SceneTree tree)
+    {
+        if (_root is not { } root || !GodotObject.IsInstanceValid(root)) return;
+        var standing = Solid(tree).Where(n => !n.HasMeta("filler") && n.GlobalPosition.Y < 200 && new Vector2(n.GlobalPosition.X, n.GlobalPosition.Z).Length() < OuterRadius + 30)
+            .Select(n => (Feet: Buildings.Footprint(n, 1), Way: WayBy(n))).ToList();
+        var rng = new Rng(7331);
+        Ring(68, 90, 0, StreetHouses, ["house", "house", "house", "cottage"]);
+        Ring(41, 51, InnerHeight, UpperHouses, ["house", "house", "tower"]);
+
+        void Ring(float rMin, float rMax, float y, int count, string[] kinds)
         {
-            var angle = (float)(rng.NextDouble() * Mathf.Tau);
-            if (Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle), -180, 180)) < 14 || Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle) - 180, -180, 180)) < 14 ||
-                Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle) - 200, -180, 180)) < 14) continue; // keep gate roads clear
-            var r = rMin + (float)rng.NextDouble() * (rMax - rMin);
-            var pos = new Vector3(Mathf.Cos(angle) * r, y, Mathf.Sin(angle) * r);
-            if (Zones.Any(z => z.Priority >= 9 && new Vector2(pos.X - z.Center.X, pos.Z - z.Center.Z).Length() < z.Radius + 5)) continue;
-            if (Placed.Any(p => new Vector2(p.X - pos.X, p.Z - pos.Z).Length() < HouseSpacing)) continue; // room between every two
-            var roof = rng.Chance(0.6) ? Surface.ClayTile : rng.Chance(0.5) ? Surface.Slate : Surface.Shingle;
-            var kind = rng.Pick(kinds);
-            // A house on one of the spots kept for something else just isn't built, and the rest of the street stays where it was.
-            if (y == 0 && Reserved.Any(k => new Vector2(k.X - pos.X, k.Z - pos.Z).Length() < 10)) { Placed.Add(pos); placed++; continue; }
-            Buildings.Place(parent, kind, pos, Mathf.Atan2(-pos.X, -pos.Z), placed + (int)(r * 7), roof).SetMeta("filler", true); // front door to the centre
-            Placed.Add(pos);
-            placed++;
+            const float deep = 9.5f; // the deepest of them, front to back
+            var pitch = deep + Street;
+            var rows = (int)((rMax - rMin) / pitch) + 1;
+            var first = rMin + (rMax - rMin - (rows - 1) * pitch) / 2;
+            var plots = new List<(Vector3 At, string Kind, int Seed, Surface Roof, List<Buildings.Foot> Feet)>();
+            (string Kind, int Seed, Surface Roof) Draw() => (rng.Pick(kinds), rng.Next(1000), rng.Chance(0.6) ? Surface.ClayTile : rng.Chance(0.5) ? Surface.Slate : Surface.Shingle);
+            var next = Draw();
+            for (var row = 0; row < rows; row++)
+            {
+                // Round the row a stride at a time, a plot wherever there's room for one: hard up against whatever's in
+                // the way, so nothing's wasted beside a tavern or a gate road.
+                var r = first + row * pitch;
+                var n = (int)(Mathf.Tau * r);
+                for (var i = 0; i < n; i++)
+                {
+                    var angle = (i + row * HouseSpacing / 2) * Mathf.Tau / n;
+                    if (Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle), -180, 180)) < 14 || Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle) - 180, -180, 180)) < 14 ||
+                        Math.Abs(Mathf.Wrap(Mathf.RadToDeg(angle) - 200, -180, 180)) < 14) continue; // keep gate roads clear
+                    var pos = new Vector3(Mathf.Cos(angle) * r, y, Mathf.Sin(angle) * r);
+                    var feet = Plot(next.Kind, next.Seed, next.Roof, pos, Mathf.Atan2(-pos.X, -pos.Z));
+                    // Both ways round: two buildings turned to each other at an angle can be a street apart measured square to one and not the other.
+                    bool Close(List<Buildings.Foot> other, float way) => Buildings.Overlap(Buildings.Grown(feet, way), other) || Buildings.Overlap(feet, Buildings.Grown(other, way));
+                    if (standing.Any(s => Close(s.Feet, s.Way)) || plots.Any(p => Close(p.Feet, Street))) continue;
+                    plots.Add((pos, next.Kind, next.Seed, next.Roof, feet));
+                    next = Draw();
+                }
+            }
+            for (var i = plots.Count - 1; i > 0; i--) // by lot
+            {
+                var j = rng.Next(i + 1);
+                (plots[i], plots[j]) = (plots[j], plots[i]);
+            }
+            foreach (var p in plots.Take(count))
+            {
+                Buildings.Place(root, p.Kind, p.At, Mathf.Atan2(-p.At.X, -p.At.Z), p.Seed, p.Roof).SetMeta("filler", true); // front door to the centre
+                standing.Add((p.Feet, Street));
+            }
         }
     }
 
@@ -433,29 +481,8 @@ public static class City
         _letIn = null;
     }
 
-    /// <summary>
-    /// Takes down any house on the streets that would leave less than a <see cref="Lane"/> between it and anything else:
-    /// something put up besides them (a landmark, a shop, a guild's yard, the warehouse, the Warrens, the town walls), or
-    /// another house of the streets. The streets are only filling, and give way. Run once the city's built.
-    /// </summary>
-    public static void Declutter(SceneTree tree)
-    {
-        var all = Solid(tree);
-        var standing = all.Where(n => !n.HasMeta("filler")).Select(n => Buildings.Footprint(n, 1) is var f ? (Node: n, Feet: f, Room: Buildings.Grown(f, Lane)) : default).ToList();
-        foreach (var house in all.Where(n => n.HasMeta("filler")))
-        {
-            var whole = Buildings.Footprint(house, 1);
-            var room = Buildings.Grown(whole, Lane); // its walls, and a lane all round them
-            // Both ways round: two buildings turned to each other at an angle can be a lane apart measured square to one and not the other.
-            if (standing.Any(s => s.Node.GlobalPosition.DistanceTo(house.GlobalPosition) < 50 && (Buildings.Overlap(room, s.Feet) || Buildings.Overlap(whole, s.Room))))
-            {
-                house.GetParent().RemoveChild(house);
-                house.QueueFree();
-                continue;
-            }
-            standing.Add((house, whole, room)); // it stays: the next has to keep a lane from it too
-        }
-    }
+    /// <summary>The clear way a house of the streets keeps from this: a lane from the town's walls and gates, a street from any building.</summary>
+    public static float WayBy(Node3D n) => Buildings.KindOf(n) is "wall" or "wall_low" or "gate" ? Lane : Street;
 
     /// <summary>Everything standing in the city that you'd walk into: its buildings and its walls (not the paving, the piers or the lamp posts).</summary>
     public static List<Node3D> Solid(SceneTree tree) => tree.GetNodesInGroup(Buildings.Group).OfType<Node3D>()

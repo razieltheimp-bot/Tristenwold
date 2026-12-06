@@ -6677,7 +6677,8 @@ public partial class SelfTest(Main main) : Node
 
     /// <summary>
     /// Room to get through Tristinwold: no two buildings stand closer than a lane (City.Lane) wall to wall, and nothing
-    /// stands that close to the town walls; and the streets are still built up, not emptied to make room.
+    /// stands that close to the town walls; every house of the streets has a street (City.Street) clear all round it;
+    /// and the streets are still built up, not emptied to make room.
     /// </summary>
     async Task StreetsClear()
     {
@@ -6685,7 +6686,7 @@ public partial class SelfTest(Main main) : Node
         static bool Walling(string k) => k is "wall" or "wall_low" or "gate";
         var near = City.Solid(main.GetTree()).Where(n => new Vector2(n.GlobalPosition.X, n.GlobalPosition.Z).Length() < 110 && n.GlobalPosition.Y < 200).ToList();
         var feet = near.Select(n => (Node: n, Kind: Buildings.KindOf(n), Feet: Buildings.Footprint(n, 1))).ToList();
-        var tight = new List<string>();
+        var (tight, narrow) = (new List<string>(), new List<string>());
         for (var i = 0; i < feet.Count; i++)
             for (var j = i + 1; j < feet.Count; j++)
             {
@@ -6694,10 +6695,16 @@ public partial class SelfTest(Main main) : Node
                 if (Buildings.Overlap(Buildings.Grown(a.Feet, City.Lane - 0.05f), b.Feet) || Buildings.Overlap(a.Feet, Buildings.Grown(b.Feet, City.Lane - 0.05f)))
                     tight.Add($"{a.Kind}@{a.Node.GlobalPosition.X:0},{a.Node.GlobalPosition.Z:0}{(a.Node.HasMeta("filler") ? "(street)" : "")} ~ {b.Kind}@{b.Node.GlobalPosition.X:0},{b.Node.GlobalPosition.Z:0}{(b.Node.HasMeta("filler") ? "(street)" : "")}");
             }
+        // A house of the streets, and anything by it that isn't the town's own wall: a street between them, not a crack.
+        foreach (var a in feet.Where(f => f.Node.HasMeta("filler")))
+            foreach (var b in feet.Where(f => f.Node != a.Node && !Walling(f.Kind) && f.Node.GlobalPosition.DistanceTo(a.Node.GlobalPosition) < 60 && (!f.Node.HasMeta("filler") || f.Node.GetInstanceId() > a.Node.GetInstanceId())))
+                if (Buildings.Overlap(Buildings.Grown(a.Feet, City.Street - 0.05f), b.Feet) || Buildings.Overlap(a.Feet, Buildings.Grown(b.Feet, City.Street - 0.05f)))
+                    narrow.Add($"{a.Kind}@{a.Node.GlobalPosition.X:0},{a.Node.GlobalPosition.Z:0} ~ {b.Kind}@{b.Node.GlobalPosition.X:0},{b.Node.GlobalPosition.Z:0}");
+        Check(narrow.Count == 0, $"a {City.Street}m street all round every house of the streets: {(narrow.Count == 0 ? "all clear" : $"{narrow.Count} too close: " + string.Join("; ", narrow.Take(40)))}");
         Check(tight.Count == 0, $"a {City.Lane}m lane between every two buildings in Tristinwold, and between them and the walls: {(tight.Count == 0 ? "all clear" : $"{tight.Count} too close: " + string.Join("; ", tight.Take(40)))}");
         var houses = near.Count(n => n.HasMeta("filler"));
-        // Fewer than there were (so less to draw), but still a street: about two in three of those put up stand.
-        Check(houses >= (City.StreetHouses + City.UpperHouses) * 0.55 && houses <= City.StreetHouses + City.UpperHouses, $"and the streets are still built up, if less than they were: {houses} houses standing");
+        // Fewer than there were (so less to draw, and room between them), but still a street: half of those wanted, or better.
+        Check(houses >= (City.StreetHouses + City.UpperHouses) * 0.5 && houses <= City.StreetHouses + City.UpperHouses, $"and the streets are still built up, if less than they were: {houses} houses standing");
     }
 
     /// <summary>

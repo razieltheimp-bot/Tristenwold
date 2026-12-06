@@ -237,6 +237,19 @@ public partial class OwnVessel(Main main) : Node3D
     public bool Moored { get; init; }
     /// <summary>Another hero's ship as she sails, drawn only to be looked at: nothing of her to stand on or bump into (she'd shove whoever she passed).</summary>
     public bool Ghost { get; init; }
+    /// <summary>Set down on another world, or tied up at an orbital colony: drawn as she is out in the dark, her sail struck.</summary>
+    public bool Dark { get; init; }
+    /// <summary>Her sail, its yard and its boom: struck and stowed out past the sky, where there's no wind to fill it.</summary>
+    Node3D? _rig;
+    /// <summary>The fire out of her rockets (one pair to each: the flame and its white heart), and the light it throws.</summary>
+    readonly List<(MeshInstance3D Flame, float From, float Wide)> _flames = [];
+    OmniLight3D? _burn;
+    double _flicker;
+    /// <summary>Whether she's rigged for the dark here: rockets burning (or cold, set down), and no sail.</summary>
+    public bool InTheDark => Dark || !Moored && !Ghost && main.InVoid;
+    public bool HasRockets => _flames.Count > 0;
+    public bool SailSet => _rig is { Visible: true };
+    public float RocketFire => _flames.Count > 0 && _flames[0].Flame.Visible ? _flames[0].Flame.Scale.Y : 0;
     float _speed;
     double _aground;
     MeshInstance3D? _sail;
@@ -454,12 +467,13 @@ public partial class OwnVessel(Main main) : Node3D
         AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.2f, Height = 11 + Raised }, MaterialOverride = spar, Position = new Vector3(0, 6.5f + Raised / 2, -0.5f) });
         _solid.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.2f, Height = 3 }, Position = new Vector3(0, DeckTop + 1.5f, -0.5f) });
         Cyl(this, new Vector3(0, DeckTop + 0.15f, -0.5f), 0.32f, 0.3f, rail); // its step on the deck
-        Rod(this, new Vector3(-3.3f, 9.9f + Raised, -0.4f), new Vector3(3.3f, 9.9f + Raised, -0.4f), 0.08f, spar); // the yard, the sail hung from it
-        Rod(this, new Vector3(-3f, SailFoot, -0.4f), new Vector3(3f, SailFoot, -0.4f), 0.07f, spar); // and the boom under it
+        AddChild(_rig = new Node3D());
+        Rod(_rig, new Vector3(-3.3f, 9.9f + Raised, -0.4f), new Vector3(3.3f, 9.9f + Raised, -0.4f), 0.08f, spar); // the yard, the sail hung from it
+        Rod(_rig, new Vector3(-3f, SailFoot, -0.4f), new Vector3(3f, SailFoot, -0.4f), 0.07f, spar); // and the boom under it
         Cyl(this, new Vector3(0, 10.7f + Raised, -0.5f), 0.6f, 0.5f, rail); // the crow's nest
         Cyl(this, new Vector3(0, 11f + Raised, -0.5f), 0.62f, 0.06f, cap);
         Box(this, new Vector3(0.45f, 12.3f + Raised, -0.5f), new Vector3(0.8f, 0.35f, 0.02f), Mat("#a8302a")); // a pennant
-        AddChild(_sail = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6, 5, 0.08f) }, MaterialOverride = Mat("#e8dcc0", 1), Position = new Vector3(0, 7.4f + Raised, -0.3f) });
+        _rig.AddChild(_sail = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6, 5, 0.08f) }, MaterialOverride = Mat("#e8dcc0", 1), Position = new Vector3(0, 7.4f + Raised, -0.3f) });
         foreach (var side in new[] { -1f, 1f })
             for (var k = 0; k < 3; k++) Rod(this, new Vector3(0, 10.4f + Raised, -0.5f), new Vector3(side * 1.95f, DeckTop + 0.65f, -1.6f + k * 1.1f), 0.02f, rope); // the shrouds
         Rod(this, new Vector3(0, 11.8f + Raised, -0.5f), new Vector3(0, 3.2f, -12f), 0.025f, rope); // the forestay, to the bowsprit
@@ -485,6 +499,7 @@ public partial class OwnVessel(Main main) : Node3D
             Cyl(this, new Vector3(1.0f, DeckTop + 3.2f, 1.6f), 0.34f, 0.12f, brass);
             Solid(new Vector3(1.0f, DeckTop + 1.6f, 1.6f), new Vector3(0.6f, 3.2f, 0.6f));
         }
+        if (Dark || !Moored && !Ghost && main.Sea.Voids) FitRockets();
         AddChild(new Label3D { Text = name, Position = new Vector3(0, 13.4f + Raised, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 48, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
         if (Ghost) (_solid.CollisionLayer, _solid.CollisionMask) = (0, 0);
     }
@@ -492,6 +507,10 @@ public partial class OwnVessel(Main main) : Node3D
     public override void _PhysicsProcess(double delta)
     {
         var d = (float)delta;
+        var dark = InTheDark;
+        if (_rig is not null && _rig.Visible == dark) _rig.Visible = !dark; // no wind out there: the sail's struck, and her rockets take her
+        if (_flames.Count == 0 && !Moored && !Ghost && main.Sea.Voids) FitRockets(); // the yard's just done with her
+        TendRockets(dark && !Moored, delta);
         if (_sail is not null)
         {
             // The sail fills: let down from the yard as she gathers way, never lower than its boom.
@@ -552,7 +571,7 @@ public partial class OwnVessel(Main main) : Node3D
         else _atCeiling = 0;
     }
 
-    /// <summary>Out in the dark: W and S for her ether-sails, A and D to bring her round, Space and C to rise and sink. She stays where she is and the dark goes by (see VoidLife).</summary>
+    /// <summary>Out in the dark: W and S for her rockets, A and D to bring her round, Space and C to rise and sink. She stays where she is and the dark goes by (see VoidLife).</summary>
     void VoidSteer(float d, bool talking, bool forward, bool back, int turn)
     {
         _speed = Mathf.Clamp(_speed + (forward ? 70 : back ? -90 : _speed > 0 ? -22 : 22) * d, -25, Main.VoidSpeed);
@@ -573,6 +592,70 @@ public partial class OwnVessel(Main main) : Node3D
         if (!main.VoidMove(-GlobalTransform.Basis.Z * _speed * d + Vector3.Up * _climb * d)) (_speed, _climb) = (0, 0);
         GlobalPosition = Indoors.StageAt;
         main.CrewAboard(this);
+    }
+
+    /// <summary>
+    /// Sealed for the dark: a rocket on each quarter, slung low against her hull and reaching past her stern. (Fitted as
+    /// she's built, or the moment the yard's done with her.)
+    /// </summary>
+    void FitRockets()
+    {
+        if (_flames.Count > 0) return;
+        var brass = new StandardMaterial3D { AlbedoColor = new Color("#c49a3a"), Metallic = 0.8f, Roughness = 0.35f };
+        var iron = Mat("#2e2e32", 0.5f);
+        var flame = new StandardMaterial3D { AlbedoColor = new Color("#ff8a2a"), EmissionEnabled = true, Emission = new Color("#ff7a20"), EmissionEnergyMultiplier = 3, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        var heart = new StandardMaterial3D { AlbedoColor = new Color("#fff4d0"), EmissionEnabled = true, Emission = new Color("#fff0c0"), EmissionEnergyMultiplier = 5, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        var aft = new Vector3(Mathf.Pi / 2, 0, 0); // a cylinder laid along her, its top to her stern
+        void Part(Mesh mesh, Material m, Vector3 at, Vector3 rot = default) => AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = m, Position = at, Rotation = rot });
+        CylinderMesh Round(float top, float bottom, float h) => new() { TopRadius = top, BottomRadius = bottom, Height = h, RadialSegments = 12 };
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var x = side * 2.85f;
+            const float y = 0.15f;
+            Part(Round(0.75f, 0.75f, 5.4f), iron, new Vector3(x, y, 4.6f), aft); // the rocket's body
+            foreach (var z in new[] { 2.5f, 4.6f, 6.7f }) Part(Round(0.79f, 0.79f, 0.22f), brass, new Vector3(x, y, z), aft); // banded in brass
+            Part(Round(0.02f, 0.75f, 1.7f), brass, new Vector3(x, y, 1.05f), -aft); // its nose
+            Part(Round(1.0f, 0.5f, 1.1f), brass, new Vector3(x, y, 7.85f), aft); // the bell the fire comes out of
+            Part(Round(0.42f, 0.42f, 0.2f), iron, new Vector3(x, y, 8.3f), aft); // its throat, black inside
+            Part(new BoxMesh { Size = new Vector3(1.0f, 0.1f, 1.8f) }, iron, new Vector3(x + side * 0.95f, y, 6.2f)); // a fin out to the side
+            Part(new BoxMesh { Size = new Vector3(0.1f, 1.0f, 1.8f) }, iron, new Vector3(x, y - 0.95f, 6.2f)); // and one down
+            foreach (var z in new[] { 3.2f, 5.9f }) Part(new BoxMesh { Size = new Vector3(0.5f, 0.3f, 0.35f) }, iron, new Vector3(side * 2.2f, y + 0.5f, z)); // the brackets that hold it to her
+            foreach (var (m, wide) in new[] { (flame, 0.8f), (heart, 0.4f) })
+            {
+                var fire = new MeshInstance3D { Mesh = Round(0.03f, wide, 1), MaterialOverride = m, Rotation = aft, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                AddChild(fire);
+                _flames.Add((fire, x, wide));
+            }
+        }
+        AddChild(_burn = new OmniLight3D { Position = new Vector3(0, 0.6f, 10), LightColor = new Color("#ff9a40"), OmniRange = 14, LightEnergy = 0, Visible = false });
+    }
+
+    /// <summary>
+    /// The fire out of her rockets: a pilot flame while she hangs in the dark, long tongues of it as she's given her
+    /// head (or climbs, or sinks). Cold at sea, in the sky, and set down.
+    /// </summary>
+    void TendRockets(bool lit, double delta)
+    {
+        if (_flames.Count == 0) return;
+        if (!lit)
+        {
+            if (!_flames[0].Flame.Visible) return;
+            foreach (var (f, _, _) in _flames) f.Visible = false;
+            if (_burn is not null) _burn.Visible = false;
+            return;
+        }
+        _flicker += delta * 31;
+        var push = Mathf.Clamp(Mathf.Max(Mathf.Abs(_speed) / Main.VoidSpeed, Mathf.Abs(_climb) / 70), 0, 1);
+        for (var i = 0; i < _flames.Count; i++)
+        {
+            var (f, x, wide) = _flames[i];
+            var core = wide < 0.6f;
+            var len = ((core ? 0.5f : 0.9f) + (core ? 3.2f : 6f) * push) * (1 + 0.08f * Mathf.Sin((float)_flicker + i * 1.9f));
+            f.Visible = true;
+            f.Scale = new Vector3(1 + 0.25f * push, len, 1 + 0.25f * push);
+            f.Position = new Vector3(x, 0.15f, 8.35f + len / 2);
+        }
+        if (_burn is not null) (_burn.Visible, _burn.LightEnergy) = (true, 0.6f + 2.4f * push);
     }
 
     float _atCeiling;

@@ -18,6 +18,53 @@ public partial class Shots
         foreach (var e in foes.Where(e => GodotObject.IsInstanceValid(e))) e.ProcessMode = ProcessModeEnum.Disabled;
     }
 
+    /// <summary>Tristinwold's streets from over the town and from down in them, and Soren's crew come ashore and marching in.</summary>
+    async Task BeyondStreets()
+    {
+        var p = main.PlayerNode;
+        var cam = new Camera3D { Far = 3000 };
+        main.AddChild(cam);
+        async Task Wait(int frames)
+        {
+            for (var i = 0; i < frames; i++) { if (!p.Downed) p.Stats.Heal(1e9); await Frames(1); }
+        }
+        async Task Seen(string name, Vector3 eye, Vector3 look, Vector3? up = null)
+        {
+            cam.GlobalPosition = eye;
+            cam.LookAt(look, up ?? Vector3.Up);
+            cam.MakeCurrent();
+            await Wait(20);
+            await Shot(name);
+            p.Camera.MakeCurrent();
+        }
+        p.GlobalPosition = new Vector3(56, 1, 56);
+        await Wait(120);
+        await Seen("40-streets-from-over-the-town", new Vector3(0, 235, 0), Vector3.Zero, Vector3.Forward);
+        await Seen("41-streets-the-south-east-quarter", new Vector3(120, 70, 120), new Vector3(45, 0, 45));
+        await Seen("42-streets-the-north-west-quarter", new Vector3(-120, 70, -120), new Vector3(-45, 0, -45));
+        // Down in them: between the two rows of the lower ring, looking along the street.
+        foreach (var (name, deg) in new[] { ("43-streets-down-in-the-south-east", 50f), ("44-streets-down-in-the-north", 285f), ("45-streets-down-in-the-south-west", 130f) })
+        {
+            var a = Mathf.DegToRad(deg);
+            var at = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 79;
+            var along = new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a));
+            p.GlobalPosition = at + Vector3.Up;
+            await Wait(40);
+            await Seen(name, at - along * 9 + Vector3.Up * 3.2f, at + along * 20 + Vector3.Up * 1.5f);
+        }
+        // Soren's siege: the Red Reckoning off the docks, his crew ashore, and then marching in on the east square.
+        main.Economy.Siege = new PirateSiege { Town = ReputationBook.Capital, Ends = main.Economy.Day + 3 };
+        p.GlobalPosition = new Vector3(62, 1, -30);
+        for (var i = 0; i < 600 && main.LegendsNode?.Soren is null; i++) await Wait(1);
+        await Wait(30);
+        await Seen("46-soren-ashore-and-the-red-reckoning", new Vector3(72, 26, 44), new Vector3(118, 0, 22));
+        await Wait(360);
+        await Seen("47-soren-marching-in", new Vector3(58, 22, 26), new Vector3(86, 0, 6));
+        await Wait(480);
+        await Seen("48-soren-holding-the-east-square", new Vector3(56, 18, 14), new Vector3(78, 0, 0));
+        GetTree().Quit();
+    }
+
     async Task BeyondSea()
     {
         var (p, sea, world) = (main.PlayerNode, main.Sea, main.World);

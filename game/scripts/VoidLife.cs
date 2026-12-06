@@ -8,7 +8,7 @@ namespace Tristinwold.Game;
 /// <summary>
 /// The dark between the worlds (see <see cref="TheVoid"/>). A flying ship an Ether-Aeronaut has sealed, held at the top
 /// of the sky with Space still down, goes up and out of it. Out there she's flown free in every direction: W and S for
-/// her ether-sails, A and D to bring her round, Space and C to rise and sink. The home world hangs behind her; other
+/// her rockets, A and D to bring her round, Space and C to rise and sink. The home world hangs behind her; other
 /// worlds hang where they are, each with its name beside it, and there's no end to them. C (or E) close by a world
 /// sets her down on it. A barren world is anyone's; a living one has people of its own who'll take a gift for land;
 /// another power's port sells a charter; an empire's seat takes a tariff, or a fight. A colony planted on any of
@@ -76,7 +76,7 @@ public partial class Main
             ? $"The sky goes from blue to black, the wind stops, and {_sea.ShipName} is hanging over the whole world with nothing under her keel. Nobody has ever been here. There are other worlds out there, and some of them have lights on."
             : $"The sky goes from blue to black, the wind stops, and {_sea.ShipName} hangs over the whole world with nothing under her keel.", first ? 12 : 8);
         if (book.Flights == 1)
-            _hud.Toast("W and S for her ether-sails, A and D to bring her round, Space and C to rise and sink. Every world has its name beside it. Close by one, C (or E) sets her down on it; close by home, it takes her back down into the sky.", 14);
+            _hud.Toast("W and S for her rockets, A and D to bring her round, Space and C to rise and sink. Every world has its name beside it. Close by one, C (or E) sets her down on it; close by home, it takes her back down into the sky.", 14);
         Save();
     }
 
@@ -497,7 +497,7 @@ public partial class Main
         }
         // The ship, set down at the south edge with her keel in the dust.
         _starShipAt = stage + new Vector3(0, 0, reach - 40);
-        var hull = new OwnVessel(this) { Called = _sea.ShipName, Moored = true };
+        var hull = new OwnVessel(this) { Called = _sea.ShipName, Moored = true, Dark = true };
         room.AddChild(hull);
         hull.GlobalPosition = _starShipAt + Vector3.Up * 0.6f;
         Sign3D(room, _starShipAt + Vector3.Up * 17, $"{_sea.ShipName}\n(E: go aboard, and up)", "#ffe0a0", 40);

@@ -21,7 +21,7 @@ public static class Engines
         [Skyboat] = ("a lifeboat made over into a skyboat", [("steel_ingot", 3), ("leather", 4), ("iron_nails", 10)], 0),
         [ShipDive] = ("a pressure hull, ballast tanks and a brass eye, to take her under the sea", [("steel_ingot", 30), ("iron_nails", 80), ("leather", 24), ("scrap_iron", 20)], 0),
         [Orbital] = ("an orbital colony: a ring of sealed halls hung over the world", [("steel_ingot", 60), ("iron_nails", 150), ("plank", 80), ("linen", 40)], 0),
-        [ShipVoid] = ("a sealed hull, an ether-engine and sails for the dark, to take her past the sky", [("steel_ingot", 40), ("iron_nails", 100), ("leather", 30), ("linen", 40)], 0),
+        [ShipVoid] = ("a sealed hull and a pair of ether-rockets, to take her past the sky", [("steel_ingot", 40), ("iron_nails", 100), ("leather", 30), ("linen", 40)], 0),
     };
 
     /// <summary>What Osric asks for the lifeboat itself.</summary>

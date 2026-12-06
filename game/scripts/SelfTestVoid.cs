@@ -92,6 +92,19 @@ public partial class SelfTest
         Check(sea.Voids && main.InVoid && main.AboardShip && book.Flights == 1, $"sealed for the dark, and held there with Space still down, she goes out of it ({main.IndoorsNode?.Kind})");
         if (!main.InVoid) return;
         ship = main.VesselNode!;
+        Check(ship.HasRockets && !ship.SailSet && ship.RocketFire > 0, $"out there her sail's struck and her rockets are lit (rockets {ship.HasRockets}, sail {ship.SailSet}, fire {ship.RocketFire:0.0})");
+        {
+            var was = (book.X, book.Y, book.Z);
+            ship.Halt();
+            await Hold(20);
+            var idle = ship.RocketFire;
+            Input.ActionPress("move_forward");
+            await Hold(150);
+            Input.ActionRelease("move_forward");
+            Check(idle > 0 && ship.RocketFire > idle * 1.6f, $"given her head, the fire out of them is long ({idle:0.0} to {ship.RocketFire:0.0} m)");
+            ship.Halt();
+            (book.X, book.Y, book.Z) = was;
+        }
         Check(city.VoidDay == city.Day && city.VoidBy == p.Company && city.News.Count == news + 1 && hud.BannerShowing == "THE DARK BETWEEN THE WORLDS",
             $"the first ship out is remembered ({city.VoidBy}, day {city.VoidDay}; {hud.BannerShowing})");
         Check(ship.GlobalPosition.DistanceTo(Indoors.StageAt) < 1 && p.GlobalPosition.DistanceTo(ship.GlobalPosition) < 12 && Math.Abs(book.UpX - left.X) < 15 && Math.Abs(book.UpZ - left.Z) < 15,
@@ -284,6 +297,8 @@ public partial class SelfTest
         ship = main.VesselNode;
         Check(main.IndoorsNode is null && main.AboardShip && ship is not null && new Vector2(ship.GlobalPosition.X - left.X, ship.GlobalPosition.Z - left.Z).Length() < 30 && ship.GlobalPosition.Y > OwnVessel.Floor(ship.GlobalPosition) + 60,
             $"C by home brings her down into the sky she left, the hero at her wheel ({(ship is null ? "no ship" : $"{ship.GlobalPosition.Y - OwnVessel.Floor(ship.GlobalPosition):0} m up")})");
+
+        Check(ship is not null && ship.HasRockets && ship.SailSet && ship.RocketFire == 0, $"home in the wind her sail's set again and her rockets are cold (sail {ship?.SailSet}, fire {ship?.RocketFire:0.0})");
 
         // ---- as it was ----
         if (ship is not null) ship.GlobalPosition = ship.GlobalPosition with { Y = OwnVessel.Floor(ship.GlobalPosition) };
