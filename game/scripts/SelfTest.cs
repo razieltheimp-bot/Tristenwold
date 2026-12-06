@@ -111,6 +111,9 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--deepsea-only")) { await DeepSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--void-only")) { await VoidTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--belowdecks-only")) { await BelowDecksTest(); Finish(0); return; }
+#if CLAUDE_PLAYER
+            if (OS.GetCmdlineUserArgs().Contains("--vannreport-only")) { VannReportTest(); Finish(0); return; }
+#endif
             if (OS.GetCmdlineUserArgs().Contains("--reave-only")) { await ReaveTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--view-only")) { await ViewTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--colony-only")) { await ColonyGuardTest(); await ColonyKeptTest(); Finish(0); return; }

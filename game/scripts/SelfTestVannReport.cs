@@ -1,0 +1,51 @@
+#if CLAUDE_PLAYER
+using Godot;
+
+namespace Tristinwold.Game;
+
+/// <summary>
+/// The court's quarter-hour report (--vannreport-only; only in a build with Vann in it). What used to be a message
+/// apiece is one message: the stretch of time, each thing with its minute and without his name over and over, where
+/// he's been, how he stands, what he's after. A quiet stretch still says how he stands. Too many small things and the
+/// oldest of them are dropped, never the ones that were worth a message before. Nothing here goes to Telegram.
+/// </summary>
+public partial class SelfTest
+{
+    void VannReportTest()
+    {
+        var day = new DateTime(2026, 12, 6, 6, 8, 0);
+        var events = new List<(DateTime T, string Text, bool Told)>
+        {
+            (day, "Vann-Tres is in the world: level 37, 5524 crowns, 10 apprentices.", false),
+            (day.AddMinutes(1), "Vann-Tres has taken Greywater: its council answers to him now.", true),
+            (day.AddMinutes(1), "Vann-Tres is in a fight with the deviant Turlin.", true),
+            (day.AddMinutes(2), "Vann-Tres took on an apprentice (11 now).", true),
+            (day.AddMinutes(9), "Handing over to Vann-Magus (his Gemini hours are spent).", true),
+        };
+        var standing = "Now: level 37, 5524 crowns, 212 up, health 80%, 11 apprentices. In Greywater, resting.";
+        var text = Main.VannReportForTest("Vann-Tres", day, day.AddMinutes(9), events, ["Greywater", "Stagrest", "Greywater"], standing, "Hold the north road.");
+        GD.Print(text);
+        var lines = text.Split((char)10);
+        Check(lines[0] == "Vann-Tres, 6:08 to 6:17 AM:", $"the report is headed by who and when (\"{lines[0]}\")");
+        Check(lines.Length == 9 && lines.Count(l => l.StartsWith("• ")) == 5, $"one message, a line for each thing he did ({lines.Length} lines)");
+        Check(lines[2] == "• 6:09 has taken Greywater: its council answers to him now.", $"each line has its minute and leaves his name to the heading (\"{lines[2]}\")");
+        Check(lines[5] == "• 6:17 Handing over to Vann-Magus (his Gemini hours are spent).", "a hand-over closes what he did up to it");
+        Check(lines[6] == "Been through: Greywater, Stagrest.", $"where he's been, each place once (\"{lines[6]}\")");
+        Check(lines[7] == standing && lines[8] == "After: Hold the north road.", "then how he stands, and what he's after");
+
+        var quiet = Main.VannReportForTest("Vann-Uno", day.AddHours(5).AddMinutes(50), day.AddHours(6).AddMinutes(5), [], ["the wilds"], standing, "");
+        GD.Print(quiet);
+        var q = quiet.Split((char)10);
+        Check(q.Length == 2 && q[0] == "Vann-Uno, 11:58 AM to 12:13 PM: nothing worth a line of its own." && q[1] == standing, $"a quiet quarter hour still says how he stands, and noon is told apart (\"{q[0]}\")");
+
+        var many = new List<(DateTime T, string Text, bool Told)>();
+        for (var i = 0; i < 20; i++) many.Add((day.AddSeconds(30 * i), $"Vann-Dos gave his apprentice Hand {i} a sword.", false));
+        many.Insert(3, (day.AddMinutes(1), "Vann-Dos died at (10, 20), carrying 811 crowns.", true));
+        many.Add((day.AddMinutes(11), "Vann-Dos reached level 12.", true));
+        var busy = Main.VannReportForTest("Vann-Dos", day, day.AddMinutes(15), many, [], standing, "").Split((char)10);
+        Check(busy.Count(l => l.StartsWith("• ")) == 15 && busy.Any(l => l == "• and 8 smaller things."), $"a busy quarter hour keeps to fourteen lines and counts the rest ({busy.Count(l => l.StartsWith("• "))} lines)");
+        Check(busy.Any(l => l.Contains("died at (10, 20)")) && busy.Any(l => l.Contains("reached level 12")), "and what was dropped was the oldest small things, never a death or a level");
+        Check(busy.Any(l => l.Contains("Hand 19")) && !busy.Any(l => l.Contains("Hand 0 ")), "the newest small things stay");
+    }
+}
+#endif

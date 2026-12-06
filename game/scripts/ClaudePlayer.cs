@@ -15,6 +15,10 @@ namespace Tristinwold.Game;
 
 public partial class Main
 {
+    /// <summary>The court's quarter-hour report as it would be sent, for the self-test (--vannreport-only).</summary>
+    internal static string VannReportForTest(string who, DateTime from, DateTime to, IReadOnlyList<(DateTime T, string Text, bool Told)> events, IReadOnlyList<string> places, string standing, string aim) =>
+        ClaudePlayer.ReportText(who, from, to, events, places, standing, aim);
+
     /// <summary>
     /// Claude, playing a hero on the shared world like any other player. The game lists what the hero could do now as a
     /// short numbered menu (walk somewhere, talk to someone, pick a reply, fight, drink, hide, flee, rest) and Claude
@@ -2991,11 +2995,19 @@ public partial class Main
 
         void Leave()
         {
+            if (!_quitting && TgToken is { } token && TgChat is { } chat)
+            {
+                // Nothing is tended once he's quitting, so what's waiting goes straight out, and after it what he did up to now.
+                var last = _tgOut.ToList();
+                _tgOut.Clear();
+                if (_rank is not null && _reportDue >= 0) last.Add(TakeReport());
+                if (last.Count > 0) _ = Task.Run(async () => { foreach (var text in last) await TgSend(token, chat, text); });
+            }
             _quitting = true;
             Release();
             SavePlayed();
             main.Save();
-            GetTree().CreateTimer(3).Timeout += () => GetTree().Quit();
+            GetTree().CreateTimer(5).Timeout += () => GetTree().Quit(); // long enough for his last report to go
         }
     }
 
@@ -4784,6 +4796,7 @@ public partial class Main
             TendTelegram();
             TendDiscord();
             TendWatch(delta);
+            TendReport();
             if (CourtClock(delta)) return;
             Unwedge(delta);
             TendEyes(delta);
@@ -5880,12 +5893,101 @@ public partial class Main
             }
             catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
             if (kind.StartsWith("deviant:", StringComparison.Ordinal)) ClipSoon("deviant", $"a fight with the deviant {kind[8..]}", false);
-            if (!tell) return;
-            var gap = kind is "death" or "level" or "switch" or "apprentices" ? 0 : kind.StartsWith("deviant:", StringComparison.Ordinal) ? 600 : kind.StartsWith("problem", StringComparison.Ordinal) ? 1800 : 300;
+            var urgent = kind.StartsWith("problem", StringComparison.Ordinal); // a brain down, a key refused: that can't wait a quarter hour
+            var reports = _rank is not null && !urgent && kind is not ("visual-bug" or "review");
+            if (!tell)
+            {
+                if (reports) Report(text, false); // the small things were never worth a message each; in the report they're what he did
+                return;
+            }
+            var gap = kind is "death" or "level" or "switch" or "apprentices" ? 0 : kind.StartsWith("deviant:", StringComparison.Ordinal) ? 600 : urgent ? 1800 : 300;
             if (_toldAt.TryGetValue(kind, out var at) && _clock - at < gap) return;
             _toldAt[kind] = _clock;
             if (Loud(kind)) Shout(text);
-            Tell(text);
+            if (reports) Report(text, true);
+            else Tell(text);
+        }
+
+        // ---- the quarter-hour report ----
+        // The court's news used to go to Joeseph one message apiece. Now it's kept and sent as one message every fifteen
+        // minutes: what this one did since the last, where he's been, and how he stands. When he logs out (a hand-over to
+        // another of the court, or his session done) what he did up to that moment goes at once. Trouble that needs
+        // Joeseph (a brain down, a key refused) still goes straight away, and so do answers, sightings and the day's review.
+        // Ashgrip, who has no court, tells each thing as it happens, as before.
+
+        const double ReportEvery = 15 * 60;
+        const int ReportLines = 14;
+        readonly List<(DateTime T, string Text, bool Told)> _report = [];
+        readonly List<string> _reportPlaces = [];
+        DateTime _reportFrom;
+        double _reportDue = -1;
+        int _reportWorth;
+
+        void Report(string text, bool told)
+        {
+            if (_report.Any(r => r.Text == text)) return; // said once a report
+            _report.Add((DateTime.Now, text, told));
+        }
+
+        /// <summary>Every frame: the places he passes through are noted, and every quarter hour the report goes.</summary>
+        void TendReport()
+        {
+            if (_reportDue < 0)
+            {
+                if (_greeted) NewReport(); // from his first look round, so the report opens with him coming into the world
+                return;
+            }
+            if (Game._area is { Length: > 0 } area && (_reportPlaces.Count == 0 || _reportPlaces[^1] != area)) _reportPlaces.Add(area);
+            if (_clock >= _reportDue) Tell(TakeReport());
+        }
+
+        void NewReport()
+        {
+            _report.RemoveAll(r => r.T < DateTime.Now.AddSeconds(-90)); // what he did coming in stays; anything older was told
+            _reportPlaces.Clear();
+            if (Game._area is { Length: > 0 } area) _reportPlaces.Add(area);
+            _reportFrom = _report.Count > 0 ? _report[0].T : DateTime.Now;
+            _reportDue = _clock + ReportEvery;
+            _reportWorth = P.Crowns + TillTotal;
+        }
+
+        /// <summary>The report so far, and a fresh one begun.</summary>
+        string TakeReport()
+        {
+            var worth = P.Crowns + TillTotal;
+            var change = worth - _reportWorth;
+            var h = P.Stats.Health / Math.Max(1, P.Stats.MaxHealth);
+            var standing = $"Now: level {P.Hero.Level}, {P.Crowns} crowns{(TillTotal is > 0 and var t ? $" (and {t} kept safe)" : "")}{(change != 0 ? $", {Math.Abs(change)} {(change > 0 ? "up" : "down")}" : "")}, health {h:P0}, {Game.Bonds.Count(PartyRules.IsApprentice)} apprentices. In {Or(Game._area, "the wilds")}, {_doingWhat}.";
+            var text = ReportText(Me, _reportFrom, DateTime.Now, _report, _reportPlaces, standing, _aim);
+            _report.Clear();
+            NewReport();
+            return text;
+        }
+
+        /// <summary>One message: the stretch of time, what happened in it (the oldest small things dropped when there are too many), where he's been, how he stands and what he's after.</summary>
+        internal static string ReportText(string who, DateTime from, DateTime to, IReadOnlyList<(DateTime T, string Text, bool Told)> events, IReadOnlyList<string> places, string standing, string aim)
+        {
+            static string Clock(DateTime t, bool half) => t.ToString(half ? "h:mm tt" : "h:mm", CultureInfo.InvariantCulture);
+            var sb = new StringBuilder($"{who}, {Clock(from, from.Hour / 12 != to.Hour / 12)} to {Clock(to, true)}");
+            var kept = events.ToList();
+            var dropped = 0;
+            while (kept.Count > ReportLines && kept.FindIndex(e => !e.Told) is >= 0 and var small) { kept.RemoveAt(small); dropped++; }
+            if (kept.Count > ReportLines) { dropped += kept.Count - ReportLines; kept = kept[^ReportLines..]; }
+            if (kept.Count == 0) sb.Append(": nothing worth a line of its own.");
+            else
+            {
+                sb.Append(':');
+                foreach (var (t, text, _) in kept)
+                {
+                    var line = text.StartsWith(who + " ", StringComparison.Ordinal) ? text[(who.Length + 1)..] : text; // his name heads the report
+                    sb.Append($"\n• {Clock(t, false)} {line}");
+                }
+                if (dropped > 0) sb.Append($"\n• and {dropped} smaller thing{(dropped == 1 ? "" : "s")}.");
+            }
+            if (places.Count > 1) sb.Append($"\nBeen through: {string.Join(", ", places.Distinct().Take(8))}.");
+            sb.Append("\n" + standing);
+            if (aim.Length > 0) sb.Append($"\nAfter: {(aim.Length > 160 ? aim[..160].TrimEnd() + "..." : aim)}");
+            return sb.ToString();
         }
 
         /// <summary>The big moments, which go up in the game's Discord channel as well as to Joeseph: a boss fight, a boss
