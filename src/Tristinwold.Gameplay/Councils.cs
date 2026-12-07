@@ -18,6 +18,8 @@ public sealed class TownCouncil
     public HashSet<string> Fallen { get; set; } = [];
     /// <summary>The companies that have won a seat.</summary>
     public List<string> Heroes { get; set; } = [];
+    /// <summary>The companies the council voted off its table: a seat lost that way isn't claimed back (see <see cref="SeatBook"/>), only asked for again.</summary>
+    public HashSet<string> VotedOff { get; set; } = [];
     /// <summary>What the other towns make of this one, from -5 to 5. Raiding costs it; quiet weeks mend it.</summary>
     public double Standing { get; set; }
     public int Purse { get; set; }
@@ -103,6 +105,7 @@ public sealed partial class CityEconomy
         var c = CouncilOf(town);
         if (c.Heroes.Contains(hero) || c.Warlord is not null) return false;
         c.Heroes.Add(hero);
+        c.VotedOff.Remove(hero);
         News.Add($"{hero} has taken a seat on the council of {TownName(town)}.");
         return true;
     }

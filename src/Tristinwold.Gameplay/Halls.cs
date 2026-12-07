@@ -38,7 +38,7 @@ public sealed class Hall
     /// <summary>The last day each hero was served here, for the services a hero can only have once a day.</summary>
     public Dictionary<string, int> Served { get; set; } = [];
     public int Founded { get; set; }
-    /// <summary>Which of its founder's colonies this is: 0 for the first, 2 for the second, and so on. Other halls are one to a founder.</summary>
+    /// <summary>Which of its founder's halls of this kind (or colonies) this is: 0 for the first, 2 for the second, and so on. A hero may found as many as they find room for.</summary>
     public int Number { get; set; }
     /// <summary>A colony's town guards, hired once it has its barracks. Their wages come out of the till.</summary>
     public int Guards { get; set; }
@@ -48,6 +48,8 @@ public sealed class Hall
     public List<string> Asking { get; set; } = [];
     /// <summary>Anyone may walk in and join (the default), or only those the founder lets in.</summary>
     public bool Open { get; set; } = true;
+    /// <summary>The founder's own people posted on watch here, as "name|level": kept with the hall so every game draws them at its gate, founder on or not.</summary>
+    public List<string> Watch { get; set; } = [];
 
     [JsonIgnore] public string Key => Number > 1 ? $"{Halls.KeyOf(Owner, Kind)}{Number}" : Halls.KeyOf(Owner, Kind);
     /// <summary>A colony as a place with a council: the town it's kept under.</summary>
@@ -91,6 +93,24 @@ public static class Halls
     /// <summary>What a founder's n-th colony is called: their Colony, then their Second Colony, Third Colony...</summary>
     public static string ColonyName(string founder, int number) => number <= 1 ? $"{founder}'s Colony"
         : $"{founder}'s {(number switch { 2 => "Second", 3 => "Third", 4 => "Fourth", 5 => "Fifth", 6 => "Sixth", 7 => "Seventh", 8 => "Eighth", 9 => "Ninth", 10 => "Tenth", _ => $"{number}th" })} Colony";
+
+    /// <summary>What a founder's n-th hall of a kind is called: their Monastery, then their Second Monastery, Third Monastery...</summary>
+    public static string HallName(string founder, HallPlan plan, int number) => plan.Kind == HallKind.Colony ? ColonyName(founder, number)
+        : ColonyName(founder, number)[..^"Colony".Length] + plan.Word;
+
+    /// <summary>One of a founder's people on watch at a hall, as the hall keeps them: "name|level".</summary>
+    public static string Watcher(string name, int level) => $"{name.Replace('|', ' ').Trim()}|{Math.Clamp(level, 1, 99)}";
+
+    /// <summary>Who a hall's watch entry is, and how good: nothing for one that came garbled.</summary>
+    public static (string Name, int Level)? WatcherOf(string entry) =>
+        entry.Split('|') is [{ Length: > 0 and <= 40 } name, var level] && int.TryParse(level, out var n) ? (name, Math.Clamp(n, 1, 99)) : null;
+
+    /// <summary>A hall's watch as a game sent it, tidied: four at most, each a name and a level.</summary>
+    public static List<string> WatchFrom(IEnumerable<string>? entries) =>
+        [.. (entries ?? []).Select(WatcherOf).OfType<(string Name, int Level)>().Take(Gameplay.Watch.MostAtHall).Select(w => Watcher(w.Name, w.Level))];
+
+    /// <summary>The most halls of one kind a founder can have (the number rides in its key).</summary>
+    public const int MostOfAKind = 99;
 
     /// <summary>How many people a founder of this level can keep under them.</summary>
     public static int MostMembers(int level) => Math.Clamp(2 + level / 3, 2, 12);
@@ -234,7 +254,16 @@ public sealed partial class CityEconomy
     public IEnumerable<Hall> ColoniesOf(string owner) => Halls.Values.Where(h => h.Kind == HallKind.Colony && h.Owner == owner).OrderBy(h => Math.Max(1, h.Number));
 
     /// <summary>The number the hero's next colony takes: 0 for their first, then one past the highest they have.</summary>
-    public int NextColony(string owner) => ColoniesOf(owner).Select(h => Math.Max(1, h.Number)).DefaultIfEmpty(0).Max() is var n && n == 0 ? 0 : n + 1;
+    public int NextColony(string owner) => NextHall(owner, HallKind.Colony);
+
+    /// <summary>Every hall of one kind a hero has founded, the first first: as many monasteries, spires, fight clubs as they've found room for.</summary>
+    public IEnumerable<Hall> HallsOf(string owner, HallKind kind) => Halls.Values.Where(h => h.Kind == kind && h.Owner == owner).OrderBy(h => Math.Max(1, h.Number));
+
+    /// <summary>Every hall a hero has founded that isn't a colony, kind by kind, the first of each first.</summary>
+    public IEnumerable<Hall> HallsOf(string owner) => Halls.Values.Where(h => h.Kind != HallKind.Colony && h.Owner == owner).OrderBy(h => h.Kind).ThenBy(h => Math.Max(1, h.Number));
+
+    /// <summary>The number the hero's next hall of a kind takes: 0 for their first, then one past the highest they have.</summary>
+    public int NextHall(string owner, HallKind kind) => HallsOf(owner, kind).Select(h => Math.Max(1, h.Number)).DefaultIfEmpty(0).Max() is var n && n == 0 ? 0 : n + 1;
 
     /// <summary>Time passes at every hall: its people work, and now and then it's news.</summary>
     public void TendHalls(double seconds)
@@ -265,7 +294,7 @@ public sealed partial class CityEconomy
         switch (a.Kind)
         {
             case "hall_found" or "hall_restore" when WhyNoHall(a) is null && a.Hall is { } h:
-                Halls[key] = new Hall { Owner = h.Owner, Hero = h.Hero.Length <= 60 ? h.Hero : "", Kind = h.Kind, Name = h.Name, X = h.X, Z = h.Z, Members = 1, Founded = Day, Number = h.Kind == HallKind.Colony ? Math.Clamp(h.Number, 0, 99) : 0 };
+                Halls[key] = new Hall { Owner = h.Owner, Hero = h.Hero.Length <= 60 ? h.Hero : "", Kind = h.Kind, Name = h.Name, X = h.X, Z = h.Z, Members = 1, Founded = Day, Number = Math.Clamp(h.Number, 0, Gameplay.Halls.MostOfAKind) }; // (a hero's second monastery keeps its number, as a second colony does)
                 if (a.Kind == "hall_restore") // put back as its founder last saw it: its people, its guards, its guild (what was in the till and the stores went with it)
                 {
                     var back = Halls[key];
@@ -275,6 +304,7 @@ public sealed partial class CityEconomy
                     back.Guards = h.Kind == HallKind.Colony ? Math.Clamp(h.Guards, 0, ColonyDefence.MostGuards(back)) : 0;
                     back.Guild = [.. h.Guild.Where(g => g.Length is > 0 and <= 60 && g != h.Owner).Distinct().Take(60)];
                     back.Open = h.Open;
+                    back.Watch = Gameplay.Halls.WatchFrom(h.Watch);
                 }
                 if (h.Kind == HallKind.Colony) // its founder sits on its council from the first day
                 {
@@ -294,6 +324,7 @@ public sealed partial class CityEconomy
                 Halls[key].Till = Math.Min(Gameplay.Halls.MostInTill, Halls[key].Till + crowns);
                 return true;
             case "hall_low": Halls[key].LowUntil = Day + 1; return true;
+            case "hall_watch" when Halls[key].Kind != HallKind.Colony: Halls[key].Watch = Gameplay.Halls.WatchFrom(a.Items); return true; // its founder's people on watch, for every game to draw
             case "hall_guard" when Halls[key] is { Kind: HallKind.Colony } g && GrownOf(g.Town) >= Settling.Barracks && g.Guards < ColonyDefence.MostGuards(g):
                 g.Guards++;
                 return true;

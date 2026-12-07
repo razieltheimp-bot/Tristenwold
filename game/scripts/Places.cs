@@ -94,11 +94,33 @@ public partial class Person : StaticBody3D
         if (_busy > 0) { _busy -= delta; return; }
         if (_next > 0) return;
         _next = 4 + GD.Randf() * 8;
+        if (StepOutOfWalls()) return;
         if (_home == Vector3.Zero) { _home = GlobalPosition; _homeYaw = Rotation.Y; }
         var roll = GD.Randf();
         if (roll < 0.45f) Shift();
         else if (roll < 0.65f) Gesture();
         else if (roll < 0.9f) BeginStroll();
+    }
+
+    /// <summary>
+    /// Whoever finds themselves standing inside something built (run in out of a raid and never properly out again,
+    /// stood there before the house was, walked into a corner) steps out to its nearest side, and that's where they
+    /// stand from then on. Looked at each time they'd shift their weight, so nobody stays in a wall for long.
+    /// </summary>
+    public bool StepOutOfWalls()
+    {
+        if (Captive || Hidden || !IsInsideTree() || GlobalPosition.Y > Indoors.Threshold) return false;
+        var here = GlobalPosition;
+        if (Buildings.ClearOf(GetTree(), here, 0.15f).DistanceTo(here) < 0.01f) return false;
+        var clear = Buildings.ClearOf(GetTree(), here);
+        var down = PhysicsRayQueryParameters3D.Create(clear + Vector3.Up * 1.5f, clear - Vector3.Up * 3);
+        down.Exclude = [GetRid()];
+        var ground = GetWorld3D().DirectSpaceState.IntersectRay(down);
+        if (ground.Count > 0) clear.Y = ground["position"].AsVector3().Y;
+        GlobalPosition = OnFloor(clear);
+        (_home, _homeYaw, _strolling) = (GlobalPosition, Rotation.Y, false);
+        Figure.Move(0, true, false);
+        return true;
     }
 
     /// <summary>On their round: walk to the next spot, stop a while (a turn, a gesture), then on to the one after. Anything in the way, and they take the next spot instead.</summary>
@@ -138,9 +160,17 @@ public partial class Person : StaticBody3D
         {
             _lookAhead = 0.5;
             var space = GetWorld3D().DirectSpaceState;
-            var ahead = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.9f, GlobalPosition + Vector3.Up * 0.9f + to.Normalized() * 1.2f);
-            ahead.Exclude = [GetRid()];
-            if (space.IntersectRay(ahead).Count > 0) { _leg = (_leg + 1) % rounds.Length; _turnedBack++; _lastGap = float.MaxValue; _busy = 1; Figure.Move(0, true, false); return; } // the way's blocked: somewhere else
+            // Straight ahead, and a shoulder's width to either side: a corner the middle of them would miss still stops them.
+            var way = to.Normalized();
+            var across = new Vector3(way.Z, 0, -way.X) * 0.4f;
+            var blocked = false;
+            foreach (var off in new[] { Vector3.Zero, across, -across })
+            {
+                var ahead = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.9f + off, GlobalPosition + Vector3.Up * 0.9f + off + way * 1.2f);
+                ahead.Exclude = [GetRid()];
+                if (space.IntersectRay(ahead).Count > 0) { blocked = true; break; }
+            }
+            if (blocked) { _leg = (_leg + 1) % rounds.Length; _turnedBack++; _lastGap = float.MaxValue; _busy = 1; Figure.Move(0, true, false); return; } // the way's blocked: somewhere else
         }
         var next = GlobalPosition + to.Normalized() * step;
         var down = PhysicsRayQueryParameters3D.Create(next + Vector3.Up * 1.2f, next - Vector3.Up * 2.5f);
@@ -173,7 +203,7 @@ public partial class Person : StaticBody3D
         var dir = Vector3.Forward.Rotated(Vector3.Up, GD.Randf() * Mathf.Tau);
         var to = _home + dir * (1.2f + GD.Randf() * 1.6f);
         var space = GetWorld3D().DirectSpaceState;
-        var ahead = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.9f, to + Vector3.Up * 0.9f);
+        var ahead = PhysicsRayQueryParameters3D.Create(GlobalPosition + Vector3.Up * 0.9f, to + dir * 0.6f + Vector3.Up * 0.9f); // and room past it: they stop short of a wall, not shoulder-deep in it
         ahead.Exclude = [GetRid()];
         if (space.IntersectRay(ahead).Count > 0) return; // something in the way
         var down = PhysicsRayQueryParameters3D.Create(to + Vector3.Up * 1.5f, to - Vector3.Up * 1.5f);
@@ -590,6 +620,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
     void Drop(Built b)
     {
         foreach (var e in b.Enemies.Concat(b.Animals).Concat(b.Guards).Where(IsInstanceValid)) e.QueueFree();
+        main.GangHallGone(b.Site.Id);
         b.Root.QueueFree();
         _built.Remove(b.Site.Id);
     }
@@ -730,11 +761,19 @@ public partial class Places(Main main, WorldGen world) : Node3D
         return new((float)x, (float)world.Height(x, z), (float)z);
     }
 
-    /// <summary>Where someone walking about stands: on the ground, or on whatever's built over it (Tristinwold's raised Crown).</summary>
+    /// <summary>
+    /// Where someone walking about stands: on the ground, or on whatever's built over it (Tristinwold's raised Crown),
+    /// and never inside a building. The world says where its people are without knowing where every house ended up,
+    /// so anyone whose spot is under a roof is stood outside its nearest wall instead.
+    /// </summary>
     Vector3 Stand(double x, double z)
     {
         var at = Ground(x, z);
-        return at with { Y = Mathf.Max(at.Y, City.FloorAt(at)) };
+        at = at with { Y = Mathf.Max(at.Y, City.FloorAt(at)) };
+        var clear = Buildings.ClearOf(GetTree(), at);
+        if (clear.DistanceTo(at) < 0.01f) return at;
+        var moved = Ground(clear.X, clear.Z);
+        return moved with { Y = Mathf.Max(moved.Y, City.FloorAt(moved)) };
     }
 
     static T Add<T>(Node3D parent, T node) where T : Node3D
@@ -1018,6 +1057,9 @@ public partial class Places(Main main, WorldGen world) : Node3D
         var clerk = TownCouncils.Clerk(s);
         var chamber = CouncilChamber(parent, s, clerk);
         var (cx, cz) = chamber is { } door ? (door.X, door.Z) : (clerk.X, clerk.Z);
+        // Beside the chamber's door, not on its step: in the doorway they stood half in the door, and E there talked to
+        // them when it should have opened it.
+        if (chamber is not null && s.Id != "city:hollowheart" && Buildings.BesideDoor(new Vector3((float)cx, 0, (float)cz), 7) is { } beside) (cx, cz) = (beside.X, beside.Z);
         // By the chamber's door: in Hollowheart that's in a great tree's root, so the clerk stands just where the door
         // puts them (on open ground in front of it), not pushed out past the roots like everyone else.
         var clerkAt = chamber is not null && s.Id == "city:hollowheart" ? new Vector3((float)cx, Mathf.Max((float)world.Height(cx, cz), City.FloorAt(new Vector3((float)cx, 0, (float)cz))), (float)cz) : Stand(cx, cz);
@@ -1303,6 +1345,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
             Building(parent, s, rng.Pick(["house", "house", "house", "cottage", "barn"]), colour, Math.Cos(a) * d, Math.Sin(a) * d, -(float)a + Mathf.Pi / 2, 6.5f);
             placed++;
         }
+        GangHall(parent, s, colour, b); // a walled town has a gang of its own, and the gang a hall (see TownGangs)
         for (var g = 0; g < 4; g++)
             Prop(parent, s, $"medieval/props/flag_{colour}.gltf", Math.Cos(g * Mathf.Pi / 2 + 0.12) * (r - 4), Math.Sin(g * Mathf.Pi / 2 + 0.12) * (r - 4), 8, solid: false);
         Clutter(parent, s, rng, 10, 0.25);

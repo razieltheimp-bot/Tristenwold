@@ -60,6 +60,7 @@ public partial class Main
         if ((_campTick -= delta) > 0) return;
         _campTick = 0.5;
         KeepHalls(); // the other halls keep their own ground (see HallKeep)
+        KeepSleepers(); // and a sleeping hero's company keeps theirs (see SleepGuards)
         foreach (var key in _camps.Keys.ToList())
         {
             var camp = _camps[key];
@@ -150,7 +151,7 @@ public partial class Main
     {
         var reach = camp.Yard + (float)ColonyDefence.Range;
         var threats = GetTree().GetNodesInGroup("enemies").OfType<Enemy>()
-            .Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.Kind.Timid && e.Bond is null && e.Hero is null
+            .Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.OnHallWatch && !e.Kind.Timid && e.Bond is null && e.Hero is null
                         && new Vector2(e.GlobalPosition.X - camp.Centre.X, e.GlobalPosition.Z - camp.Centre.Z).Length() < reach)
             .ToList();
         if (threats.Count == 0) { camp.Alarm = false; ComeOut(camp); return; }

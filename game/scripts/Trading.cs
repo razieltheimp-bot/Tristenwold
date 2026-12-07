@@ -117,6 +117,12 @@ public partial class Main
                 var label = $"Wear {item.Name} ({item.Text})";
                 options.Add((label, () => WearFromPack(item)));
                 gear.TryAdd(label, (item, false));
+                if (pack.CanPair(item.Id)) // a second one-handed weapon, beside the one in hand
+                {
+                    var second = $"Hold {item.Name} in your off hand (a second weapon, at half its worth)";
+                    options.Add((second, () => HoldInOffhand(item)));
+                    gear.TryAdd(second, (item, false));
+                }
             }
             else if (item.Usable) options.Add(($"{(item.Kind == ItemKind.Food ? "Eat" : "Drink")} {item.Name} ({n}): {item.Text}", () => { Consume(item); ShowPack(); }));
         }
@@ -161,11 +167,23 @@ public partial class Main
         ShowPack();
     }
 
+    /// <summary>A second weapon into the off hand, out of the pack (two swords; a sword and an axe).</summary>
+    void HoldInOffhand(Item item)
+    {
+        if (!_player.Pack.EquipOffhand(item.Id)) { Sound.Ui("error"); return; }
+        Sound.Ui("equip");
+        _hud.Toast($"{item.Name} in your off hand, beside the {_player.Pack.WornIn(Slot.Weapon)?.Name}. It gives half of what it would in your main hand.", 5);
+        Redress();
+        ShowPack();
+    }
+
     void Redress()
     {
         _player.Dress();
         Save();
     }
+
+    public bool HoldInOffhandForTest(string id) { var ok = _player.Pack.CanPair(id); if (ok && Items.Get(id) is { } item) HoldInOffhand(item); return ok; }
 
     void Consume(Item item)
     {

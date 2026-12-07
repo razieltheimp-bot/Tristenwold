@@ -146,6 +146,15 @@ public partial class Main
         Say(person, $"{owed} crowns, as the council voted. I've written it down, as I write everything down.");
     }
 
+    /// <summary>The seat taken: in the city, on the server, and (on a shared world) in the hero's own save, since the server's city may yet come in without it.</summary>
+    void TakeSeat(string town, string name)
+    {
+        if (_client is not null) _pursuits.Seats.Taken(town, name, SharedWorld);
+        DoCity(CityAction.CouncilSeat(town, _player.Company));
+    }
+
+    public void TakeSeatForTest(string town) => TakeSeat(town, _city.NameOfTown(town));
+
     /// <summary>A hero asks for a seat: they have to be well thought of to be heard, and to have done enough good here to be given one.</summary>
     void AskForSeat(Person person, string town, string name)
     {
@@ -153,7 +162,7 @@ public partial class Main
         var heard = Repute.Town(town);
         if (heard < CityEconomy.SpeakAt) { Say(person, $"With respect, nobody in {name} knows enough about you to hear you out."); return; }
         if (Repute.Own(town) < CityEconomy.SeatAt) { Say(person, $"They've heard good of you. But the council wants to see it done here, in {name}, not told about from the road. Do more good here, and ask again."); return; }
-        DoCity(CityAction.CouncilSeat(town, _player.Company));
+        TakeSeat(town, name);
         Spread($"council|{town}", $"has taken a seat on the council of {name}", false);
         Repute.Deed(2, town);
         Sound.Ui("quest");

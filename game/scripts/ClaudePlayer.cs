@@ -19,6 +19,10 @@ public partial class Main
     internal static string VannReportForTest(string who, DateTime from, DateTime to, IReadOnlyList<(DateTime T, string Text, bool Told)> events, IReadOnlyList<string> places, string standing, string aim) =>
         ClaudePlayer.ReportText(who, from, to, events, places, standing, aim);
 
+    /// <summary>What the court would tell as newly held, for the self-test (--vannreport-only).</summary>
+    internal static List<string> VannFreshForTest(ref HashSet<string>? seen, IReadOnlyCollection<string> now, bool ready) =>
+        ClaudePlayer.FreshHoldings(ref seen, now, ready);
+
     /// <summary>
     /// Claude, playing a hero on the shared world like any other player. The game lists what the hero could do now as a
     /// short numbered menu (walk somewhere, talk to someone, pick a reply, fight, drink, hide, flee, rest) and Claude
@@ -4762,8 +4766,9 @@ public partial class Main
         void WriteStatus()
         {
             var colonies = Game._city.ColoniesOf(Me).Select(h => $"{h.Name} ({h.X:0}, {h.Z:0})").ToList();
-            var rules = Game._city.Councils.Where(c => c.Value.Ruler == Me).Select(c => c.Value.Name is { Length: > 0 } n ? n : c.Key).ToList();
-            WatchHoldings([.. Game._city.ColoniesOf(Me).Select(h => h.Name)], rules);
+            var ruled = Game._city.Councils.Where(c => c.Value.Ruler == Me).Select(c => (Town: c.Key, Name: TownCalled(c.Key, c.Value))).ToList();
+            var rules = ruled.Select(t => t.Name).ToList();
+            WatchHoldings([.. Game._city.ColoniesOf(Me).Select(h => h.Name)], ruled);
             var p = P.GlobalPosition;
             var prentices = Game.Bonds.Where(PartyRules.IsApprentice).ToList();
             string Post(Bond b) => b.Keeps is { Length: > 0 } shop ? $"keeping shop ({shop})" : b.Sails is { Length: > 0 } ship ? $"in command of the {ship}"
@@ -4942,6 +4947,13 @@ public partial class Main
             }
             return towns;
         }
+
+        /// <summary>What a town is called: by its council, or by the map where the council has no name of its own. Never its key.</summary>
+        string TownCalled(string key, TownCouncil council) =>
+            key == CityEconomy.Capital ? "Tristinwold"
+            : council.Name is { Length: > 0 } n ? n
+            : Game._world.Find(key) is { } s ? s.Name
+            : Game._city.PlaceCalled(key);
 
         /// <summary>
         /// The seat of the court, where the lieutenants gather and found their halls: Vann's first colony, or a town one of
@@ -6021,19 +6033,31 @@ public partial class Main
 
         HashSet<string>? _ruledSeen, _coloniesSeen;
 
-        /// <summary>A town the court's hero has come to rule, or a colony he's founded, since the last look (none the first time).</summary>
-        void WatchHoldings(List<string> colonies, List<string> towns)
+        /// <summary>
+        /// A town the court's hero has come to rule, or a colony he's founded, since the last look (none the first time).
+        /// On a server the city is the server's, and until it has come there is nothing to look at: a look taken then
+        /// would see him holding nothing, and tell every town he's long held as taken a moment later.
+        /// </summary>
+        void WatchHoldings(List<string> colonies, List<(string Town, string Name)> towns)
         {
-            static IEnumerable<string> Fresh(ref HashSet<string>? seen, List<string> now)
+            var ready = Game._client is null || Game._sharedCity;
+            foreach (var key in FreshHoldings(ref _ruledSeen, [.. towns.Select(t => t.Town)], ready))
             {
-                if (seen is null) { seen = [.. now]; return []; }
-                var before = seen;
-                var fresh = now.Where(n => !before.Contains(n)).ToList();
-                seen = [.. now];
-                return fresh;
+                var town = towns.First(t => t.Town == key).Name;
+                Event("town-taken:" + town, $"{Me} has taken {town}: its council answers to him now.", true);
             }
-            foreach (var town in Fresh(ref _ruledSeen, towns)) Event("town-taken:" + town, $"{Me} has taken {town}: its council answers to him now.", true);
-            foreach (var colony in Fresh(ref _coloniesSeen, colonies)) Event("colony:" + colony, $"{Me} founded a colony: {colony}.", true);
+            foreach (var colony in FreshHoldings(ref _coloniesSeen, colonies, ready)) Event("colony:" + colony, $"{Me} founded a colony: {colony}.", true);
+        }
+
+        /// <summary>What's in a list of holdings that wasn't at the last look. The first look tells nothing, and no look is taken until the list can be trusted.</summary>
+        internal static List<string> FreshHoldings(ref HashSet<string>? seen, IReadOnlyCollection<string> now, bool ready)
+        {
+            if (!ready) return [];
+            if (seen is null) { seen = [.. now]; return []; }
+            var before = seen;
+            var fresh = now.Where(n => !before.Contains(n)).ToList();
+            seen = [.. now];
+            return fresh;
         }
 
         sealed record CourtEvent(DateTime T, string Who, string Kind, string Text);

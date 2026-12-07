@@ -111,6 +111,13 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--deepsea-only")) { await DeepSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--void-only")) { await VoidTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--belowdecks-only")) { await BelowDecksTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--gangbase-only")) { await GangBaseTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--clearfolk-only")) { await ClearFolkTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--manyhalls-only")) { await ManyHallsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--seatnet-only")) { await SeatNetTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--towngangs-only")) { await TownGangsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--sleepguards-only")) { await SleepGuardsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--hands-only")) { await HandsTest(); Finish(0); return; }
 #if CLAUDE_PLAYER
             if (OS.GetCmdlineUserArgs().Contains("--vannreport-only")) { VannReportTest(); Finish(0); return; }
 #endif
@@ -6757,7 +6764,26 @@ public partial class SelfTest(Main main) : Node
         main.KeepInnerRingForTest();
         p.GlobalPosition = new Vector3(57.5f, City.InnerHeight + 0.2f, 0);
         main.KeepInnerRingForTest();
-        Check(new Vector2(p.GlobalPosition.X, p.GlobalPosition.Z).Length() > City.InnerRadius && hud.Heard("Not you"), $"the watchman on the inner east gate turns them back ({p.GlobalPosition.X:0},{p.GlobalPosition.Z:0})");
+        Check(new Vector2(p.GlobalPosition.X, p.GlobalPosition.Z).Length() > City.InnerRadius && hud.Talking && hud.TalkText.Contains("not allowed in here") && hud.TalkTitle.StartsWith("Watchman"),
+            $"the watch on the inner east gate stops them and says they're not allowed in ({p.GlobalPosition.X:0},{p.GlobalPosition.Z:0}; {hud.TalkTitle}: {hud.TalkText})");
+        Check(hud.Choose("What would get me in?") && hud.TalkText.Contains("+2") && hud.TalkText.Contains("council") && hud.Choose("I'll be back") && !hud.Talking,
+            $"asked, the watchman says what would get them in: a good name, the council, or the Watch ({hud.TalkText})");
+        hud.EndTalk();
+        // Two of the watch to each gateway, standing at it; and small patrols, two together, walking the inner ring.
+        foreach (var gate in TownWatch.InnerGates)
+        {
+            var pair = main.WatchNode.GateGuards(gate).ToList();
+            Check(pair.Count == 2 && pair[0].GlobalPosition.DistanceTo(pair[1].GlobalPosition) is > 3 and < 30 && pair.All(g => g.Roam <= 2),
+                $"two of the watch keep the {gate}, one each side ({string.Join(" / ", pair.Select(g => $"{g.GlobalPosition.X:0},{g.GlobalPosition.Z:0}"))})");
+        }
+        var patrols = TownWatch.InnerPatrols.Select(k => main.WatchNode.PatrolOf(k).ToList()).ToList();
+        Check(patrols.Count == 3 && patrols.All(t => t.Count == 2 && t.All(g => new Vector2(g.GlobalPosition.X, g.GlobalPosition.Z).Length() < City.InnerRadius + 4)),
+            $"three small patrols of the Watch are about the inner ring, two together ({string.Join(", ", patrols.Select(t => t.Count))})");
+        var started = patrols.Select(t => t.Count > 0 ? t[0].GlobalPosition : Vector3.Zero).ToList();
+        await Until(() => patrols.Where(t => t.Count == 2).Count(t => t.All(IsInstanceValid) && t[0].GlobalPosition.DistanceTo(started[patrols.IndexOf(t)]) > 6) >= 1, 40);
+        var walked = patrols.Where(t => t.Count == 2 && t.All(IsInstanceValid)).Where(t => t[0].GlobalPosition.DistanceTo(started[patrols.IndexOf(t)]) > 6).ToList();
+        Check(walked.Count >= 1 && walked.All(t => t[0].GlobalPosition.DistanceTo(t[1].GlobalPosition) < 12),
+            $"a patrol walks its round, and the two of it keep together ({string.Join(", ", walked.Select(t => $"{t[0].GlobalPosition.DistanceTo(t[1].GlobalPosition):0.0} m apart"))})");
         // Inside anyway, and seen: ten crowns on their head.
         await Teleport(new Vector3(22, City.InnerHeight, -14));
         await Frames(10);
@@ -8557,6 +8583,9 @@ sealed class TestLink : IGameLink
     public ClientStatus Status { get; set; }
     public string? LastError => null;
     public readonly List<Message> Sent = [];
+    /// <summary>What the link's been given and hasn't got away yet (see <see cref="IGameLink.Unsent"/>).</summary>
+    public readonly List<Message> Waiting = [];
+    public IReadOnlyList<Message> Unsent => Waiting;
     public void Start() { }
     public void Send(Message message) => Sent.Add(message);
     public bool TryReceive(out Message message) { message = null!; return false; }

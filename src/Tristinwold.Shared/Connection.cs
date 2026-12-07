@@ -53,6 +53,9 @@ public interface IGameLink : IDisposable
     void Send(Message message);
     bool TryReceive(out Message message);
 
+    /// <summary>What's been given to the link and hasn't reached the server yet, oldest first: for a game being shut to keep, rather than lose.</summary>
+    IReadOnlyList<Message> Unsent => [];
+
     /// <summary>
     /// Whether the game is busy (another hero about, a fight on): an HTTPS link syncs quickly then and slowly
     /// otherwise, to spare the server's daily allowance of requests. A TCP link is always live and ignores it.
@@ -103,6 +106,8 @@ public sealed class GameClient : IGameLink
     {
         if (Status != ClientStatus.Rejected) _outbox.Enqueue(message);
     }
+
+    public IReadOnlyList<Message> Unsent => [.. _outbox];
 
     public bool TryReceive(out Message message) => _inbox.TryDequeue(out message!);
 

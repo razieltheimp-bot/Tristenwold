@@ -416,6 +416,7 @@ public partial class Player : Fighter
     public override void _PhysicsProcess(double delta)
     {
         TendView(delta);
+        TendHands(delta);
         KeepCameraClear();
         TendSummons(delta);
         if (Downed)

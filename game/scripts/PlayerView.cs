@@ -5,8 +5,8 @@ namespace Tristinwold.Game;
 /// <summary>
 /// How the hero is seen and steered, as the player set it (both off unless asked for). First person: the camera
 /// comes in to the hero's own eyes, at whatever height they stand just now (a tall race, a golem worn, a bear's
-/// shape), and their own body is hidden from them, though it still casts its shadow; on a mount, or sat at a wheel,
-/// the view is as it always was. Arrow keys: Up and Down walk forward and back, and Left and Right turn the hero,
+/// shape), and their own body is hidden from them, though it still casts its shadow; their hands, and whatever's in
+/// them, are held up in their sight instead (see PlayerHands); on a mount, or sat at a wheel, the view is as it always was. Arrow keys: Up and Down walk forward and back, and Left and Right turn the hero,
 /// the view turning with them; W, A, S, D and the mouse go on working beside them.
 /// </summary>
 public partial class Player

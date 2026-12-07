@@ -81,8 +81,11 @@ public sealed class Sleeper
     public string? Killer { get; set; }
     /// <summary>What the killer won (a copy: nothing left the sleeper).</summary>
     public int Taken { get; set; }
+    /// <summary>The company at their heels when they went: they stand guard over them (see <see cref="Gameplay.SleepGuard"/>).</summary>
+    public List<SleeperGuard> Guards { get; set; } = [];
 
-    public SleeperView ToView() => new(Player, Name, Look, Avatar, X, Y, Z, Yaw, MaxHealth > 0 ? Math.Clamp(Health / MaxHealth, 0, 1) : 0, Safe, Fallen, Gear);
+    public SleeperView ToView() => new(Player, Name, Look, Avatar, X, Y, Z, Yaw, MaxHealth > 0 ? Math.Clamp(Health / MaxHealth, 0, 1) : 0, Safe, Fallen, Gear,
+        Guards.Count > 0 ? Guards : null);
 }
 
 /// <summary>Everything the groups share, saved by the server between sessions.</summary>

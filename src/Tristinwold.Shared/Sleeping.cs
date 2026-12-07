@@ -7,6 +7,10 @@ namespace Tristinwold.Shared;
 /// share of their purse, as a copy, the way a fall between heroes pays (and once an hour, the same count). Nobody fights
 /// in a tavern, asleep or awake. One cut down doesn't lie there for good: ten minutes on, they stand up whole. When the
 /// player comes back they're told who went for them, and wake where they lay.
+///
+/// Their company stays with them: the pets, apprentices and the rest who were at their heels when the player went are
+/// kept with the sleeper, and every other game stands them round them on guard (see <see cref="Gameplay.SleepGuard"/>).
+/// Nothing done to those guards is ever told to the sleeper's own game: they can be knocked out there, never killed.
 /// </summary>
 public sealed partial class ServerCore
 {
@@ -53,6 +57,7 @@ public sealed partial class ServerCore
             MaxHealth = health,
             Health = health,
             Safe = spot?.Safe ?? false,
+            Guards = [.. (seen?.Followers ?? []).Take(Gameplay.SleepGuard.Most).Select(f => new SleeperGuard(f.Name, f.Look, f.Size, f.Gear, f.Kind, f.Level))],
         };
         Dirty = true;
     }

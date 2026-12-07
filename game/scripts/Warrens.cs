@@ -55,15 +55,34 @@ public partial class Indoors
         "depths" => (8, 19, [new("door", 3, 17, 2, 2), new("rift", 0, 0, 8, 6)], 5, 2, 2, 7.5f),
         // A sea trench: the pool the ship lies in, six side caves, and the hall of the Sunken Gate across the far end.
         Main.SeaTrenchKind => (8, 16, [new("door", 3, 14, 2, 2), new("gate", 1, 0, 6, 4)], 6, 2, 2, 7.5f),
+        // The cellars under a gang's long hall: the foot of the ladder, four side rooms, and the leader's room across the far end.
+        Main.GangCellarKind => (7, 11, [new("door", 2, 10, 3, 1), new("boss", 1, 0, 5, 2)], 4, 2, 2, 2.8f),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Cols, p.Rows, [.. p.Kept], p.Side, p.SideW, p.SideH, p.Roof),
         _ => null,
     };
+
+    /// <summary>
+    /// The four side rooms under a gang's hall, always four: a pair nearer the leader's room and a pair nearer the ladder,
+    /// one each side of the way through, set a little differently under every hall. (Thrown down by dice, as a dungeon's
+    /// are, no more than two of them ever fit in a cellar this size.)
+    /// </summary>
+    static List<WarrenRoom> GangCellarRooms(int seed)
+    {
+        var rng = new Tristinwold.Deviant.Rng((ulong)Math.Abs(seed) + 0x77);
+        var rooms = new List<WarrenRoom>();
+        foreach (var row in new[] { 3, 6 })
+        {
+            rooms.Add(new($"side{rooms.Count}", rng.Next(2), row, 2, 2));
+            rooms.Add(new($"side{rooms.Count}", 4 + rng.Next(2), row, 2, 2));
+        }
+        return rooms;
+    }
 
     /// <summary>Cuts and lays the tunnels, if this kind has them: before it's furnished, so the furnishing knows where the rooms are.</summary>
     void CutWarren(float wide, float deep, float high)
     {
         if (WarrenPlan(kind) is not { } plan) return;
-        var side = Warren.SideRooms(plan.Cols, plan.Rows, plan.Kept, plan.Side, plan.SideW, plan.SideH, (ulong)Math.Abs(seed) + 0x77);
+        var side = kind == Main.GangCellarKind ? GangCellarRooms(seed) : Warren.SideRooms(plan.Cols, plan.Rows, plan.Kept, plan.Side, plan.SideW, plan.SideH, (ulong)Math.Abs(seed) + 0x77);
         SideRooms = side;
         var w = Maze = Warren.Carve(plan.Cols, plan.Rows, [.. plan.Kept, .. side], (ulong)Math.Abs(seed) + 0x4D17);
         var (cw, cd) = (wide / w.Cols, deep / w.Rows);

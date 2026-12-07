@@ -33,7 +33,7 @@ public sealed partial class ServerCore
     Outgoing? ChatFor(string player)
     {
         if (!_chatters.Contains(player)) return null;
-        var guild = City.GuildOf(player)?.Key;
+        var guild = City.GuildSeat(player)?.Key;
         var lines = State.Chat.Where(l => l.Channel is ChatChannel.World or ChatChannel.Server || l.Channel == ChatChannel.Guild && l.To == guild).TakeLast(ChatKept + GuildChatKept).ToList();
         return new Outgoing(player, new ChatHistory(lines));
     }
@@ -122,12 +122,12 @@ public sealed partial class ServerCore
     {
         var text = CleanLine(g.Text);
         if (text.Length == 0) return [];
-        if (City.GuildOf(player) is not { } hall)
+        if (City.GuildSeat(player) is not { } hall)
             return [Refused(player, "You're not in a guild. Join a hero's hall (ask whoever keeps it), or found one of your own.")];
         if (Hushed(player) is { } why) return [Refused(player, why)];
         var line = new ChatLine(ChatChannel.Guild, player, text, _clock(), To: hall.Key, Guild: hall.Name);
         Keep(line);
-        return ToChat(PlayerGuilds.Everyone(hall), line, () => new Notice(NoticeKind.Chat, $"[{hall.Name}] {text}", player));
+        return ToChat(City.GuildFolk(hall), line, () => new Notice(NoticeKind.Chat, $"[{hall.Name}] {text}", player));
     }
 
     /// <summary>Whoever runs the server, to everyone: a chat line from the server, and the DM's notice to games that don't know the chat.</summary>

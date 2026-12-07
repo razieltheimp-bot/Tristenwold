@@ -71,6 +71,34 @@ public class ChatTests
     }
 
     [Fact]
+    public void A_founders_second_hall_is_kept_apart_and_its_guild_talks_with_the_first()
+    {
+        var core = Server();
+        foreach (var p in new[] { "Mira", "Dax", "Bram" }) core.Connect(Hi(p));
+        var first = Monastery("Mira");
+        core.Handle("Mira", new CityTrade(CityAction.HallFound(first)));
+        var second = new Hall { Owner = "Mira", Hero = "Mira", Kind = HallKind.Monastery, Name = Halls.HallName("Mira", Halls.PlanOf(HallKind.Monastery), 2), X = 900, Z = 600, Number = 2 };
+        core.Handle("Mira", new CityTrade(CityAction.HallFound(second)));
+        Assert.Equal(2, core.City.HallsOf("Mira", HallKind.Monastery).Count());
+        Assert.Equal(2, core.City.Halls[second.Key].Number);
+
+        core.Handle("Dax", new CityTrade(CityAction.GuildJoin(second.Key, "Dax")));
+        var said = core.Handle("Dax", new GuildSay("which hall tonight?"));
+        Assert.Single(For(said, "Mira").OfType<Chat>()); // their guildmaster hears, though her own guild's her first hall
+        Assert.Single(For(said, "Dax").OfType<Chat>());
+        Assert.Empty(For(said, "Bram"));
+        var answer = core.Handle("Mira", new GuildSay("the new one"));
+        Assert.Single(For(answer, "Dax").OfType<Chat>());
+
+        // Who stands watch at a hall is its founder's to say, and the server keeps it for everyone.
+        Assert.Contains(Wire.ManyHallsFeature, For(core.Connect(Hi("Zed")), "Zed").OfType<Welcome>().Single().Flags);
+        core.Handle("Dax", new CityTrade(CityAction.HallWatch(second.Key, ["Sneak|9"])));
+        Assert.Empty(core.City.Halls[second.Key].Watch);
+        core.Handle("Mira", new CityTrade(CityAction.HallWatch(second.Key, ["Brin|6"])));
+        Assert.Equal(["Brin|6"], core.City.Halls[second.Key].Watch);
+    }
+
+    [Fact]
     public void A_guilds_lines_go_to_its_heroes_only_and_are_kept_for_them()
     {
         var core = Server();

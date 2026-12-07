@@ -1064,6 +1064,8 @@ public partial class Figure : Body
 
     /// <summary>How the weapon it's been given is held (see <see cref="Wardrobe"/>); null for its own.</summary>
     public Tristinwold.Gameplay.Grip? Held { get; set; }
+    /// <summary>A weapon in each hand (see <see cref="Tristinwold.Gameplay.Hands"/>): it swings them both.</summary>
+    public bool Paired { get; set; }
 
     public override void Attack(bool heavy = false)
     {
@@ -1073,6 +1075,7 @@ public partial class Figure : Body
             : _look.Model.StartsWith("Skeleton") || _look.Show.Contains("2H_Axe") || _look.Show.Contains("2H_Sword");
         string[] swings = twoHanded
             ? ["2H_Melee_Attack_Chop", "2H_Melee_Attack_Slice"]
+            : Paired ? ["Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab"]
             : _look.Unarmed && Held is null ? ["Unarmed_Melee_Attack_Punch_A", "Unarmed_Melee_Attack_Punch_B"]
             : ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Horizontal"];
         Once(heavy ? "2H_Melee_Attack_Spin" : swings[_swing++ % swings.Length], heavy ? 1.1 : 0.7, heavy ? 1 : 1.4f);

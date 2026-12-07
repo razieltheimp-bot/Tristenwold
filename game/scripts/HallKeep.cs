@@ -10,6 +10,10 @@ namespace Tristinwold.Game;
 /// from their hands, a fight club's brawlers, a thieves' guild's knives, a lodge's bows. Anything that comes onto its
 /// grounds, or comes after its founder or one of its guild near it, they go at; a fallen one is replaced in a while.
 /// Its founder or its guild can ask its keeper for one of them to come along and fight at their side for a while.
+/// The founder's own people posted on watch there (see WatchLife) stand either side of its gate under their own names
+/// and fight with them. The hall keeps who they are (<see cref="Hall.Watch"/>), so every other player sees them there
+/// too, founder on or not; and another player who comes onto its grounds ready for a fight (B), or with a feud on with
+/// its founder, has them to fight: they go for that player, in that player's own game, till the fight's put away.
 /// </summary>
 public partial class Main
 {
@@ -22,8 +26,24 @@ public partial class Main
         public readonly List<Enemy?> Fighters = [];
         public readonly List<Vector3> Posts = [];
         public readonly List<double> Refill = [];
+        /// <summary>The founder's own people on watch here: who, where they stand, their body while they're up, and when one who's fallen is back.</summary>
+        public readonly List<Sentry> Sentries = [];
         public bool Alarm;
     }
+
+    /// <summary>One of the hero's company on watch at one of their halls.</summary>
+    sealed class Sentry
+    {
+        public required string Bond;
+        public int Slot;
+        public Vector3 Post;
+        public Enemy? Body;
+        public double Back;
+        public string Name = "";
+    }
+
+    /// <summary>The halls whose watch has turned on this hero, for coming at them armed.</summary>
+    readonly HashSet<string> _watchRoused = [];
 
     readonly Dictionary<string, Keep> _keeps = [];
     /// <summary>A hall's fighter gone along with the hero, and till when.</summary>
@@ -54,6 +74,107 @@ public partial class Main
     {
         foreach (var f in keep.Fighters.OfType<Enemy>().Where(f => IsInstanceValid(f) && f.Leader is null)) f.QueueFree();
         keep.Fighters.Clear();
+        foreach (var s in keep.Sentries) if (s.Body is { } b && IsInstanceValid(b)) b.QueueFree();
+        keep.Sentries.Clear();
+    }
+
+    /// <summary>
+    /// The hero's own people posted on watch at a hall: each to a place by its gate, up and armed while the hall's
+    /// drawn. One brought back (or the hall no longer theirs) goes in; one who falls is on their feet again in a while,
+    /// like the hall's own.
+    /// </summary>
+    void PostSentries(Keep keep)
+    {
+        var h = keep.Hall;
+        var place = Watch.HallPlace(h);
+        var mine = h.Owner == _player.Company;
+        // The founder's game goes by its own company (it knows them best); everyone else's by what the hall keeps.
+        var posted = mine
+            ? _bonds.Where(b => b.Posted == place).Take(Watch.MostAtHall).Select(b => (Id: b.Id, b.Name, b.Level)).ToList()
+            : h.Watch.Select(Halls.WatcherOf).OfType<(string Name, int Level)>().Take(Watch.MostAtHall).Select(w => (Id: $"watch|{w.Name}", w.Name, w.Level)).ToList();
+        foreach (var s in keep.Sentries.Where(s => posted.All(b => b.Id != s.Bond)).ToList())
+        {
+            if (s.Body is { } gone && IsInstanceValid(gone)) gone.QueueFree();
+            keep.Sentries.Remove(s);
+        }
+        var gate = Mathf.Atan2(-keep.Centre.Z, -keep.Centre.X); // the side facing home, where the fence stands open
+        var style = HallDefence.Fighter(h.Kind);
+        foreach (var b in posted)
+        {
+            var s = keep.Sentries.FirstOrDefault(x => x.Bond == b.Id);
+            if (s is null)
+            {
+                // Either side of the gate, just inside the fence: the first two nearest it, the next two a pace further round.
+                var slot = Enumerable.Range(0, Watch.MostAtHall).First(n => keep.Sentries.All(x => x.Slot != n));
+                keep.Sentries.Add(s = new Sentry { Bond = b.Id, Slot = slot, Post = SentryPost(keep, gate, slot) });
+            }
+            s.Name = b.Name;
+            if (s.Body is { } body && IsInstanceValid(body) && body.State != EnemyState.Dead) continue;
+            if (s.Body is not null) // down: not dead (the watch is safe work), but out of it for a while
+            {
+                s.Body = null;
+                s.Back = _campClock + HallDefence.Replace;
+                _hud.Log(mine ? $"{b.Name} is down at {h.Name}, and will be back on the gate in a couple of minutes." : $"{b.Name}, on watch at {h.Name}, is down.");
+                continue;
+            }
+            if (s.Back > _campClock) continue;
+            var e = Enemy.Create(Bestiary.Get(style.Kind), s.Post with { Y = s.Post.Y + 0.4f }, HallDefence.WatchDanger(b.Level), look: "guard");
+            e.Allied = !_watchRoused.Contains(h.Key);
+            e.OnHallWatch = true;
+            e.Roam = 3;
+            e.Stats.Name = mine ? $"{b.Name}, on watch" : $"{b.Name}, on watch for {h.Hero}";
+            AddEnemy(e);
+            e.RefreshPlate();
+            s.Body = e;
+        }
+        if (!mine) RouseWatch(keep);
+    }
+
+    /// <summary>
+    /// Someone else's hall, and its founder's people on watch at it. A hero who comes onto its grounds ready to fight
+    /// other players (B), or with a feud on with its founder, is who they're there for: they go at that hero, and keep
+    /// at it till the hero's put the fight away or is well off the grounds. Nobody who walks in peaceably is touched.
+    /// </summary>
+    void RouseWatch(Keep keep)
+    {
+        var h = keep.Hall;
+        var bodies = keep.Sentries.Select(s => s.Body).OfType<Enemy>().Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead).ToList();
+        var away = Flat(_player.GlobalPosition, keep.Centre);
+        var roused = _watchRoused.Contains(h.Key);
+        var armed = HallDefence.WatchTurnsOn(h, _player.Company, FightingHero(h.Owner), away, keep.Yard, roused);
+        if (armed && !_player.Downed && bodies.Count > 0)
+        {
+            if (_watchRoused.Add(h.Key))
+            {
+                var first = keep.Sentries.FirstOrDefault(s => s.Body is { } b && bodies.Contains(b))?.Name ?? "The watch";
+                Sound.Ui("error", -6);
+                _hud.Toast($"{first}, on watch for {h.Hero}, comes at you: you're on {h.Name}'s grounds ready for a fight. Put it away (hold B) or get clear, and they'll leave you be.", 8);
+                _hud.Log($"{h.Name}'s watch turned on you.");
+            }
+            foreach (var e in bodies)
+            {
+                if (e.Allied) { e.Allied = false; e.RefreshPlate(); }
+                if (e.Foe3D != _player) e.Provoke(_player);
+            }
+            return;
+        }
+        if (!roused) return;
+        _watchRoused.Remove(h.Key);
+        foreach (var e in bodies)
+        {
+            e.LoseTrack(1);
+            e.Allied = true;
+            e.StandDown();
+            e.RefreshPlate();
+        }
+        if (bodies.Count > 0) _hud.Log($"{h.Name}'s watch lets you be.");
+    }
+
+    Vector3 SentryPost(Keep keep, float gate, int n)
+    {
+        var a = gate + (n % 2 == 0 ? 1 : -1) * (0.2f + 0.16f * (n / 2));
+        var at = keep.Centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * Mathf.Max(6, keep.Yard - 2.5f);
+        return at with { Y = City.FloorAt(at) };
     }
 
     /// <summary>Its fighters to their places: a fallen one's place filled again in a while.</summary>
@@ -87,6 +208,7 @@ public partial class Main
             if (!_hallFronts.ContainsKey(key) || !_city.Halls.TryGetValue(key, out var h)) { Disband(keep); _keeps.Remove(key); continue; }
             keep.Hall = h;
             Muster(keep);
+            PostSentries(keep);
             Guard(keep);
         }
         foreach (var (body, key, until) in _escorts.ToList())
@@ -117,10 +239,10 @@ public partial class Main
         var reach = keep.Yard + (float)HallDefence.Range;
         var ours = HallDefence.OneOfUs(h, _player.Company) && Flat(_player.GlobalPosition, keep.Centre) < keep.Yard + HallDefence.BesideRange;
         var threats = GetTree().GetNodesInGroup("enemies").OfType<Enemy>()
-            .Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.Sparring && !e.Kind.Timid && e.Bond is null && e.Hero is null && e.Owner is null
+            .Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.Sparring && !e.OnHallWatch && !e.Kind.Timid && e.Bond is null && e.Hero is null && e.Owner is null
                         && (Flat(e.GlobalPosition, keep.Centre) < reach || ours && e.FightingCompany && e.Foe3D == _player && Flat(e.GlobalPosition, keep.Centre) < keep.Yard + HallDefence.BesideRange + 15))
             .ToList();
-        var fighters = keep.Fighters.OfType<Enemy>().Where(f => IsInstanceValid(f) && f.State != EnemyState.Dead && f.Leader is null).ToList();
+        var fighters = keep.Fighters.OfType<Enemy>().Concat(keep.Sentries.Select(s => s.Body).OfType<Enemy>()).Where(f => IsInstanceValid(f) && f.State != EnemyState.Dead && f.Leader is null && f.Allied).ToList();
         if (threats.Count == 0)
         {
             keep.Alarm = false;
@@ -174,6 +296,10 @@ public partial class Main
 
     /// <summary>For the self-test: a hall's fighters at their places, and those gone along with the hero.</summary>
     public IReadOnlyList<Enemy> HallFightersForTest(Hall h) => _keeps.TryGetValue(h.Key, out var k) ? [.. k.Fighters.OfType<Enemy>().Where(IsInstanceValid)] : [];
+    public IReadOnlyList<Enemy> HallWatchForTest(Hall h) => _keeps.TryGetValue(h.Key, out var k) ? [.. k.Sentries.Select(s => s.Body).OfType<Enemy>().Where(IsInstanceValid)] : [];
+    public bool WatchRousedForTest(Hall h) => _watchRoused.Contains(h.Key);
+    public void DrawOnHeroesForTest(bool drawn) { _drawn = drawn; _hud.FightReady(drawn); }
+    public Enemy? HallSentryForTest(Hall h, Bond b) => _keeps.TryGetValue(h.Key, out var k) && k.Sentries.FirstOrDefault(s => s.Bond == b.Id)?.Body is { } e && IsInstanceValid(e) ? e : null;
     public IReadOnlyList<Enemy> HallEscortsForTest => [.. _escorts.Select(e => e.Body).Where(IsInstanceValid)];
     public void KeepHallsForTest() { _campClock += 0.5; KeepHalls(); }
     public void EscortHomeForTest() { for (var i = 0; i < _escorts.Count; i++) _escorts[i] = (_escorts[i].Body, _escorts[i].Hall, 0); KeepHalls(); }

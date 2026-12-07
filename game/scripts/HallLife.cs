@@ -24,8 +24,19 @@ public partial class Main
     /// <summary>What the pack can start for a founder and for a druid.</summary>
     IEnumerable<(string, Action)> HallPack()
     {
-        if (MyHallPlan is { } plan && _city.HallOf(_player.Company, plan.Kind) is null)
-            yield return ($"Found your own {plan.Word} here ({plan.FoundCost} crowns, from level 5)", () => FoundHall(plan));
+        if (MyHallPlan is { } plan)
+        {
+            // As many as the hero finds room for, each on its own ground (see Halls.Apart).
+            var have = _city.HallsOf(_player.Company, plan.Kind).Count();
+            if (have == 0) yield return ($"Found your own {plan.Word} here ({plan.FoundCost} crowns, from level 5)", () => FoundHall(plan));
+            else if (ManyHalls) yield return ($"Found another {plan.Word} here ({plan.FoundCost} crowns; you have {have}, and each wants {Halls.Apart:0} m of its own ground)", () => FoundHall(plan));
+            else yield return ($"Found another {plan.Word} here (not on this server yet)", () =>
+            {
+                _hud.EndTalk();
+                Sound.Ui("error");
+                _hud.Toast($"This world's server is an older one, and keeps one {plan.Word.ToLowerInvariant()} to a founder. Once it's brought up to date you can found as many as you find room for.", 9);
+            });
+        }
         yield return ($"Found {(_city.ColoniesOf(_player.Company).Any() ? "another" : "a")} colony here ({Halls.PlanOf(HallKind.Colony).FoundCost} crowns, from level 5; it wants open land, as far from any town as Tristinwold is from its neighbours)", () => FoundHall(Halls.PlanOf(HallKind.Colony)));
         if (Groves.MayPlant(_player.Class.Id)) yield return ($"Plant a tree here ({Groves.Mana:0} mana)", () => { _hud.EndTalk(); PlantTree(); });
     }
@@ -80,9 +91,11 @@ public partial class Main
         if (_player.Hero.Level < 5) { Sound.Ui("error"); _hud.Toast($"Nobody follows a beginner. Make a name first (level 5), then found your {plan.Word}.", 6); return; }
         if (_player.Crowns < plan.FoundCost) { Sound.Ui("error"); _hud.Toast($"A {plan.Word} costs {plan.FoundCost} crowns to set up: timber, a roof, and a first {plan.Member}'s wages.", 6); return; }
         if (NoRoomForHall(at, plan.Kind == HallKind.Colony) is { } why) { Sound.Ui("error"); _hud.Toast(why, 6); return; }
+        var number = _city.NextHall(_player.Company, plan.Kind); // as many colonies, and as many halls, as a hero can find room for
+        if (number > 0 && plan.Kind != HallKind.Colony && !ManyHalls) { Sound.Ui("error"); _hud.Toast($"This world's server keeps one {plan.Word.ToLowerInvariant()} to a founder, till it's brought up to date.", 7); return; }
+        if (number > Halls.MostOfAKind) { Sound.Ui("error"); _hud.Toast($"{Halls.MostOfAKind} is as many as anyone can keep track of.", 6); return; }
         _player.Crowns -= plan.FoundCost;
-        var number = plan.Kind == HallKind.Colony ? _city.NextColony(_player.Company) : 0; // as many colonies as a hero can find room for
-        var hall = new Hall { Owner = _player.Company, Hero = _player.Company, Kind = plan.Kind, Name = plan.Kind == HallKind.Colony ? Halls.ColonyName(_player.Company, number) : $"{_player.Company}'s {plan.Word}", X = at.X, Z = at.Z, Number = number };
+        var hall = new Hall { Owner = _player.Company, Hero = _player.Company, Kind = plan.Kind, Name = Halls.HallName(_player.Company, plan, number), X = at.X, Z = at.Z, Number = number };
         if (_client is not null) _pursuits.Halls.Founded(hall, plan.FoundCost); // the hero's own copy, kept whatever the server's next word
         DoCity(CityAction.HallFound(hall));
         Spread($"hall|{hall.Key}", plan.Kind == HallKind.Colony ? $"has founded a colony out here and called it {hall.Name}" : $"has set up a {plan.Word.ToLowerInvariant()} here", false, at: at);
@@ -141,7 +154,10 @@ public partial class Main
             if (grown >= Settling.Chamber) kinds.Add("longhall");
             if (grown >= Settling.Barracks) kinds.Add("barracks");
             if (grown >= Settling.Walls) kinds.AddRange(["house", "house"]);
+            if (grown >= Settling.Walls) kinds.Add("barracks"); // a walled colony has a gang of its own, and this is the gang's hall (see TownGangs)
         }
+        var gangHall = h.Kind == HallKind.Colony && _city.GrownOf(h.Town) >= Settling.Walls ? kinds.Count - 1 : -1;
+        if (h.Kind == HallKind.Colony) GangHallGone(h.Town);
         // Round the yard, each building given as much of the ring as it's wide (and a gap), so none runs into the next;
         // the ring and the fence let out as a colony grows, rather than its buildings crowding into each other.
         var (ring, yard, angles) = HallLayout(kinds, roof);
@@ -176,7 +192,12 @@ public partial class Main
             var a = cursor + angles[i] / 2;
             cursor += angles[i];
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * ring;
-            Buildings.Place(root, kinds[i], at with { Y = City.FloorAt(at) }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), i + 7, roof, inside: kinds[i] == "longhall" && h.Kind == HallKind.Colony ? "council" : null);
+            var raised = Buildings.Place(root, kinds[i], at with { Y = City.FloorAt(at) }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), i + 7, roof, inside: kinds[i] == "longhall" && h.Kind == HallKind.Colony ? "council" : null);
+            if (i == gangHall)
+            {
+                GangHallStands(h.Town, raised.Position, i + 7);
+                GangSign(root, raised.Position + new Vector3(0, Buildings.HeightOf(raised) + 2.5f, 0), Gangs.ForTown(h.Town).House);
+            }
         }
         _waterGates[h.Key] = waterAt;
         var walled = h.Kind == HallKind.Colony && _city.GrownOf(h.Town) >= Settling.Walls;
@@ -341,6 +362,7 @@ public partial class Main
                 Save();
                 Say(person, "Doors shut, hoods down. The Watch will have forgotten us by tomorrow.");
             });
+            foreach (var o in HallWatchTalk(person, h)) yield return o; // your own people on watch here
             yield return ($"Shut {h.Name} down for good", () => _hud.Talk(h.Name, $"Close it for good? The {plan.Members} go their own ways, and whatever's in the till goes with them.",
                 ("Yes, shut it down.", () => { _pursuits.Halls.Closed(h.Key); DoCity(CityAction.HallClose(h.Key)); Save(); _hud.EndTalk(); _hud.Toast($"{h.Name} is no more.", 6); TendHallFronts(); }),
                 ("No.", () => Say(person, "Thought not."))));
@@ -597,6 +619,9 @@ public partial class Main
     public int ShownGroveForTest => _shownGrove.Count;
     public IEnumerable<Person> SharedFolkForTest => SharedFolk;
     public void FoundHallForTest() { if (MyHallPlan is { } plan) FoundHall(plan); }
+    public List<string> HallPackForTest() => [.. HallPack().Select(o => o.Item1)];
+    public bool HallDrawnForTest(Hall h) => _hallFronts.TryGetValue(h.Key, out var f) && IsInstanceValid(f.Root) && IsInstanceValid(f.Steward);
+    public Person? HallStewardForTest(Hall h) => _hallFronts.TryGetValue(h.Key, out var f) && IsInstanceValid(f.Steward) ? f.Steward : null;
     public void PlantForTest() => PlantTree();
     public string? NoRoomForHallForTest(Vector3 at) => NoRoomForHall(at);
 }

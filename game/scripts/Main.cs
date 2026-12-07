@@ -499,6 +499,7 @@ public partial class Main : Node3D
         _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature]));
         _hud.Send = m => _client?.Send(m);
         _client.Start();
+        TellResumed();
     }
 
     bool _remoteTouch;
@@ -739,7 +740,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); _serverManyHalls = w.Flags.Contains(Wire.ManyHallsFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
@@ -780,7 +781,7 @@ public partial class Main : Node3D
             case Seen s: _visitors.Seen(s.Player, s.Where); break;
             case HeroStruck h: StruckByHero(h); break;
             case HeroSpoils s: TakeSpoils(s); break;
-            case Sleepers s: _visitors.Sleepers(s.All, _player.Company); break;
+            case Sleepers s: _visitors.Sleepers(s.All, _player.Company); TakeSleepGuards(s.All); break;
             case WhileAway w: HeardWhileAway(w); break;
             case DeviantSnapshot s: _hud.ShowDeviants(s.WorldJson); _deviantJson = s.WorldJson; _sharedHealth.Clear(); break;
             case DeviantEvents e:
@@ -909,6 +910,7 @@ public partial class Main : Node3D
         _limitWasReady = _player.Stats.LimitReady;
         if (_clock - _lastRespawnCheck > 30) { _lastRespawnCheck = _clock; RespawnEmptyLairs(); }
         if (_clock - _lastSave > 20) { _lastSave = _clock; Save(); }
+        TendUnsent(delta);
 
         var near = Nearest();
         if (!_player.Downed)
@@ -1015,12 +1017,14 @@ public partial class Main : Node3D
         if (_player.Seat is not null) return AboardSkyboat ? ("step off the skyboat", LeaveSkyboat) : AboardShip ? VoidHelmAction() ?? RoverAction(pos) ?? ("let go of the wheel", LeaveWheel) : _ridden is not null ? ("jump down", LeaveWagon) : _isle?.SeatAction() ?? _atSea?.HelmAction();
         if (FishingAction() is { } fishing) return fishing;
         var person = _places.People.Concat(_townsfolk).Concat(SharedFolk).Where(p => !p.Hidden && p.GlobalPosition.DistanceTo(pos) < 3.5f).MinBy(p => p.GlobalPosition.DistanceTo(pos));
+        // At a door, with the door nearer than anyone: E is the door (someone stood by it doesn't keep the hero out).
+        if (person is not null && _indoors is null && Buildings.DoorGap(pos) is var gap && gap < 3.2f && gap < person.GlobalPosition.DistanceTo(pos) && IndoorAction(pos) is { } inside) return inside;
         if (person is not null) return ($"talk to {person.Npc.Name}", () => Talk(person));
         var item = _places.Pickups.Concat(DungeonPickups).Append(_nest).Concat(_raidLairs.Select(l => l.Hoard)).OfType<Pickup>().Where(p => IsInstanceValid(p) && p.GlobalPosition.DistanceTo(pos) < 3).FirstOrDefault();
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return ShipInsideAction(pos) ?? TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? HellsAction(pos) ?? DeepSeaAction(pos) ?? VoidAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return ShipInsideAction(pos) ?? TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? GangBaseAction(pos) ?? HellsAction(pos) ?? DeepSeaAction(pos) ?? VoidAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>
@@ -1042,6 +1046,19 @@ public partial class Main : Node3D
 
     void Say(Person person, string text)
     {
+        // Whoever was being talked to has been redrawn since the talk began (a hall's front is, when its numbers change,
+        // and so is anything the server's city brings in afresh): the one who stands there now answers, or the words
+        // are said with nobody left to say more.
+        if (!IsInstanceValid(person))
+        {
+            var gone = person.Npc;
+            if (SharedFolk.FirstOrDefault(p => p.Npc.Id == gone.Id) is { } now) person = now;
+            else
+            {
+                _hud.Talk(Who(gone), text, ("Farewell.", _hud.EndTalk));
+                return;
+            }
+        }
         var npc = person.Npc;
         var quest = _world.QuestOf(npc);
         var entry = quest is null ? null : _journal.Get(quest.Id);
@@ -1179,6 +1196,7 @@ public partial class Main : Node3D
         _trade.Roads = _city.Roads;
         _pursuits = new PursuitBook();
         var stored = Choice.Save ?? (Choice.Account is null && Godot.FileAccess.FileExists(_savePath) ? Godot.FileAccess.GetFileAsString(_savePath) : null);
+        stored = ResumeUnsent(stored, scripted); // shut while the server couldn't be reached: this device's save, and what was never sent
         if (stored is not null)
         {
             var save = CompanySave.FromJson(stored);
@@ -1230,7 +1248,9 @@ public partial class Main : Node3D
         {
             _client.Send(new SaveProgress(json, _player.Crowns, _area));
             _lastSent = json;
+            _saveOnItsWay = true;
         }
+        KeepUnsent(json); // what the server hasn't had yet, written beside the save
         return json;
     }
 
@@ -1372,9 +1392,10 @@ public partial class Main : Node3D
     public override void _ExitTree()
     {
         if (_player is null) return; // still on the start screen
-        Save();
+        var last = Save();
         TearDownCompany();
         TearDownHeroFights();
         _client?.Dispose();
+        LeaveUnsent(last); // whatever the link never got away is kept on this device for next time
     }
 }

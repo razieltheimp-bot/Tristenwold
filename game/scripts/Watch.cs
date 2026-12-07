@@ -7,8 +7,9 @@ namespace Tristinwold.Game;
 
 /// <summary>
 /// Tristinwold keeps the peace where it can. The outer ring's west and north are the gangs' (see <see cref="Gangs"/>):
-/// the Watch stands by its own house, the east gate, the docks, the market and the caravan yard, at the inner ring's
-/// gates and the Crown's, and walks the inner ring's streets in pairs (see <see cref="Stations"/>); and a squad keeps
+/// the Watch stands by its own house, the east gate, the docks, the market and the caravan yard, two to each of the
+/// inner ring's gateways (who stop anyone without leave and tell them so) and at the Crown's, and walks the inner
+/// ring's streets in small patrols, two together, three patrols of them (see <see cref="Stations"/>); and a squad keeps
 /// each gang house the heroes have taken for it. Its beat still goes everywhere (see <see cref="Posts"/>); when a deviant comes into town after the hero, or something
 /// out of the wilds chases them through the streets, the Watch comes running. And the townsfolk don't just stand
 /// there, in Tristinwold or any village: whoever works with their hands or carries steel goes at it, most throw
@@ -30,8 +31,24 @@ public partial class TownWatch(Main main) : Node
         (new(25, 0, -18), "the Exchange"), (new(40, 0, 64), "the Salt Barrel"), (new(-20, 0, -72), "the Warrens"), (new(104, 0, 8), "the docks"), (Main.YardAt + new Vector3(2, 0, 4), "the caravan yard"),
     ];
 
-    /// <summary>Where a watchman stands, or the streets they walk, by a key of its own.</summary>
-    public sealed record Station(string Key, Vector3 At, Vector3[]? Walk = null);
+    /// <summary>Where a watchman stands, or the streets they walk, by a key of its own; or whose heels they keep to, a pace aside, on a patrol.</summary>
+    public sealed record Station(string Key, Vector3 At, Vector3[]? Walk = null, string? Follows = null, Vector3 Aside = default);
+
+    /// <summary>The other side of a gateway from where its first watchman stands: the same way out from the middle, as far the other side of the road through the gap.</summary>
+    static Vector3 AcrossGate(Vector3 at, float degrees)
+    {
+        var a = Mathf.DegToRad(degrees);
+        var (u, t) = (new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)), new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a)));
+        return u * at.Dot(u) - t * at.Dot(t) + new Vector3(0, at.Y, 0);
+    }
+
+    /// <summary>A patrol's second, a pace behind and aside of the one they walk with.</summary>
+    static readonly Vector3 Heel = new(1.3f, 0, 1.1f);
+
+    /// <summary>The inner ring's patrols, by the key of each one's leader: two walk each.</summary>
+    public static readonly string[] InnerPatrols = ["inner patrol a", "inner patrol b", "inner patrol c"];
+    /// <summary>The inner ring's gateways, by the key of each one's first watchman: two stand at each.</summary>
+    public static readonly string[] InnerGates = ["inner east gate", "inner west gate"];
 
     /// <summary>The inner ring's streets, round from the Gilded Flagon: the doorsteps of its houses of note, for a patrol to walk.</summary>
     static readonly Vector3[] InnerStreets =
@@ -53,7 +70,13 @@ public partial class TownWatch(Main main) : Node
         new("house", new(64, 0, 48)), new("east gate", new(92, 0, 5)), new("docks", new(104, 0, 8)), new("market", new(74, 0, 0)),
         new("yard", Main.YardAt + new Vector3(2, 0, 4)),
         new("inner east gate", InnerEastGate), new("inner west gate", InnerWestGate), new("crown gate", CrownGate), new("exchange", new(25, City.InnerHeight, -18)),
-        new("inner patrol a", InnerStreets[0], InnerStreets), new("inner patrol b", InnerStreets[3], [.. InnerStreets[3..], .. InnerStreets[..3]]),
+        // Two to a gateway, one each side of the road through it.
+        new("inner east gate b", AcrossGate(InnerEastGate, 0)), new("inner west gate b", AcrossGate(InnerWestGate, 200)),
+        // Small patrols round the inner ring's streets: two together, one going the other way round.
+        new("inner patrol a", InnerStreets[0], InnerStreets), new("inner patrol a2", InnerStreets[0] + Heel, Follows: "inner patrol a", Aside: Heel),
+        new("inner patrol b", InnerStreets[2], [.. InnerStreets[2..], .. InnerStreets[..2]]), new("inner patrol b2", InnerStreets[2] + Heel, Follows: "inner patrol b", Aside: Heel),
+        new("inner patrol c", InnerStreets[4], [InnerStreets[4], InnerStreets[3], InnerStreets[2], InnerStreets[1], InnerStreets[0], InnerStreets[5]]),
+        new("inner patrol c2", InnerStreets[4] + Heel, Follows: "inner patrol c", Aside: Heel),
     ];
 
     /// <summary>The squad in a gang house the Watch has taken: two, walking the streets round it.</summary>
@@ -74,6 +97,12 @@ public partial class TownWatch(Main main) : Node
 
     /// <summary>The watchman at one of the inner gates, if he's standing.</summary>
     public Enemy? GateGuard(string key) => _guards.GetValueOrDefault(key) is { } g && IsInstanceValid(g) && g.State != EnemyState.Dead ? g : null;
+
+    /// <summary>Both of the watch at one of the inner gateways, those of them standing.</summary>
+    public IEnumerable<Enemy> GateGuards(string key) => new[] { GateGuard(key), GateGuard($"{key} b") }.OfType<Enemy>();
+
+    /// <summary>One of the inner ring's patrols: its leader and whoever walks with them, those of them standing.</summary>
+    public IEnumerable<Enemy> PatrolOf(string key) => new[] { GateGuard(key), GateGuard($"{key}2") }.OfType<Enemy>();
 
     static readonly string[] Surnames = ["Bracken", "Holt", "Tamsin", "Corrow", "Edda", "Marl", "Pike", "Wrenn", "Ashby"];
 
@@ -126,12 +155,13 @@ public partial class TownWatch(Main main) : Node
 
     void Post(Station station)
     {
-        var at = station.At with { Y = City.FloorAt(station.At) + 0.4f };
+        var spot = station.Key.EndsWith(" gate b") && IsInsideTree() ? Buildings.ClearOf(GetTree(), station.At with { Y = City.FloorAt(station.At) }) : station.At; // not in anyone's wall
+        var at = spot with { Y = City.FloorAt(spot) + 0.4f };
         var g = Enemy.Create(Bestiary.Get("watchman"), at, look: main.GuardLook(CityEconomy.Capital)); // armed as Tristinwold's forges allow
         main.ArmGuard(g, CityEconomy.Capital);
         g.Allied = !_hostile;
         g.Watch = true;
-        g.Roam = station.Walk is null ? 7 : 3;
+        g.Roam = station.Walk is not null || station.Follows is not null ? 3 : station.Key.StartsWith("inner") && station.Key.Contains("gate") ? 2 : 7; // a gateway's watch keeps to its gateway
         g.Stats.Name = $"Watchman {Surnames[(int)(GD.Randi() % Surnames.Length)]}";
         main.AddEnemy(g);
         g.RefreshPlate();
@@ -151,6 +181,12 @@ public partial class TownWatch(Main main) : Node
             var g = _guards.GetValueOrDefault(station.Key);
             if (g is not null && IsInstanceValid(g) && g.State != EnemyState.Dead)
             {
+                // A patrol's second keeps to the heels of the one they walk with.
+                if (station.Follows is { } lead && g.Rival is null && GateGuard(lead) is { } ahead)
+                {
+                    var beside = ahead.Home + station.Aside;
+                    if (g.Home.DistanceTo(beside) > 0.5f) g.Wander(beside with { Y = City.FloorAt(beside) });
+                }
                 if (station.Walk is { Length: > 0 } walk && g.Rival is null && g.GlobalPosition.DistanceTo(g.Home) < 4 && _rng.Chance(0.12))
                 {
                     var next = walk[_walked[station.Key] = (_walked.GetValueOrDefault(station.Key) + 1) % walk.Length];

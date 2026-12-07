@@ -165,6 +165,7 @@ public sealed partial class CityEconomy
                 c.Purse = 0;
                 return "";
             case MotionKind.Unseat when c.Heroes.Remove(m.Target):
+                c.VotedOff.Add(m.Target);
                 c.Motions.RemoveAll(o => o.By == m.Target);
                 foreach (var o in c.Motions) { o.Votes.Remove(m.Target); o.Thought.Remove(m.Target); }
                 return c.Ruler is { } ruler ? $"{ruler} is the last of the council of {TownName(town)} left at the table, and rules it now." : "";

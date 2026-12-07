@@ -464,4 +464,118 @@ public partial class Shots
         await Seen("37-the-orbital-colony-the-steward-s-desk", desk + new Vector3(4, 3, 8), desk + Vector3.Up * 1.2f);
         GetTree().Quit();
     }
+
+    /// <summary>
+    /// --shots dir --hands: the hero's hands in first person, with each kind of thing in them (fists; a sword and a shield;
+    /// a sword and an axe; two swords; a greatsword; a greataxe; a staff and a book; a wand; a bow; a crossbow; a hammer and
+    /// a dagger), each at rest and part-way through a blow.
+    /// </summary>
+    async Task HandsTour()
+    {
+        var p = main.PlayerNode;
+        var was = Player.FirstPersonWanted;
+        Player.FirstPersonWanted = true;
+        var stand = City.PlayerStart + new Vector3(0, 0, 6);
+        p.GlobalPosition = stand with { Y = City.FloorAt(stand) + 0.5f };
+        var sets = new (string Name, string[] Wear, string? Off)[]
+        {
+            ("fists", [], null), ("sword-and-shield", ["iron_sword", "iron_shield"], null), ("sword-and-axe", ["iron_sword"], "iron_axe"), ("two-swords", ["steel_sword"], "steel_sword"),
+            ("greatsword", ["iron_greatsword"], null), ("greataxe", ["iron_greataxe"], null), ("staff-and-book", ["apprentice_staff", "spellbook"], null), ("wand", ["oak_wand"], null),
+            ("bow", ["wooden_bow"], null), ("crossbow", ["hunting_crossbow"], null), ("hammer-and-dagger", ["iron_hammer"], "iron_dagger"),
+        };
+        var n = 80;
+        foreach (var (name, wear, off) in sets)
+        {
+            foreach (var slot in new[] { Tristinwold.Gameplay.Slot.Weapon, Tristinwold.Gameplay.Slot.Offhand }) p.Pack.Unequip(slot);
+            foreach (var id in wear) { p.Pack.Add(id); p.Pack.Equip(id); }
+            if (off is not null) { p.Pack.Add(off); p.Pack.EquipOffhand(off); }
+            p.Dress();
+            p.LookToward(p.Rotation.Y, 0);
+            for (var i = 0; i < 30; i++) { p.Stats.Heal(1e9); await Frames(1); }
+            await Shot($"{n++}-hands-{name}");
+            p.Figure.Attack();
+            await Frames(2);
+            await Shot($"{n++}-hands-{name}-swing");
+            await Frames(40);
+        }
+        Player.FirstPersonWanted = was;
+        GetTree().Quit();
+    }
+
+    /// <summary>--shots dir --gang-cellars: each gang's long hall and its trap door, the cellars under it room by room, and the one who leads the gang at the far end.</summary>
+    async Task GangCellarTour()
+    {
+        var p = main.PlayerNode;
+        var cam = new Camera3D { Far = 3000 };
+        main.AddChild(cam);
+        async Task Wait(int frames)
+        {
+            for (var i = 0; i < frames; i++) { if (!p.Downed) p.Stats.Heal(1e9); await Frames(1); }
+        }
+        async Task Seen(string name, Vector3 eye, Vector3 look)
+        {
+            cam.GlobalPosition = eye;
+            cam.LookAt(look, Vector3.Up);
+            cam.MakeCurrent();
+            await Wait(20);
+            await Shot(name);
+            p.Camera.MakeCurrent();
+        }
+        var n = 60;
+        foreach (var gang in Gangs.All)
+        {
+            var tag = $"{n++}-{gang.Id.Replace('_', '-')}";
+            var first = gang == Gangs.LanternBoys;
+            var house = City.GangPlaces[gang.Id].House;
+            var front = new Vector3(-house.X, 0, -house.Z).Normalized();
+            var stand = house + front * 12;
+            p.GlobalPosition = stand with { Y = City.FloorAt(stand) + 1 };
+            await Wait(60);
+            Still(main.GangCrewsForTest.Values.SelectMany(c => c.Crew));
+            var step = Buildings.DoorsWithin(house with { Y = City.FloorAt(house) }, 26).OrderBy(d => d.DistanceTo(house)).FirstOrDefault();
+            if (Buildings.DoorNear(step) is not { } door) { GD.Print($"no door at {gang.House}"); continue; }
+            await Seen($"{tag}-the-house-from-the-street", house + front * 24 + Vector3.Up * 8, house + Vector3.Up * 3);
+            main.GoInsideForTest(door.Kind, door.Seed, door.Step);
+            await Wait(40);
+            var trap = Main.TrapDoorAt;
+            if (first)
+            {
+                await Seen($"{tag}-the-long-hall-and-its-trap-door", trap + new Vector3(-4.5f, 2.8f, 4), trap + new Vector3(0.5f, 0, -0.5f));
+                await Seen($"{tag}-the-trap-door-close", trap + new Vector3(-1.8f, 1.8f, 1.6f), trap);
+                p.GlobalPosition = trap + new Vector3(-1.1f, 0.5f, 0.9f);
+                p.Face(trap);
+                await Wait(30);
+                await Shot($"{tag}-at-the-trap-door-as-the-hero-sees-it");
+            }
+            main.GangLeaderForced = true;
+            main.GangBaseActionForTest(trap + new Vector3(0.4f, 0.4f, 0.3f))?.Act();
+            await Wait(40);
+            if (main.IndoorsNode is not { Maze: not null, Kind: Main.GangCellarKind } room) { GD.Print($"no cellars under {gang.House}"); continue; }
+            Still(main.CellarFoesForTest);
+            if (first)
+            {
+                await Shot($"{tag}-down-the-ladder-as-the-hero-sees-it");
+                await Seen($"{tag}-the-foot-of-the-ladder", room.WayIn + new Vector3(3.2f, 1.6f, -3.4f), room.WayOut + Vector3.Up * 1.6f);
+                await Seen($"{tag}-a-passage", room.WayIn + new Vector3(0, 1.2f, -1.5f), room.WayIn + new Vector3(0, 1, -12));
+            }
+            foreach (var (m, i) in room.SideRooms.Select((m, i) => (m, i)))
+            {
+                if (!first && i > 0) break;
+                var (at, size) = room.RoomSpan(m);
+                await Seen($"{tag}-side-room-{i + 1}", at + new Vector3(size.X / 2 - 0.7f, 2.7f, size.Y / 2 - 0.7f), at + new Vector3(-0.5f, 0.7f, -0.5f));
+            }
+            var (end, endSize) = room.RoomSpan(room.Maze.Rooms.First(r => r.Id == "boss"));
+            await Seen($"{tag}-the-leaders-room", end + new Vector3(endSize.X / 2 - 1, 2.8f, endSize.Y / 2 - 0.6f), end + new Vector3(-1, 0.9f, -endSize.Y * 0.25f));
+            await Seen($"{tag}-the-leaders-room-from-the-other-side", end + new Vector3(-endSize.X / 2 + 1, 2.8f, endSize.Y / 2 - 0.6f), end + new Vector3(1, 0.9f, -endSize.Y * 0.25f));
+            if (main.GangLeaderForTest is { } boss)
+                await Seen($"{tag}-{gang.Leader.ToLowerInvariant().Replace(' ', '-')}", boss.GlobalPosition + new Vector3(1.4f, 1.5f, 3.2f), boss.GlobalPosition + Vector3.Up * 1.1f);
+            else GD.Print($"{gang.Leader} isn't in");
+            main.GangBaseActionForTest(room.WayOut + new Vector3(0, 0.3f, -0.5f))?.Act();
+            await Wait(20);
+            main.GoOutsideForTest();
+            await Wait(20);
+        }
+        main.GangLeaderForced = null;
+        GetTree().Quit();
+    }
 }

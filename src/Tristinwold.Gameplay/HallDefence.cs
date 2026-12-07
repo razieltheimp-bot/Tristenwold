@@ -63,6 +63,20 @@ public static class HallDefence
     public static double Danger(Hall h, int heroLevel) =>
         (1 + (Math.Max(1, heroLevel) - 1) * 0.12) * (1 + (h.Kind is HallKind.Monastery or HallKind.FightClub ? 0.05 : 0.02) * Math.Clamp(h.Prowess, 0, 10));
 
+    /// <summary>How tough one of the founder's own company is, posted on watch at their hall: by their own level, and a little over the hall's hands for it.</summary>
+    public static double WatchDanger(int level) => (1 + (Math.Max(1, level) - 1) * 0.12) * 1.15;
+
+    /// <summary>How far past a hall's fence its watch takes notice of an armed hero; and how far off they have to get to be let be.</summary>
+    public const double WatchNotice = 12, WatchLetsGo = 45;
+
+    /// <summary>
+    /// Whether a hall's watch goes for a hero: never one of its own; another hero who's ready to fight other players (or
+    /// has a feud on with its founder) and is on its grounds; and, once they've turned, till that hero's put the fight
+    /// away or got well clear.
+    /// </summary>
+    public static bool WatchTurnsOn(Hall h, string who, bool fighting, double away, double yard, bool roused) =>
+        h.Kind != HallKind.Colony && !OneOfUs(h, who) && fighting && away < yard + (roused ? WatchLetsGo : WatchNotice);
+
     /// <summary>Whether a hall's people count a hero as one of their own: its founder, or one on its guild's rolls.</summary>
     public static bool OneOfUs(Hall h, string who) =>
         h.Owner.Equals(who, StringComparison.OrdinalIgnoreCase) || PlayerGuilds.OnRolls(h, who);

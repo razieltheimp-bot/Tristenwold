@@ -240,6 +240,15 @@ public partial class Enemy : Fighter
 
     /// <summary>One of the town Watch: it keeps the peace in Tristinwold's streets (see <see cref="TownWatch"/>).</summary>
     public bool Watch { get; set; }
+    /// <summary>One of a hero's own people on watch at their hall (see HallKeep): nobody's intruder there, whoever they've turned on.</summary>
+    public bool OnHallWatch { get; set; }
+    /// <summary>
+    /// One who's only ever knocked out, never killed (a sleeping hero's company on guard, see SleepGuards): how long they
+    /// lie where they fell, under their name, before they're gone from there (and whoever stood them up has them up again).
+    /// </summary>
+    public double KnockedOutFor { get; set; }
+    /// <summary>Lying knocked out (see <see cref="KnockedOutFor"/>).</summary>
+    public bool KnockedOut => State == EnemyState.Dead && KnockedOutFor > 0;
 
     /// <summary>Someone's animal (a farm's cow, a town's dog): the place it belongs to.</summary>
     public string? Owner { get; set; }
@@ -561,7 +570,7 @@ public partial class Enemy : Fighter
     public void RefreshPlate()
     {
         // The name, and what they are under it; their health is a bar drawn under that (see Nameplates).
-        Plate.Text = State == EnemyState.Dead ? (Bond is not null ? $"{Stats.Name}\ndown" : "")
+        Plate.Text = State == EnemyState.Dead ? (Bond is not null ? $"{Stats.Name}\ndown" : KnockedOutFor > 0 ? $"{Stats.Name}\nknocked out" : "")
             : Bond is not null ? $"{Stats.Name}\nLv {Bond.Level} {Capital(Bond.Stage)}{(Bond.Hungry ? ", hungry" : "")}"
             : Rider ? $"{Stats.Name}\nDragon Knight"
             : Stats.Name;
@@ -1415,6 +1424,14 @@ public partial class Enemy : Fighter
             _revive = 20;
             RefreshPlate();
             Felled?.Invoke(this);
+            return;
+        }
+        if (KnockedOutFor > 0)
+        {
+            // Knocked out, not killed: it lies there under its name till it's up again.
+            RefreshPlate();
+            var lying = GetTree().CreateTimer(KnockedOutFor);
+            lying.Timeout += QueueFree;
             return;
         }
         Plate.Text = "";

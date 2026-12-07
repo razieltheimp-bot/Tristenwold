@@ -171,4 +171,144 @@ public class HallTests
         Assert.Equal(Groves.MostEach, city.Grove.Count(t => t.Owner == "Oak"));
         Assert.True(Groves.MayPlant("Spiritcaller") && !Groves.MayPlant("Wizard"));
     }
+
+    static Hall Another(CityEconomy city, HallKind kind, string owner, double x, double z)
+    {
+        var n = city.NextHall(owner, kind);
+        var hall = new Hall { Owner = owner, Hero = owner, Kind = kind, Name = Halls.HallName(owner, Halls.PlanOf(kind), n), X = x, Z = z, Number = n };
+        Assert.True(city.Apply(CityAction.HallFound(hall)));
+        return city.Halls[hall.Key];
+    }
+
+    [Fact]
+    public void A_founder_has_as_many_halls_of_a_kind_as_they_find_room_for()
+    {
+        var city = CityEconomy.Start(1);
+        var plan = Halls.PlanOf(HallKind.Monastery);
+        Assert.Equal("Ana's Monastery", Halls.HallName("Ana", plan, 0));
+        Assert.Equal("Ana's Second Monastery", Halls.HallName("Ana", plan, 2));
+        Assert.Equal("Ana's Third Colony", Halls.HallName("Ana", Halls.PlanOf(HallKind.Colony), 3));
+        Assert.Equal(0, city.NextHall("Ana", HallKind.Monastery));
+
+        var first = Found(city, HallKind.Monastery, "Ana");
+        Assert.Equal(2, city.NextHall("Ana", HallKind.Monastery));
+        Assert.Equal(0, city.NextHall("Ana", HallKind.Spire)); // counted kind by kind
+        Assert.Equal(0, city.NextHall("Zed", HallKind.Monastery)); // and founder by founder
+
+        var second = Another(city, HallKind.Monastery, "Ana", 900, 500);
+        Assert.Equal(2, second.Number); // the shared world keeps its number, as it does a second colony's
+        Assert.Equal("Ana's Second Monastery", second.Name);
+        Assert.NotEqual(first.Key, second.Key);
+        Assert.Same(second, city.Halls[second.Key]);
+        Assert.Equal([first.Key, second.Key], city.HallsOf("Ana", HallKind.Monastery).Select(h => h.Key));
+        Assert.Same(first, city.HallOf("Ana", HallKind.Monastery)); // "their monastery" is still their first
+
+        // Each wants its own ground, the same as any two halls.
+        Assert.False(city.Apply(CityAction.HallFound(new Hall { Owner = "Ana", Hero = "Ana", Kind = HallKind.Monastery, Name = "Too close", X = 920, Z = 510, Number = 3 })));
+        var third = Another(city, HallKind.Monastery, "Ana", 1300, 500);
+        Assert.Equal((3, "Ana's Third Monastery"), (third.Number, third.Name));
+
+        // Each is run on its own: its own people, its own till.
+        Assert.True(city.Apply(CityAction.HallRecruit(second.Key, 10)));
+        Assert.Equal((1, 2, 1), (first.Members, second.Members, third.Members));
+
+        // It's all still there after a save, each under its own key.
+        var back = JsonSerializer.Deserialize<CityEconomy>(JsonSerializer.Serialize(city))!;
+        Assert.Equal(3, back.HallsOf("Ana", HallKind.Monastery).Count());
+        Assert.All(back.Halls, kv => Assert.Equal(kv.Key, kv.Value.Key));
+
+        // Shutting one leaves the others, and the next one founded takes a number nobody has.
+        Assert.True(city.Apply(CityAction.HallClose(first.Key)));
+        Assert.Equal([second.Key, third.Key], city.HallsOf("Ana", HallKind.Monastery).Select(h => h.Key));
+        Assert.Equal(4, city.NextHall("Ana", HallKind.Monastery));
+    }
+
+    [Fact]
+    public void A_founders_halls_talk_as_one_guild()
+    {
+        var city = CityEconomy.Start(1);
+        var first = Found(city, HallKind.Monastery, "Ana");
+        var second = Another(city, HallKind.Monastery, "Ana", 900, 500);
+        Assert.True(city.Apply(CityAction.GuildJoin(first.Key, "Bram")));
+        Assert.True(city.Apply(CityAction.GuildJoin(second.Key, "Dax")));
+        Assert.Same(second, city.GuildOf("Dax")); // on the second one's rolls
+        Assert.Same(first, city.GuildSeat("Dax")); // heard under the founder's first
+        Assert.Same(first, city.GuildSeat("Ana"));
+        Assert.Same(first, city.GuildSeat("Bram"));
+        Assert.Null(city.GuildSeat("Zed"));
+        Assert.Equal(["Ana", "Bram", "Dax"], city.GuildFolk(first));
+    }
+
+    [Fact]
+    public void A_founders_halls_are_places_to_post_their_company_on_watch()
+    {
+        var city = CityEconomy.Start(1);
+        var first = Found(city, HallKind.Spire, "Ana");
+        var second = Another(city, HallKind.Spire, "Ana", 900, 500);
+        Found(city, HallKind.Chapel, "Mira", 1300, 500);
+        Assert.Equal([Watch.HallPlace(first), Watch.HallPlace(second)], Watch.HallPlaces(city, "Ana"));
+        Assert.Equal(Watch.HallPlaces(city, "Ana"), Watch.Posts(city, "Ana")); // no towns or colonies of hers: only her halls
+        Assert.Single(Watch.HallPlaces(city, "Mira"));
+        Assert.Empty(Watch.HallPlaces(city, "Zed"));
+        Assert.NotEqual(Watch.HallPlace(first), Watch.HallPlace(second));
+
+        var place = Watch.HallPlace(second);
+        var company = Enumerable.Range(0, Watch.MostAtHall - 1).Select(i => new Bond { Name = $"B{i}", Posted = place }).ToList();
+        Assert.True(Watch.RoomAtHall(company, place));
+        company.Add(new Bond { Name = "Last", Posted = place });
+        Assert.False(Watch.RoomAtHall(company, place));
+        Assert.True(Watch.RoomAtHall(company, Watch.HallPlace(first))); // each hall has its own room
+
+        Assert.True(HallDefence.WatchDanger(10) > HallDefence.WatchDanger(3)); // by their own level
+        Assert.True(HallDefence.WatchDanger(6) > HallDefence.Danger(first, 6)); // and a little over the hall's hands
+    }
+
+    [Fact]
+    public void A_hall_keeps_who_stands_watch_at_it_for_every_game_to_see()
+    {
+        Assert.Equal("Brin|6", Halls.Watcher("Brin", 6));
+        Assert.Equal(("Brin", 6), Halls.WatcherOf("Brin|6")!.Value);
+        Assert.Equal("Bad Name|1", Halls.Watcher("Bad|Name", 0)); // the bar is the hall's own, and a level's at least one
+        Assert.Null(Halls.WatcherOf("no level"));
+        Assert.Null(Halls.WatcherOf("|3"));
+        Assert.Null(Halls.WatcherOf($"{new string('x', 41)}|3"));
+        Assert.Equal(["A|1", "B|2", "C|3", "D|4"], Halls.WatchFrom(["A|1", "garbled", "B|2", "C|3", "D|4", "E|5"])); // four at most, and nothing garbled
+        Assert.Empty(Halls.WatchFrom(null));
+
+        var city = CityEconomy.Start(1);
+        var spire = Found(city, HallKind.Spire, "Ana");
+        Assert.Empty(spire.Watch);
+        Assert.True(city.Apply(CityAction.HallWatch(spire.Key, ["Brin|6", "Wyn|3"])));
+        Assert.Equal(["Brin|6", "Wyn|3"], spire.Watch);
+        var back = JsonSerializer.Deserialize<CityEconomy>(JsonSerializer.Serialize(city))!;
+        Assert.Equal(["Brin|6", "Wyn|3"], back.Halls[spire.Key].Watch); // kept with the hall, founder on or not
+        Assert.True(city.Apply(CityAction.HallWatch(spire.Key, [])));
+        Assert.Empty(spire.Watch);
+        Assert.False(city.Apply(CityAction.HallWatch("Nobody#Spire", ["Brin|6"])));
+
+        // Put back up after the server lost it, its watch comes back with it.
+        var own = HallBook.Copy(spire);
+        own.Watch = ["Brin|6"];
+        Assert.True(city.Apply(CityAction.HallClose(spire.Key)));
+        Assert.True(city.Apply(CityAction.HallRestore(own)));
+        Assert.Equal(["Brin|6"], city.Halls[own.Key].Watch);
+    }
+
+    [Fact]
+    public void A_halls_watch_goes_for_another_hero_who_comes_armed_and_nobody_else()
+    {
+        var city = CityEconomy.Start(1);
+        var hall = Found(city, HallKind.Monastery, "Ana");
+        const double yard = 17;
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Ana", fighting: true, away: 5, yard, roused: false)); // never its founder
+        Assert.True(city.Apply(CityAction.GuildJoin(hall.Key, "Dax")));
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Dax", fighting: true, away: 5, yard, roused: false)); // nor one of its guild
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Bram", fighting: false, away: 5, yard, roused: false)); // nor anyone who walks in peaceably
+        Assert.True(HallDefence.WatchTurnsOn(hall, "Bram", fighting: true, away: 5, yard, roused: false)); // one who comes ready for a fight
+        Assert.True(HallDefence.WatchTurnsOn(hall, "Bram", fighting: true, away: yard + HallDefence.WatchNotice - 1, yard, roused: false));
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Bram", fighting: true, away: yard + HallDefence.WatchNotice + 1, yard, roused: false)); // but not from down the road
+        Assert.True(HallDefence.WatchTurnsOn(hall, "Bram", fighting: true, away: yard + HallDefence.WatchNotice + 1, yard, roused: true)); // once they've turned, they follow a way
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Bram", fighting: true, away: yard + HallDefence.WatchLetsGo + 1, yard, roused: true)); // and let go, well clear
+        Assert.False(HallDefence.WatchTurnsOn(hall, "Bram", fighting: false, away: 5, yard, roused: true)); // or when the fight's put away
+    }
 }

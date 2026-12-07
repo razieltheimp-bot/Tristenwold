@@ -46,6 +46,7 @@ public partial class Main
         if ((_gangTick -= delta) > 0) return;
         _gangTick = 0.25;
         KeepInnerRing();
+        TendGangCellar();
         if ((_gangRespawn -= 0.25) <= 0)
         {
             _gangRespawn = 10;
@@ -72,7 +73,7 @@ public partial class Main
                  })
         {
             if (!cameFromOutside || new Vector2(pos.X - gap.X, pos.Z - gap.Z).Length() > 14) continue;
-            if (_watch.GateGuard(key) is not { } guard || guard.GlobalPosition.DistanceTo(pos) > 30) continue;
+            if (_watch.GateGuards(key).Where(g => g.GlobalPosition.DistanceTo(pos) <= 30).MinBy(g => g.GlobalPosition.DistanceTo(pos)) is not { } guard) continue;
             _player.GlobalPosition = outside with { Y = City.FloorAt(outside) + 0.2f };
             _player.Velocity = Vector3.Zero;
             _wasOutsideInner = true;
@@ -80,7 +81,7 @@ public partial class Main
             {
                 _turnedBackAt = _clock;
                 Sound.Ui("error", -6);
-                _hud.Toast($"\"Not you.\" The watchman on the gate puts out an arm. The inner ring's for those the city thinks well of (+{InnerRingRegard:0} with Tristinwold; you're {ReputationBook.Number(Repute.Town(ReputationBook.Capital))}), its council, and the Watch.", 9);
+                StoppedAtGate(guard);
             }
             return;
         }
@@ -93,6 +94,26 @@ public partial class Main
         _hud.Toast($"A patrol of the Watch sees you in the inner ring without leave: {InnerRingFine} crowns on your head ({_standing.Bounty} in all). Pay it at the Watch House.", 9);
         _hud.Log($"Seen in the inner ring without leave: {InnerRingFine} crowns on your head.");
         Save();
+    }
+
+    /// <summary>
+    /// The watch on an inner gateway stops a hero who hasn't leave to go in, and says so to their face: who the inner
+    /// ring's for, and (asked) what would get them in. Nothing's taken and nobody's hurt; they're simply not let past.
+    /// </summary>
+    void StoppedAtGate(Enemy guard)
+    {
+        var who = guard.Stats.Name;
+        var regard = ReputationBook.Number(Repute.Town(ReputationBook.Capital));
+        _hud.Log($"Stopped at the inner gate by {who}: not allowed in without leave.");
+        if (_hud.Talking) // already in a conversation: a word over it, not another on top
+        {
+            _hud.Toast($"\"Hold there. You're not allowed in here.\" {who} bars the gateway. The inner ring's for those Tristinwold thinks well of (+{InnerRingRegard:0}; you're {regard}), its council, and the Watch.", 9);
+            return;
+        }
+        _hud.Talk(who, $"\"Hold there.\" {who} steps into the gateway, a hand up, and the other of the watch comes off the wall behind. \"You're not allowed in here. The inner ring's for those the city thinks well of, for its council, and for the Watch. You're none of those. Back the way you came.\"",
+            ("What would get me in?", () => _hud.Talk(who, $"\"A good name in Tristinwold: +{InnerRingRegard:0} with the city, and yours stands at {regard}. Do some good out here, where it's needed, and they'll hear of it. Or a seat on the council. Or the Watch's badge: ask at the Watch House, by the east gate. Then I'll stand aside and call you by name.\"",
+                ("I'll be back, then.", () => _hud.EndTalk()))),
+            ("I'll go.", () => _hud.EndTalk()));
     }
 
     static Vector3 InnerGap(float degrees, float radius)

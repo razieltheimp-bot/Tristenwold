@@ -34,6 +34,9 @@ public sealed partial class ServerCore
         if (guild && !City.GuildActionAllowed(player, t.Action)) return [Refused(player, "Only the hall's founder can do that.")];
         // A hall goes back up as it stood only for its own founder.
         if (t.Action is { Kind: "hall_restore", Hall: { } restored } && !restored.Owner.Equals(player, StringComparison.OrdinalIgnoreCase)) return [Refused(player, "That isn't yours.")];
+        // Who stands watch at a hall is its founder's to say.
+        if (t.Action is { Kind: "hall_watch", Contract: { } watched } && !(City.Halls.TryGetValue(watched, out var kept) && kept.Owner.Equals(player, StringComparison.OrdinalIgnoreCase)))
+            return [Refused(player, "That isn't yours.")];
         // A hall that won't stand where it was founded: its founder hears why, rather than seeing it simply vanish.
         var founding = t.Action.Kind is "hall_found" or "hall_restore" ? City.WhyNoHall(t.Action) : null;
         City.Apply(t.Action);

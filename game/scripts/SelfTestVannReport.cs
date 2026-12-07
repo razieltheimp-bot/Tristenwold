@@ -46,6 +46,13 @@ public partial class SelfTest
         Check(busy.Count(l => l.StartsWith("• ")) == 15 && busy.Any(l => l == "• and 8 smaller things."), $"a busy quarter hour keeps to fourteen lines and counts the rest ({busy.Count(l => l.StartsWith("• "))} lines)");
         Check(busy.Any(l => l.Contains("died at (10, 20)")) && busy.Any(l => l.Contains("reached level 12")), "and what was dropped was the oldest small things, never a death or a level");
         Check(busy.Any(l => l.Contains("Hand 19")) && !busy.Any(l => l.Contains("Hand 0 ")), "the newest small things stay");
+
+        HashSet<string>? held = null;
+        Check(Main.VannFreshForTest(ref held, [], false).Count == 0 && held is null, "before the server's city has come, no look is taken at what he holds");
+        Check(Main.VannFreshForTest(ref held, ["s:4:-2", "s:1:3"], true).Count == 0 && held is { Count: 2 }, "towns he held when he came in aren't told as taken");
+        var taken = Main.VannFreshForTest(ref held, ["s:4:-2", "s:1:3", "s:0:7"], true);
+        Check(taken.Count == 1 && taken[0] == "s:0:7", $"a town taken since is told ({string.Join(", ", taken)})");
+        Check(Main.VannFreshForTest(ref held, ["s:4:-2", "s:1:3", "s:0:7"], true).Count == 0, "and told once");
     }
 }
 #endif

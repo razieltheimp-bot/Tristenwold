@@ -275,6 +275,23 @@ public static class Watch
     /// <summary>The places that are the hero's to post someone to: the councils they rule (a colony's is its founder's from the first day).</summary>
     public static IEnumerable<string> Places(CityEconomy city, string hero) =>
         city.Councils.Where(c => c.Value.Ruler == hero).Select(c => c.Key).Order(StringComparer.Ordinal);
+
+    /// <summary>How one of the hero's halls is told from a town, as somewhere to be posted.</summary>
+    public const string HallMark = "hall:";
+    /// <summary>How many of the company can stand watch at one hall.</summary>
+    public const int MostAtHall = 4;
+
+    /// <summary>One of the hero's halls as a place to be posted to.</summary>
+    public static string HallPlace(Hall h) => HallMark + h.Key;
+
+    /// <summary>The hero's own halls they can post someone to: every monastery, spire, fight club and the rest they've founded.</summary>
+    public static IEnumerable<string> HallPlaces(CityEconomy city, string hero) => city.HallsOf(hero).Select(HallPlace);
+
+    /// <summary>Everywhere the hero can post someone: the towns and colonies they rule, then their halls.</summary>
+    public static IEnumerable<string> Posts(CityEconomy city, string hero) => Places(city, hero).Concat(HallPlaces(city, hero));
+
+    /// <summary>Whether there's room for one more of the company on watch at a hall.</summary>
+    public static bool RoomAtHall(IEnumerable<Bond> company, string place) => company.Count(b => b.Posted == place) < MostAtHall;
 }
 
 /// <summary>

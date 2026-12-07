@@ -127,8 +127,11 @@ public sealed record Ride(string Kind, float X, float Y, float Z, float Yaw, flo
 /// <summary>
 /// One of a hero's company as other players see it: what it's called, what to draw (<paramref name="Look"/>, as the
 /// game's bodies are named, and how big), where it is, and what it's been given to wear (item ids, comma-separated).
+/// <paramref name="Kind"/> and <paramref name="Level"/>: what it is (as the bestiary names it) and how far along, so
+/// another game can stand it up to guard its hero while they sleep (see <see cref="Gameplay.SleepGuard"/>); null and 0
+/// from a game too old to say.
 /// </summary>
-public sealed record Follower(string Name, string Look, float Size, float X, float Y, float Z, float Yaw, float Speed, string? Gear = null);
+public sealed record Follower(string Name, string Look, float Size, float X, float Y, float Z, float Yaw, float Speed, string? Gear = null, string? Kind = null, int Level = 0);
 
 /// <summary>
 /// This hero's blow landed on another player's hero (any blow, any reason: there's no asking). The harm is worked
@@ -265,7 +268,15 @@ public sealed record Sleepers(IReadOnlyList<SleeperView> All) : Message;
 
 /// <param name="Health">How much fight is left in them, 0 to 1.</param>
 /// <param name="Fallen">Cut down: they lie where they fell until their player comes back.</param>
-public sealed record SleeperView(string Player, string Name, string Look, string? Avatar, float X, float Y, float Z, float Yaw, double Health, bool Safe, bool Fallen, string? Gear = null);
+/// <param name="Guards">The company that was at their heels when they went, standing guard over them (see <see cref="Gameplay.SleepGuard"/>); null for none, or from an older server.</param>
+public sealed record SleeperView(string Player, string Name, string Look, string? Avatar, float X, float Y, float Z, float Yaw, double Health, bool Safe, bool Fallen, string? Gear = null,
+    IReadOnlyList<SleeperGuard>? Guards = null);
+
+/// <summary>
+/// One of a sleeping hero's company, on guard over them: what it's called, what to draw and how big, what it wears,
+/// and what it is and how far along (as a <see cref="Follower"/>'s), so each game can stand it up to fight.
+/// </summary>
+public sealed record SleeperGuard(string Name, string Look, float Size, string? Gear = null, string? Kind = null, int Level = 0);
 
 /// <summary>
 /// Back from being away: who went for this hero while they slept, and who cut them down and what that one won by it
@@ -306,6 +317,14 @@ public static class Wire
     /// <see cref="Welcome"/>'s flags. Against an older one, a game founds it again instead.
     /// </summary>
     public const string HallFeature = "halls1";
+
+    /// <summary>
+    /// A server that keeps more than one hall of a kind for a founder (a second monastery, a third spire: it keeps each
+    /// one's number, as it always has a colony's) says so in its <see cref="Welcome"/>'s flags. Against an older one a
+    /// game doesn't offer another: that server would file the second under the first one's name. The same server keeps
+    /// who stands watch at a hall (a <c>hall_watch</c> city action), so other players see them there.
+    /// </summary>
+    public const string ManyHallsFeature = "halls2";
 
     /// <summary>
     /// A server that passes on what heroes ride (<see cref="Moved.Ride"/>) says so in its <see cref="Welcome"/>'s flags, and a game

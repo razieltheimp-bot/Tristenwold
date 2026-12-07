@@ -29,8 +29,19 @@ public sealed partial class CityEconomy
 {
     /// <summary>The guild a hero is in: the hall they founded (not a colony), or the one whose rolls they're on.</summary>
     public Hall? GuildOf(string who) =>
-        Halls.Values.Where(PlayerGuilds.IsGuild).OrderBy(h => h.Founded).FirstOrDefault(h => h.Owner.Equals(who, StringComparison.OrdinalIgnoreCase))
+        Halls.Values.Where(PlayerGuilds.IsGuild).OrderBy(h => h.Founded).ThenBy(h => Math.Max(1, h.Number)).FirstOrDefault(h => h.Owner.Equals(who, StringComparison.OrdinalIgnoreCase))
         ?? Halls.Values.Where(PlayerGuilds.IsGuild).FirstOrDefault(h => PlayerGuilds.OnRolls(h, who));
+
+    /// <summary>
+    /// The hall a hero's guild talks under: its founder's first. A founder with several halls leads one guild across all
+    /// of them, so whoever's on the rolls of any of them is heard by the rest.
+    /// </summary>
+    public Hall? GuildSeat(string who) => GuildOf(who) is { } h ? GuildOf(h.Owner) ?? h : null;
+
+    /// <summary>Everyone in the guild that talks under a hall: its founder, then the rolls of every hall of theirs.</summary>
+    public IEnumerable<string> GuildFolk(Hall seat) =>
+        Halls.Values.Where(h => PlayerGuilds.IsGuild(h) && h.Owner.Equals(seat.Owner, StringComparison.OrdinalIgnoreCase)).OrderBy(h => h.Founded).ThenBy(h => Math.Max(1, h.Number))
+            .SelectMany(h => h.Guild).Prepend(seat.Owner).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The guild a hero has asked to join and waits on, if any.</summary>
     public Hall? AskingAt(string who) => Halls.Values.Where(PlayerGuilds.IsGuild).FirstOrDefault(h => h.Asking.Contains(who, StringComparer.OrdinalIgnoreCase));

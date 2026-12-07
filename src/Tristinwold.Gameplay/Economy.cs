@@ -118,6 +118,7 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction HallGuard(string key) => new("hall_guard", Contract: key);
     public static CityAction HallServed(string key, string who) => new("hall_served", who, Contract: key);
     public static CityAction HallClose(string key) => new("hall_close", Contract: key);
+    public static CityAction HallWatch(string key, IReadOnlyList<string> watch) => new("hall_watch", Contract: key, Items: watch);
     /// <summary>A hero asks to join a hero's hall as one of its guild: they're in, or, if its founder lets people in only by their leave, asking.</summary>
     public static CityAction GuildJoin(string key, string who) => new("guild_join", who, Contract: key);
     /// <summary>The founder lets in a hero who asked.</summary>

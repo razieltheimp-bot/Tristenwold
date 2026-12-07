@@ -66,11 +66,20 @@ public sealed class HttpGameClient : IGameLink
 
     public bool TryReceive(out Message message) => _inbox.TryDequeue(out message!);
 
+    /// <summary>What's on its way in a sync that hasn't been answered, then what's waiting behind it.</summary>
+    readonly List<Message> _pending = [];
+    readonly object _gate = new();
+
+    public IReadOnlyList<Message> Unsent
+    {
+        get { lock (_gate) return [.. _pending, .. _outbox]; }
+    }
+
     async Task RunAsync(CancellationToken ct)
     {
         var delay = TimeSpan.FromSeconds(1);
         string? session = null;
-        var pending = new List<Message>();
+        var pending = _pending; // only this loop changes it; the game only reads it, under the gate
         while (!ct.IsCancellationRequested)
         {
             try
@@ -92,15 +101,18 @@ public sealed class HttpGameClient : IGameLink
                 }
 
                 while (_wake.CurrentCount > 0) _wake.Wait(0); // whatever woke us goes out with this sync
-                while (_outbox.TryDequeue(out var m)) pending.Add(m);
-                // Only the latest position matters; the ones before it would only be played back late.
-                for (var i = pending.FindLastIndex(m => m is Moved) - 1; i >= 0; i--)
-                    if (pending[i] is Moved) pending.RemoveAt(i);
+                lock (_gate)
+                {
+                    while (_outbox.TryDequeue(out var m)) pending.Add(m);
+                    // Only the latest position matters; the ones before it would only be played back late.
+                    for (var i = pending.FindLastIndex(m => m is Moved) - 1; i >= 0; i--)
+                        if (pending[i] is Moved) pending.RemoveAt(i);
+                }
                 _sending = pending.Count > 0;
                 var (status, synced) = await PostAsync("v1/sync", JsonSerializer.Serialize(new SyncRequest(session, pending), Wire.Options), ct).ConfigureAwait(false);
                 if (status == HttpStatusCode.Unauthorized) { session = null; continue; } // timed out: join again, keep what we had to say
                 if (status != HttpStatusCode.OK) throw new HttpRequestException(synced.Error ?? $"sync failed ({(int)status})");
-                pending.Clear();
+                lock (_gate) pending.Clear();
                 _sending = false;
                 Take(synced);
                 await Task.Delay(Interval, ct).ConfigureAwait(false);

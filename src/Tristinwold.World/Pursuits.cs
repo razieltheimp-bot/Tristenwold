@@ -48,6 +48,8 @@ public sealed class PursuitBook
     public Dictionary<string, Dictionary<string, int>> Chests { get; set; } = [];
     /// <summary>The halls and colonies the hero founded on the shared world: the hero's own copy, kept apart from the city the server sends, to put back whatever it's missing.</summary>
     public HallBook Halls { get; set; } = new();
+    /// <summary>The council seats the hero holds on a shared world: their own copy, to claim back a seat the server's city has lost.</summary>
+    public SeatBook Seats { get; set; } = new();
     public List<Snare> Snares { get; set; } = [];
     public TreasureHunt? Hunt { get; set; }
     public Dictionary<string, double> WaryUntil { get; set; } = [];

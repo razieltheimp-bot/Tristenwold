@@ -170,6 +170,41 @@ public class SharedWorldTests
     }
 
     [Fact]
+    public void A_player_who_goes_leaves_their_company_on_guard_over_them_and_nothing_done_there_reaches_it()
+    {
+        var server = NewServer();
+        server.Connect(Hi("Joe"));
+        server.Connect(Hi("Mira"));
+        var company = Enumerable.Range(0, 14).Select(i => new Follower($"Pet {i}", "wolf", 0.9f, 10 + i, 0.5f, -3, 0, 0, i == 0 ? "Head:leather_cap" : null, "wolf", 3 + i)).ToList();
+        server.Handle("Joe", new Moved("Knight", "head=1", "Sir Joe", 10, 0.5f, -3, 1.2f, 3.8f, null, 0, Followers: company));
+
+        var lying = Assert.Single(Assert.Single(To<Sleepers>(server.Disconnect("Joe"), "Mira")).All);
+        Assert.NotNull(lying.Guards);
+        Assert.Equal(SleepGuard.Most, lying.Guards!.Count); // as many as stand guard, no more
+        Assert.Equal(new SleeperGuard("Pet 0", "wolf", 0.9f, "Head:leather_cap", "wolf", 3), lying.Guards[0]);
+        Assert.Equal(("Pet 9", 12), (lying.Guards[9].Name, lying.Guards[9].Level));
+
+        // It goes over the wire and into the campaign file, and comes back as it was.
+        var wire = Assert.IsType<Sleepers>(Wire.Decode(Wire.Encode(new Sleepers([lying]))));
+        Assert.Equal(lying.Guards, Assert.Single(wire.All).Guards);
+        var reloaded = System.Text.Json.JsonSerializer.Deserialize<CampaignState>(System.Text.Json.JsonSerializer.Serialize(server.State, Wire.Options), Wire.Options)!;
+        Assert.Equal(SleepGuard.Most, reloaded.Sleepers["joe"].Guards.Count);
+
+        // Whatever's done to the sleeper, the company kept with them is the same: the server takes no blows at guards.
+        server.Handle("Mira", new StrikeHero("Joe", 1_000_000, DamageKind.Physical, AttackKind.Weapon, false));
+        var after = Assert.Single(server.SleepersMessage().All);
+        Assert.True(after.Fallen);
+        Assert.Equal(lying.Guards, after.Guards);
+
+        // Back again: the sleeper and their guards are gone from the world's view.
+        Assert.Empty(Assert.Single(To<Sleepers>(server.Connect(Hi("Joe")), "Mira")).All);
+
+        // A hero with nobody at their heels has no guards, and says so with nothing (as an older server would).
+        server.Handle("Mira", new Moved("Wizard", null, "Mira", 0, 0, 0, 0, 0, null, 0));
+        Assert.Null(Assert.Single(Assert.Single(To<Sleepers>(server.Disconnect("Mira"), "Joe")).All).Guards);
+    }
+
+    [Fact]
     public void A_player_who_goes_is_left_asleep_where_they_were_for_everyone_to_see()
     {
         var server = NewServer();

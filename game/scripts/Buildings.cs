@@ -120,6 +120,87 @@ public static class Buildings
         return null;
     }
 
+    /// <summary>How far it is, on the flat, to the nearest door: so E at a door means the door, not someone stood a few steps off.</summary>
+    public static float DoorGap(Vector3 pos)
+    {
+        Doors.RemoveAll(d => !GodotObject.IsInstanceValid(d.Body));
+        var nearest = float.MaxValue;
+        foreach (var (body, _, _, front) in Doors)
+        {
+            if (!body.IsInsideTree()) continue;
+            var door = body.ToGlobal(new Vector3(0, 0, front));
+            if (Mathf.Abs(door.Y - pos.Y) <= 4) nearest = Math.Min(nearest, new Vector2(door.X - pos.X, door.Z - pos.Z).Length());
+        }
+        return nearest;
+    }
+
+    /// <summary>
+    /// A spot by the nearest door and not in it: so many metres out from the door and so many to one side, where
+    /// someone can wait without standing in the doorway or in the wall. Null if there's no door that near.
+    /// </summary>
+    public static Vector3? BesideDoor(Vector3 pos, float within, float outFrom = 1.7f, float aside = 2f)
+    {
+        Doors.RemoveAll(d => !GodotObject.IsInstanceValid(d.Body));
+        Vector3? best = null;
+        var nearest = within;
+        foreach (var (body, _, _, front) in Doors)
+        {
+            if (!body.IsInsideTree()) continue;
+            var door = body.ToGlobal(new Vector3(0, 0, front));
+            var flat = new Vector2(door.X - pos.X, door.Z - pos.Z).Length();
+            if (flat >= nearest) continue;
+            nearest = flat;
+            var outward = (body.GlobalBasis.Z with { Y = 0 }).Normalized();
+            best = door + outward * outFrom + new Vector3(outward.Z, 0, -outward.X) * aside;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// A spot moved out of whatever's built there: if it falls inside a building's walls (or a town wall, or anything
+    /// else solid that's been built), it's moved to the nearest side of it and <paramref name="room"/> metres clear,
+    /// and again if that put it in the next one. Things overhead (a bridge) and floors underfoot (a raised ring's
+    /// paving) don't count: only what someone standing there would be standing in.
+    /// </summary>
+    public static Vector3 ClearOf(SceneTree tree, Vector3 at, float room = 0.7f)
+    {
+        var walls = new List<Foot>();
+        foreach (var n in tree.GetNodesInGroup(Group).OfType<Node3D>())
+        {
+            if (!n.IsInsideTree() || new Vector2(n.GlobalPosition.X - at.X, n.GlobalPosition.Z - at.Z).Length() > 45) continue;
+            foreach (var c in n.GetChildren().OfType<CollisionShape3D>())
+            {
+                if (c.Shape is not BoxShape3D box || c.Disabled) continue;
+                var t = c.GlobalTransform;
+                var (u, v) = (new Vector2(t.Basis.X.X, t.Basis.X.Z), new Vector2(t.Basis.Z.X, t.Basis.Z.Z));
+                if (u.Length() < 0.01f || v.Length() < 0.01f) continue;
+                var up = Mathf.Abs(t.Basis.Y.Y) * box.Size.Y / 2;
+                if (t.Origin.Y + up < at.Y + 0.4f || t.Origin.Y - up > at.Y + 1.6f) continue; // underfoot, or overhead
+                walls.Add(new Foot(new Vector2(t.Origin.X, t.Origin.Z), u.Normalized(), v.Normalized(), box.Size.X / 2 * u.Length(), box.Size.Z / 2 * v.Length(), t.Origin.Y - up, t.Origin.Y + up));
+            }
+        }
+        if (walls.Count == 0) return at;
+        var p = new Vector2(at.X, at.Z);
+        for (var pass = 0; pass < 8; pass++)
+        {
+            var moved = false;
+            foreach (var f in walls)
+            {
+                var d = p - f.Centre;
+                var (u, v) = (d.Dot(f.U), d.Dot(f.V));
+                var (inU, inV) = (f.HalfU + room - Mathf.Abs(u), f.HalfV + room - Mathf.Abs(v));
+                if (inU <= 0 || inV <= 0) continue;
+                p += inU < inV ? f.U * ((inU + 0.02f) * (u < 0 ? -1 : 1)) : f.V * ((inV + 0.02f) * (v < 0 ? -1 : 1));
+                moved = true;
+            }
+            if (!moved) break;
+        }
+        return new Vector3(p.X, at.Y, p.Y);
+    }
+
+    /// <summary>Whether a spot is inside something built (as <see cref="ClearOf"/> counts it), with so much room about it.</summary>
+    public static bool Inside(SceneTree tree, Vector3 at, float room = 0) => ClearOf(tree, at, room).DistanceTo(at) > 0.01f;
+
     /// <summary>The spots outside every door within a distance (where townsfolk run to, to get in out of a raid).</summary>
     public static IEnumerable<Vector3> DoorsWithin(Vector3 pos, float within)
     {

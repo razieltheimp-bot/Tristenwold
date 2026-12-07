@@ -124,6 +124,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         Main.FarWorldKind => (Main.StarWorldWide, Main.StarWorldWide, 80),
         Main.OrbitalKind => (22, 30, 6),
         Main.ShipInsideKind => (16, 30, 3),
+        Main.GangCellarKind => (Main.GangCellarWide, Main.GangCellarDeep, Main.GangCellarHigh),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Wide, p.Deep, p.High),
         _ => (8, 9, 3),
     };
@@ -131,7 +132,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
     public static string Called(string kind) => kind switch
     {
         "longhall" => "long hall", "smithy" => "smithy", "barn" => "barn", "warehouse" => "warehouse", "storehouse" => "old storehouse", "church" => "church", "keep" => "keep", "tower" => "tower",
-        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", Main.VoidKind => "dark between the worlds", Main.FarWorldKind => "far world", Main.OrbitalKind => "orbital colony", Main.ShipInsideKind => "ship", Main.SeaTrenchKind => "sea trench", "council" => "council chamber",
+        "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", Main.VoidKind => "dark between the worlds", Main.FarWorldKind => "far world", Main.OrbitalKind => "orbital colony", Main.ShipInsideKind => "ship", Main.SeaTrenchKind => "sea trench", "council" => "council chamber", Main.GangCellarKind => "cellars",
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d => Tristinwold.World.Dungeons.Called(d), _ => "house",
     };
 
@@ -148,7 +149,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == Main.VoidKind) { main.FurnishVoid(this); return; }
         if (kind == Main.FarWorldKind) { main.FurnishStarWorld(this, seed); return; }
         if (kind == Main.ShipInsideKind) { main.FurnishShipInside(this); return; } // below decks is all built by the ship (see ShipInside)
-        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind or Main.SeaTrenchKind or Main.OrbitalKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
+        var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind or Main.SeaTrenchKind or Main.OrbitalKind or Main.GangCellarKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
         var stone = kind is "church" or "keep" or "tower" or "smithy" or "warehouse" or "storehouse" or "council";
         Slab(Vector3.Down * 0.1f, new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : stone ? Surface.Stone : Surface.Planks);
         Slab(Vector3.Up * (high + 0.1f), new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : Surface.Timber);
@@ -181,6 +182,8 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind is Main.VoidKind or Main.FarWorldKind or Main.OrbitalKind) main.LeftTheVoid(kind);
         if (kind == "council") main.LeftTheCouncil();
         if (kind == Main.ShipInsideKind) main.LeftShipInside();
+        if (kind == Main.GangCellarKind) main.LeftTheGangCellar();
+        if (kind == "longhall") main.LeftTheGangHall();
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is not null) main.LeftTheDungeon();
         main.LeftTheShop();
     }
@@ -238,6 +241,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == Main.HellsKind) { main.FurnishHells(this, seed); return; }
         if (kind == Main.SeaTrenchKind) { main.FurnishSeaTrench(this, seed); return; }
         if (kind == Main.OrbitalKind) { main.FurnishOrbital(this); return; }
+        if (kind == Main.GangCellarKind) { FurnishGangCellar(deep, high); return; }
         if (Tristinwold.World.Dungeons.FromIndoor(kind) is { } dungeon) { FurnishDungeon(dungeon, wide, deep, high); return; }
         var rng = new Rng((ulong)Math.Abs(seed) + 11);
         StashIn(wide, deep);
@@ -340,6 +344,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
                 }
                 Guest("drinker", new Vector3(-wide / 2 + 2.2f, 0, -1), 1.6f);
                 Guest("townsfolk", new Vector3(3.2f, 0, 3.8f), -2.4f);
+                if (!IsTavern) main.GangHall(this); // a gang's long hall has a trap door in its floor (see GangBaseLife)
                 break;
             case "store":
                 Slab(new Vector3(0, 0.5f, -1.2f), new Vector3(wide - 3, 1, 0.8f), Surface.Timber); // the counter

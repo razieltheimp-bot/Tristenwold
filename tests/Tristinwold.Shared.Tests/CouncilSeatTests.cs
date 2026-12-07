@@ -93,3 +93,33 @@ public class CouncilSeatTests
         Assert.DoesNotContain("Later", frozen.City.CouncilOf(Stag).Heroes);
     }
 }
+
+/// <summary>What a game's given its link while the server can't be reached is still the link's to report, and goes when the server's back.</summary>
+public class UnsentLinkTests
+{
+    [Fact]
+    public async Task What_the_link_could_not_send_is_reported_and_goes_when_the_server_is_back()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        using var game = new HttpGameClient($"http://127.0.0.1:{port}/", () => new Hello("Ratsbane", "", Wire.ProtocolVersion, ["Ratsbane"]))
+            { Interval = TimeSpan.FromMilliseconds(30), IdleInterval = TimeSpan.FromMilliseconds(30) };
+        game.Start();
+        var seat = new CityTrade(CityAction.CouncilSeat("s:4:-5", "Ratsbane"));
+        game.Send(seat);
+        await Task.Delay(300); // nobody's listening: it can't have gone
+        Assert.Contains(seat, game.Unsent);
+        Assert.NotEqual(ClientStatus.Connected, game.Status);
+
+        var core = new ServerCore(CampaignState.SavedMan(), new ServerOptions { VannEnabled = false, RewindChance = 0, KeystoneMeetChance = 0 }, seed: 4);
+        var host = new SharedWorldHost(core, () => { });
+        using var gateway = new HttpGateway(host, $"http://127.0.0.1:{port}/");
+        gateway.Start();
+        for (var i = 0; i < 400 && (game.Status != ClientStatus.Connected || game.Unsent.Any(m => m is CityTrade)); i++) { host.Tick(); await Task.Delay(25); }
+        Assert.Equal(ClientStatus.Connected, game.Status);
+        Assert.DoesNotContain(seat, game.Unsent);
+        Assert.Contains("Ratsbane", core.City.CouncilOf("s:4:-5").Heroes);
+    }
+}

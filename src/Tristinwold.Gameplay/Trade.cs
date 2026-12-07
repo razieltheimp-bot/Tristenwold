@@ -49,8 +49,31 @@ public sealed class Pack
         Worn[item.Slot] = id;
         if (item.Slot == Slot.Weapon && item.Grip is Grip.TwoHand or Grip.Ranged && WornIn(Slot.Offhand) is { } offhand && offhand.Id != "spellbook") Unequip(Slot.Offhand);
         if (item.Slot == Slot.Offhand && WornIn(Slot.Weapon) is { Grip: Grip.TwoHand or Grip.Ranged } && item.Id != "spellbook") Unequip(Slot.Weapon);
+        if (item.Slot == Slot.Weapon && item.Grip != Grip.OneHand && Hands.IsPaired(WornIn(Slot.Offhand))) Unequip(Slot.Offhand); // a second weapon goes with a one-handed one only
         return true;
     }
+
+    /// <summary>
+    /// A second weapon in the off hand, out of the pack: any one-handed weapon, beside a one-handed weapon in the main
+    /// hand (two swords; a sword and an axe). Whatever the off hand held goes back in the pack. It gives half of what it
+    /// would in the main hand (see <see cref="Hands.OffhandShare"/>).
+    /// </summary>
+    public bool EquipOffhand(string id)
+    {
+        if (!CanPair(id) || !Take(id)) return false;
+        Unequip(Slot.Offhand);
+        Worn[Slot.Offhand] = id;
+        return true;
+    }
+
+    /// <summary>Whether a piece in the pack could go in the off hand as a second weapon just now: it's one-handed, and so is the weapon in the main hand.</summary>
+    public bool CanPair(string id) => Hands.Pairs(Gameplay.Items.Get(id)) && Count(id) > 0 && WornIn(Slot.Weapon) is { Grip: Grip.OneHand };
+
+    /// <summary>A weapon in each hand.</summary>
+    public bool Paired => Hands.IsPaired(WornIn(Slot.Offhand));
+
+    /// <summary>What everything worn adds up to of something, a second weapon in the off hand giving its share of it.</summary>
+    double Gifts(Func<Item, double> of) => Worn.Sum(w => Gameplay.Items.Get(w.Value) is { } item ? of(item) * (w.Key == Slot.Offhand && Hands.IsPaired(item) ? Hands.OffhandShare : 1) : 0);
 
     public void Unequip(Slot slot)
     {
@@ -59,14 +82,14 @@ public sealed class Pack
     }
 
     /// <summary>What everything worn adds: a share more damage, and armour.</summary>
-    public double Damage => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Damage ?? 0);
+    public double Damage => Gifts(i => i.Damage);
     public double Armor => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Armor ?? 0);
     /// <summary>What forged gear adds: a share more speed and health, and points of critical chance.</summary>
-    public double Speed => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Speed ?? 0);
-    public double Crit => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Crit ?? 0);
-    public double Health => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Health ?? 0);
+    public double Speed => Gifts(i => i.Speed);
+    public double Crit => Gifts(i => i.Crit);
+    public double Health => Gifts(i => i.Health);
     /// <summary>What everything worn adds up to of one forged ability.</summary>
-    public double Ability(string key) => Worn.Values.Sum(id => Gameplay.Items.Get(id)?.Powers?.GetValueOrDefault(key) ?? 0);
+    public double Ability(string key) => Gifts(i => i.Powers?.GetValueOrDefault(key) ?? 0);
     /// <summary>What a piece of forged armour's featherstep does to the height of a jump: at most double.</summary>
     public double JumpHeight => 1 + Math.Min(Forging.MostJump, Ability("jump"));
     public int ToHit => WornIn(Slot.Weapon)?.ToHit ?? 0;
