@@ -184,6 +184,87 @@ public class HttpGatewayTests
         Assert.Equal("Joe", (await Next<Notice>(phone, n => n.Kind == NoticeKind.Chat && n.From == "Joe")).From);
     }
 
+    /// <summary>Lets every request through to the server, but loses the answer to the first sync that says anything: the game sees a link that hung.</summary>
+    sealed class LosesAnAnswer() : DelegatingHandler(new HttpClientHandler())
+    {
+        public int Lost;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var saying = request.RequestUri?.AbsolutePath.EndsWith("/v1/sync") == true && (await request.Content!.ReadAsStringAsync(ct)).Contains("Is anyone there");
+            var answer = await base.SendAsync(request, ct);
+            if (!saying || Interlocked.Exchange(ref Lost, 1) != 0) return answer;
+            answer.Dispose();
+            throw new HttpRequestException("the answer never came");
+        }
+    }
+
+    [Fact]
+    public async Task What_a_game_sends_again_after_giving_up_on_an_answer_is_taken_once()
+    {
+        var core = new ServerCore(CampaignState.SavedMan(), new ServerOptions { VannEnabled = false, RewindChance = 0, KeystoneMeetChance = 0 }, seed: 1);
+        var host = new SharedWorldHost(core, () => { });
+        var port = FreePort();
+        using var gateway = new HttpGateway(host, $"http://127.0.0.1:{port}/");
+        gateway.Start();
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        var (_, mira) = await Post(http, "/v1/join", Join("Mira"));
+
+        // By hand: the same numbered messages sent twice, with one more behind them the second time.
+        var (_, joe) = await Post(http, "/v1/join", Join("Joe"));
+        string Numbered(string session, string run, params (long N, Message M)[] said) =>
+            JsonSerializer.Serialize(new SyncRequest(session, [.. said.Select(x => x.M)], run, [.. said.Select(x => x.N)]), Wire.Options);
+        await Post(http, "/v1/sync", Numbered(joe.Session!, "run-a", (1, new Say("One.")), (2, new Say("Two."))));
+        var (_, joeAgain) = await Post(http, "/v1/join", Join("Joe")); // it gave up waiting, and joined again
+        await Post(http, "/v1/sync", Numbered(joeAgain.Session!, "run-a", (1, new Say("One.")), (2, new Say("Two.")), (3, new Say("Three."))));
+        var (_, heard) = await Post(http, "/v1/sync", Sync(mira.Session!));
+        var lines = heard.Messages.OfType<Notice>().Where(n => n is { Kind: NoticeKind.Chat, From: "Joe" }).Select(n => n.Text).ToList();
+        Assert.Equal(["One.", "Two.", "Three."], lines);
+
+        // The game started again counts from one again, and is heard.
+        await Post(http, "/v1/sync", Numbered(joeAgain.Session!, "run-b", (1, new Say("A new day."))));
+        // An older game sends no numbers: everything it says is taken, as before. (Another hero's: five lines in ten seconds is all one may say.)
+        var (_, odo) = await Post(http, "/v1/join", Join("Odo"));
+        await Post(http, "/v1/sync", Sync(odo.Session!, new Say("Plain."), new Say("Plain.")));
+        (_, heard) = await Post(http, "/v1/sync", Sync(mira.Session!));
+        lines = [.. heard.Messages.OfType<Notice>().Where(n => n is { Kind: NoticeKind.Chat, From: "Joe" or "Odo" }).Select(n => n.Text)];
+        Assert.Equal(["A new day.", "Plain.", "Plain."], lines);
+
+        // The game itself: the server takes what it said, the answer is lost, it joins again and says it again. Heard once.
+        var losing = new LosesAnAnswer();
+        using var game = new HttpGameClient($"http://127.0.0.1:{port}/", () => new Hello("Bram", "", Wire.ProtocolVersion, ["Bram"]), losing)
+        { Interval = TimeSpan.FromMilliseconds(50) };
+        game.Start();
+        for (var i = 0; i < 100 && game.Status != ClientStatus.Connected; i++) await Task.Delay(50);
+        Assert.Equal(ClientStatus.Connected, game.Status);
+        game.Send(new Say("Is anyone there?"));
+        for (var i = 0; i < 200 && (losing.Lost == 0 || game.Unsent.Count > 0 || game.Status != ClientStatus.Connected); i++) await Task.Delay(50);
+        Assert.Equal(1, losing.Lost);
+        Assert.Empty(game.Unsent);
+        (_, heard) = await Post(http, "/v1/sync", Sync(mira.Session!));
+        Assert.Single(heard.Messages.OfType<Notice>(), n => n is { Kind: NoticeKind.Chat, From: "Bram" });
+    }
+
+    [Fact]
+    public void The_world_is_written_every_few_seconds_not_at_every_change()
+    {
+        var core = new ServerCore(CampaignState.SavedMan(), new ServerOptions { VannEnabled = false }, seed: 1);
+        var saves = 0;
+        var host = new SharedWorldHost(core, () => saves++);
+        core.Dirty = true;
+        host.Tick();
+        Assert.Equal(1, saves); // the first change is written at once
+        for (var i = 0; i < 20; i++) { core.Dirty = true; host.Tick(); }
+        Assert.Equal(1, saves); // the next ones wait their turn
+        Assert.True(core.Dirty);
+        host.SaveNow(); // stopping the server writes whatever's waiting
+        Assert.Equal(2, saves);
+        Assert.False(core.Dirty);
+
+        var eager = new SharedWorldHost(core, () => saves++) { SaveEvery = TimeSpan.Zero };
+        for (var i = 0; i < 3; i++) { core.Dirty = true; eager.Tick(); }
+        Assert.Equal(5, saves);
+    }
+
     [Fact]
     public async Task A_wrong_password_over_https_is_turned_away()
     {

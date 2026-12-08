@@ -175,7 +175,8 @@ public sealed partial class AccountStore
             if (i < 0) return false;
             a.Saves[a.Characters[i].Name] = save.Save;
             a.Characters[i] = a.Characters[i] with { Crowns = save.Crowns, Where = save.Where };
-            Persist();
+            _unwritten = true;
+            Flush();
             return true;
         }
     }
@@ -203,8 +204,30 @@ public sealed partial class AccountStore
 
     static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The least time between two writes of the file for a hero's progress sent as they play. Each one used to write every
+    /// account's every character there and then, with the server's lock held; now it's kept, and written when this long has
+    /// passed since the last write (the server asks every second), or at once when anything else changes or the server stops.
+    /// </summary>
+    public TimeSpan PersistEvery { get; init; } = TimeSpan.FromSeconds(5);
+    bool _unwritten;
+    long _writtenAt = long.MinValue;
+
+    /// <summary>Writes progress that's waiting, if it's due (or <paramref name="now"/>).</summary>
+    public void Flush(bool now = false)
+    {
+        lock (_gate)
+        {
+            if (!_unwritten) return;
+            if (!now && _writtenAt != long.MinValue && Environment.TickCount64 - _writtenAt < PersistEvery.TotalMilliseconds) return;
+            Persist();
+        }
+    }
+
     void Persist()
     {
+        _unwritten = false;
+        _writtenAt = Environment.TickCount64;
         if (_path is null) return;
         var tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(_accounts.Values.ToList(), Wire.Options));

@@ -47,6 +47,10 @@ public partial class SelfTest
             Check(inside.RoomCount == rooms && inside.Rooms.Count(r => r.Name == "Captain's quarters") == 1 && inside.RoomCount - 1 == Main.SideRooms(size),
                 $"the captain's quarters, and {Main.SideRooms(size)} more rooms off the hall ({string.Join(", ", inside.Rooms.Select(r => r.Name))})");
             Check(main.ShipInsideActionForTest(inside.WheelAt) is null && main.ShipInsideActionForTest(inside.CabinAt) is null, "nothing down here drives her: her wheel's up on the quarterdeck");
+            var tallest = 1.8f * (float)Races.All.Max(r => r.Size) * Avatar.Heights.Max(h => h.Scale) / 0.74f;
+            Check(ShipInside.DoorHigh > tallest + 0.1f, $"her doorways are high enough for the tallest hero there is ({ShipInside.DoorHigh:0.00} m; a tall half-giant stands {tallest:0.00})");
+            Check(inside.Posts.Count > 0 && inside.Doors.All(d => inside.Posts.All(post => Mathf.Abs(post.X - d.X) > 0.5f || Mathf.Abs(post.Z - d.Z) > ShipInside.DoorWide / 2)),
+                $"none of her hall's {inside.Posts.Count} frame posts stands in a doorway");
             lengths.Add(inside.Length);
             Check(inside.Holds(p.GlobalPosition) && p.GlobalPosition.DistanceTo(inside.FootOfLadder) < 1.5f, "the hero's at the foot of the ladder");
             await Frames(20);

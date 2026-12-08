@@ -20,6 +20,14 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live, in
 {
     public const float HallWide = 3, TimberHall = 5, High = 3, RoomWide = 5.5f, RoomDeep = 5.5f, BridgeWide = 9, BridgeDeep = 6.5f, Ladder = 3, BerthLong = 2.6f;
     const float T = 0.3f; // a bulkhead's thickness
+    /// <summary>
+    /// A doorway below decks. High enough for the tallest hero there is to walk through (a tall half-giant stands 2.53):
+    /// at 2.25 they were shut out of every room, an apekin too.
+    /// </summary>
+    public const float DoorWide = 1.5f, DoorHigh = 2.7f;
+    /// <summary>The posts of the hall's frames, as built (none stands in a doorway).</summary>
+    public IReadOnlyList<Vector3> Posts => [.. _posts.Select(ToGlobal)];
+    readonly List<Vector3> _posts = [];
 
     /// <summary>A sailing ship's: timber, beds in the hall, a captain's cabin where a closed hull has her bridge, and no wheel down here.</summary>
     public bool Timber => berths > 0;
@@ -191,13 +199,13 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live, in
             {
                 var z = fore + T + RoomDeep / 2 + i * (RoomDeep + T);
                 Solid(new Vector3(side * (half + T / 2), High / 2, (z0 + z - 0.75f) / 2), new Vector3(T, High, z - 0.75f - z0), wall);
-                Solid(new Vector3(side * (half + T / 2), (2.25f + High) / 2, z), new Vector3(T, High - 2.25f, 1.5f), wall); // over the doorway
-                foreach (var dz in new[] { -0.79f, 0.79f }) Box(new Vector3(side * half, 1.125f, z + dz), new Vector3(T + 0.08f, 2.25f, 0.08f), trim); // its frame
-                Box(new Vector3(side * half, 2.29f, z), new Vector3(T + 0.08f, 0.08f, 1.66f), trim);
+                Solid(new Vector3(side * (half + T / 2), (DoorHigh + High) / 2, z), new Vector3(T, High - DoorHigh, DoorWide), wall); // over the doorway
+                foreach (var dz in new[] { -0.79f, 0.79f }) Box(new Vector3(side * half, DoorHigh / 2, z + dz), new Vector3(T + 0.08f, DoorHigh, 0.08f), trim); // its frame
+                Box(new Vector3(side * half, DoorHigh + 0.04f, z), new Vector3(T + 0.08f, 0.08f, 1.66f), trim);
                 z0 = z + 0.75f;
                 var name = names[Math.Min(side < 0 ? i * 2 : i * 2 + 1, names.Length - 1)];
                 if (deep) name = names[side < 0 ? 0 : 1];
-                Words(new Vector3(side * (half - 0.02f), 2.62f, z), name, side < 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2);
+                Words(new Vector3(side * (half - 0.02f), 2.87f, z), name, side < 0 ? Mathf.Pi / 2 : -Mathf.Pi / 2, 34);
                 _doors.Add(new Vector3(side * half, 0.3f, z));
                 Room(name, side, z, wall, rib, brass, iron, wood, lamp);
                 n++;
@@ -206,10 +214,16 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live, in
         }
         Solid(new Vector3(0, High / 2, aft + T / 2), new Vector3(Hall + 2 * T, High, T), wall); // the after end of the hall
         // Frames across the hall every few paces, and her pipes if she's for the deep.
+        // A frame's posts stand against the bulkheads, so not where a doorway is: they used to come down the middle of every one.
         for (var z = fore + 0.2f; z < aft; z += 2.9f)
         {
             Box(new Vector3(0, High - 0.09f, z), new Vector3(Hall, 0.18f, 0.14f), rib);
-            foreach (var side in new[] { -1f, 1f }) Box(new Vector3(side * (half - 0.07f), High / 2, z), new Vector3(0.14f, High, 0.14f), rib);
+            if (_doors.Any(d => Mathf.Abs(d.X) > 0.01f && Mathf.Abs(d.Z - z) < DoorWide / 2 + 0.2f)) continue;
+            foreach (var side in new[] { -1f, 1f })
+            {
+                Box(new Vector3(side * (half - 0.07f), High / 2, z), new Vector3(0.14f, High, 0.14f), rib);
+                _posts.Add(new Vector3(side * (half - 0.07f), 0, z));
+            }
         }
         if (deep)
             foreach (var (x, r) in new[] { (-1.2f, 0.07f), (-1.0f, 0.045f), (1.15f, 0.06f) })
@@ -311,10 +325,10 @@ public partial class ShipInside(string ship, int rooms, bool deep, bool live, in
     {
         // The bulkhead between hall and cabin, and its door.
         foreach (var side in new[] { -1f, 1f }) Solid(new Vector3(side * (0.75f + half) / 2, High / 2, fore - T / 2), new Vector3(half - 0.75f, High, T), wall);
-        Solid(new Vector3(0, (2.25f + High) / 2, fore - T / 2), new Vector3(1.5f, High - 2.25f, T), wall);
-        foreach (var dx in new[] { -0.79f, 0.79f }) Box(new Vector3(dx, 1.125f, fore - T / 2), new Vector3(0.08f, 2.25f, T + 0.08f), rib);
-        Box(new Vector3(0, 2.29f, fore - T / 2), new Vector3(1.66f, 0.08f, T + 0.08f), rib);
-        Words(new Vector3(0, 2.62f, fore + 0.02f), "Captain's quarters", 0, 40);
+        Solid(new Vector3(0, (DoorHigh + High) / 2, fore - T / 2), new Vector3(DoorWide, High - DoorHigh, T), wall);
+        foreach (var dx in new[] { -0.79f, 0.79f }) Box(new Vector3(dx, DoorHigh / 2, fore - T / 2), new Vector3(0.08f, DoorHigh, T + 0.08f), rib);
+        Box(new Vector3(0, DoorHigh + 0.04f, fore - T / 2), new Vector3(1.66f, 0.08f, T + 0.08f), rib);
+        Words(new Vector3(0, 2.87f, fore + 0.02f), "Captain's quarters", 0, 34);
         _doors.Add(new Vector3(0, 0.3f, fore));
         _rooms.Add(("Captain's quarters", new Vector3(0, 0.3f, fore - BridgeDeep / 2 + 0.6f)));
         var back = fore - BridgeDeep; // the stern, where her windows are

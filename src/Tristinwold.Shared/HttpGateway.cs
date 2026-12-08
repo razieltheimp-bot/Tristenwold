@@ -7,7 +7,10 @@ using System.Text.Json;
 
 namespace Tristinwold.Shared;
 
-public sealed record SyncRequest(string Session, List<Message>? Messages);
+/// <param name="Run">Which run of the game this is: a name it made up when it started (a newer game sends it).</param>
+/// <param name="Numbers">Each message's number in that run, counting up, one for each of <paramref name="Messages"/>. A game that
+/// gave up waiting on an answer sends the same messages again; the gateway takes each number once (see <see cref="HttpGateway"/>).</param>
+public sealed record SyncRequest(string Session, List<Message>? Messages, string? Run = null, List<long>? Numbers = null);
 
 public sealed record SyncResponse(string? Session, List<Message> Messages, string? Error = null);
 
@@ -37,6 +40,19 @@ public sealed class HttpGateway : IDisposable
     readonly SharedWorldHost _host;
     readonly TcpListener _listener;
     readonly ConcurrentDictionary<string, Mailbox> _sessions = new();
+    /// <summary>
+    /// What each player's game has had taken from it: its run, and the last numbered message handled. A game that gave up
+    /// waiting on a sync joins again and sends everything it had to say once more; the server had usually taken all of it
+    /// already, so without this a blow landed twice, a line was said twice. One player's messages are also taken one sync at
+    /// a time, so a second sync can't run through the same ones while the first is still at them.
+    /// </summary>
+    readonly ConcurrentDictionary<string, Taken> _taken = new(StringComparer.OrdinalIgnoreCase);
+
+    sealed class Taken
+    {
+        public string Run = "";
+        public long Last;
+    }
     readonly CancellationTokenSource _cts = new();
     readonly Action<string> _log;
 
@@ -250,7 +266,24 @@ public sealed class HttpGateway : IDisposable
                     if (request?.Session is null || !_sessions.TryGetValue(request.Session, out var mailbox))
                         return Reply(401, new SyncResponse(null, [], "session expired; join again"));
                     mailbox.LastSeen = DateTime.UtcNow;
-                    foreach (var m in request.Messages ?? []) _host.Receive(mailbox.Player, m);
+                    var messages = request.Messages ?? [];
+                    if (request.Run is { Length: > 0 and <= 64 } run && request.Numbers is { } numbers && numbers.Count == messages.Count)
+                    {
+                        var taken = _taken.GetOrAdd(mailbox.Player, _ => new Taken());
+                        lock (taken)
+                        {
+                            if (taken.Run != run) (taken.Run, taken.Last) = (run, 0); // the game was started again: its count starts again
+                            for (var i = 0; i < messages.Count; i++)
+                            {
+                                if (numbers[i] <= taken.Last) continue; // had already, in a sync the game gave up on
+                                taken.Last = numbers[i];
+                                _host.Receive(mailbox.Player, messages[i]);
+                            }
+                        }
+                        mailbox.LastSeen = DateTime.UtcNow; // a long batch isn't a game gone quiet
+                    }
+                    else
+                        foreach (var m in messages) _host.Receive(mailbox.Player, m);
                     return Reply(200, new SyncResponse(request.Session, mailbox.Drain()));
                 }
                 default:

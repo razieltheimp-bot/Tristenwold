@@ -30,6 +30,15 @@ public sealed class SharedWorldHost(
 
     public ServerCore Core => core;
 
+    /// <summary>
+    /// The least time between two writes of the world to disk. Every change used to write the whole of it there and then,
+    /// with the lock held and the game that sent it waiting on the answer: a hero wearing down a shared deviant sends a blow
+    /// four times a second, and a server with a big world spent the whole fight writing, until games gave up waiting on it.
+    /// Now a change is written at the next tick once this long has passed since the last write, and when the server stops.
+    /// </summary>
+    public TimeSpan SaveEvery { get; init; } = TimeSpan.FromSeconds(5);
+    long _savedAt = long.MinValue;
+
     /// <summary>Raised (outside the lock) when a company arrives or leaves, for notifications.</summary>
     public event Action<string>? Joined, Left;
 
@@ -136,7 +145,7 @@ public sealed class SharedWorldHost(
             if (line.Trim().Equals("save", StringComparison.OrdinalIgnoreCase))
             {
                 core.Dirty = true;
-                SaveIfDirty();
+                SaveIfDirty(now: true);
                 return "Saved.";
             }
             var (reply, outgoing) = core.Dm(line);
@@ -151,14 +160,19 @@ public sealed class SharedWorldHost(
         lock (_gate)
         {
             core.Dirty = true;
-            SaveIfDirty();
+            SaveIfDirty(now: true);
         }
     }
 
-    void SaveIfDirty()
+    // Lock held. A change waits for the next write that's due (see SaveEvery); the accounts' file keeps its own time.
+    void SaveIfDirty(bool now = false)
     {
+        try { accounts?.Flush(now); }
+        catch (Exception ex) { _log($"Could not save the accounts: {ex.Message}"); }
         if (!core.Dirty) return;
+        if (!now && _savedAt != long.MinValue && Environment.TickCount64 - _savedAt < SaveEvery.TotalMilliseconds) return;
         core.Dirty = false;
+        _savedAt = Environment.TickCount64;
         try { save(); }
         catch (Exception ex) { _log($"Could not save the campaign: {ex.Message}"); }
     }

@@ -10,6 +10,41 @@ public class AccountTests
     static CharacterSheet Sheet(string name) => new(name, "#c9a46a", "Frost", DateTime.UtcNow);
 
     [Fact]
+    public void Progress_sent_as_they_play_is_kept_at_once_and_written_every_few_seconds()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var store = new AccountStore(path);
+            var joined = store.Handle(new AccountRequest("register", "Joe", Secret: "hunter22"));
+            store.Handle(new AccountRequest("create", "Joe", Token: joined.Token, Character: Sheet("Bram Ashmane")));
+            string OnDisk() => File.ReadAllText(path);
+
+            // The file was written a moment ago (the character made): progress sent now is kept, and waits its turn.
+            Assert.True(store.Store("Joe", "Bram Ashmane", new SaveProgress("first-save", 10, "the docks")));
+            Assert.True(store.Store("Joe", "Bram Ashmane", new SaveProgress("second-save", 20, "the docks")));
+            Assert.True(store.Store("Joe", "Bram Ashmane", new SaveProgress("third-save", 30, "the docks")));
+            Assert.DoesNotContain("-save", OnDisk());
+            store.Flush(); // the server asks every second: not due yet
+            Assert.DoesNotContain("-save", OnDisk());
+            store.Flush(now: true); // as when the server stops
+            Assert.Contains("third-save", OnDisk());
+            Assert.Equal("third-save", store.Handle(new AccountRequest("load", "Joe", Token: joined.Token, Character: Sheet("Bram Ashmane"))).Save);
+
+            // A server just started writes the first at once, and the next when it's due.
+            var fresh = new AccountStore(path);
+            fresh.Store("Joe", "Bram Ashmane", new SaveProgress("fourth-save", 40, "the docks"));
+            fresh.Store("Joe", "Bram Ashmane", new SaveProgress("fifth-save", 50, "the docks"));
+            Assert.Contains("fourth-save", OnDisk());
+            var due = new AccountStore(path) { PersistEvery = TimeSpan.Zero };
+            due.Store("Joe", "Bram Ashmane", new SaveProgress("sixth-save", 60, "the docks"));
+            due.Store("Joe", "Bram Ashmane", new SaveProgress("seventh-save", 70, "the docks"));
+            Assert.Contains("seventh-save", OnDisk());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Register_log_in_and_make_characters()
     {
         var path = Path.GetTempFileName();

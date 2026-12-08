@@ -24,8 +24,26 @@ public partial class Main
     double _deviantTick;
     (string Json, DeviantWorld World)? _roster;
 
-    /// <summary>On a server that shares its deviants: their health is its, and the roaming ones walk where it says.</summary>
-    public bool SharesDeviants => _serverDeviants && _client is { Status: ClientStatus.Connected };
+    /// <summary>
+    /// How long a dropped link is waited on before the shared world's deviants are let go. A link that drops for a moment
+    /// and comes back (a sync the server was slow to answer) used to take the beast out from under the hero in the middle
+    /// of the fight, and put it back seconds later; now it stays, and the blows landed meanwhile go when the link's back.
+    /// </summary>
+    public const double LinkGrace = 30;
+    double? _linkLostAt;
+
+    /// <summary>On a server that shares its deviants: their health is its, and the roaming ones walk where it says. Holds through a short drop.</summary>
+    public bool SharesDeviants
+    {
+        get
+        {
+            if (!_serverDeviants || _client is null) return false;
+            if (_client.Status == ClientStatus.Connected) { _linkLostAt = null; return true; }
+            if (_client.Status == ClientStatus.Rejected) return false;
+            _linkLostAt ??= _clock;
+            return _clock - _linkLostAt < LinkGrace;
+        }
+    }
 
     /// <summary>The server's own clock (its city's), as near as this game can tell: the same moment for every game on it.</summary>
     public double ServerSeconds => _cityClock is { } c ? c.Seconds + (_clock - c.At) : 0;
@@ -113,4 +131,6 @@ public partial class Main
     public bool ServerDeviantsForTest { get => _serverDeviants; set => _serverDeviants = value; }
     public void ServerSecondsForTest(double seconds) => _cityClock = (seconds, _clock);
     public void TendSharedDeviantsForTest() { _deviantTick = 0; TendSharedDeviants(0); }
+    /// <summary>As if the link had dropped this long ago (and were still down).</summary>
+    public void LinkLostForTest(double secondsAgo) => _linkLostAt = _clock - secondsAgo;
 }

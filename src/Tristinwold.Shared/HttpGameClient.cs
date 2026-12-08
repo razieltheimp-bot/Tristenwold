@@ -9,7 +9,8 @@ namespace Tristinwold.Shared;
 /// The game's link to the shared world over the HTTP gateway: join once, then sync, posting what
 /// the game has to say and collecting what is waiting for it. Plain HTTPS gets through anything a
 /// web page does, so this is how phones reach a server through a Cloudflare tunnel. Messages are
-/// only dropped from the outbox once the server has them.
+/// only dropped from the outbox once the server has them. Each is numbered, so a server that had
+/// them already (it took them, but its answer never came) doesn't take them twice.
 /// <para>
 /// It syncs twice a second while the game is busy (another hero about, a fight on), and only every
 /// few seconds while it isn't: every request through Cloudflare counts against the server's daily
@@ -20,7 +21,10 @@ namespace Tristinwold.Shared;
 public sealed class HttpGameClient : IGameLink
 {
     readonly ConcurrentQueue<Message> _inbox = new();
-    readonly ConcurrentQueue<Message> _outbox = new();
+    readonly ConcurrentQueue<(long Number, Message Message)> _outbox = new();
+    /// <summary>This run of the game, and how many messages it has had to say: the server takes each number once.</summary>
+    readonly string _run = Guid.NewGuid().ToString("N");
+    long _said;
     readonly CancellationTokenSource _cts = new();
     readonly Func<Hello> _hello;
     readonly HttpClient _http;
@@ -60,19 +64,19 @@ public sealed class HttpGameClient : IGameLink
     public void Send(Message message)
     {
         if (Status == ClientStatus.Rejected) return;
-        _outbox.Enqueue(message);
+        lock (_gate) _outbox.Enqueue((++_said, message)); // numbered in the order they'll be sent
         if (message is not Moved) Wake(); // only a position can wait for the next sync
     }
 
     public bool TryReceive(out Message message) => _inbox.TryDequeue(out message!);
 
     /// <summary>What's on its way in a sync that hasn't been answered, then what's waiting behind it.</summary>
-    readonly List<Message> _pending = [];
+    readonly List<(long Number, Message Message)> _pending = [];
     readonly object _gate = new();
 
     public IReadOnlyList<Message> Unsent
     {
-        get { lock (_gate) return [.. _pending, .. _outbox]; }
+        get { lock (_gate) return [.. _pending.Select(p => p.Message), .. _outbox.Select(o => o.Message)]; }
     }
 
     async Task RunAsync(CancellationToken ct)
@@ -105,11 +109,11 @@ public sealed class HttpGameClient : IGameLink
                 {
                     while (_outbox.TryDequeue(out var m)) pending.Add(m);
                     // Only the latest position matters; the ones before it would only be played back late.
-                    for (var i = pending.FindLastIndex(m => m is Moved) - 1; i >= 0; i--)
-                        if (pending[i] is Moved) pending.RemoveAt(i);
+                    for (var i = pending.FindLastIndex(m => m.Message is Moved) - 1; i >= 0; i--)
+                        if (pending[i].Message is Moved) pending.RemoveAt(i);
                 }
                 _sending = pending.Count > 0;
-                var (status, synced) = await PostAsync("v1/sync", JsonSerializer.Serialize(new SyncRequest(session, pending), Wire.Options), ct).ConfigureAwait(false);
+                var (status, synced) = await PostAsync("v1/sync", JsonSerializer.Serialize(new SyncRequest(session, [.. pending.Select(p => p.Message)], _run, [.. pending.Select(p => p.Number)]), Wire.Options), ct).ConfigureAwait(false);
                 if (status == HttpStatusCode.Unauthorized) { session = null; continue; } // timed out: join again, keep what we had to say
                 if (status != HttpStatusCode.OK) throw new HttpRequestException(synced.Error ?? $"sync failed ({(int)status})");
                 lock (_gate) pending.Clear();

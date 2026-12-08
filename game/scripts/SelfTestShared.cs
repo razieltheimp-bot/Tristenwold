@@ -190,6 +190,17 @@ public partial class SelfTest
             Check(roamers.SharedRoamer(troll.Id) is not null && roamers.Spots.Count() == main.RaidLog.Roamers.Count(m => m.DeviantId != troll.Id) + 1,
                 "and from then on it's the server's that's out there, not a second one of the hero's");
 
+            // The link drops for a moment (a sync the server was slow over): the server's deviants stay out there. Down a good while, they go.
+            link.Status = ClientStatus.Disconnected;
+            await Until(() => false, 2.2);
+            Check(main.SharesDeviants && roamers.SharedRoamer(troll.Id) is not null, "a link that drops for a moment doesn't take the shared world's deviants away");
+            main.LinkLostForTest(Main.LinkGrace + 1);
+            await Until(() => roamers.SharedRoamer(troll.Id) is null, 3);
+            Check(!main.SharesDeviants && roamers.SharedRoamer(troll.Id) is null, "down for a good while, they're let go");
+            link.Status = ClientStatus.Connected;
+            await Until(() => roamers.SharedRoamer(troll.Id) is not null, 3);
+            Check(roamers.SharedRoamer(troll.Id) is not null, "and back they come with the link");
+
             // Against an older server, nothing's shared.
             main.ServerDeviantsForTest = false;
             var sent = link.Sent.OfType<StrikeDeviant>().Count();
