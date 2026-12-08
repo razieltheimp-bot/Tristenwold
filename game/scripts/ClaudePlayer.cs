@@ -23,6 +23,9 @@ public partial class Main
     internal static List<string> VannFreshForTest(ref HashSet<string>? seen, IReadOnlyCollection<string> now, bool ready) =>
         ClaudePlayer.FreshHoldings(ref seen, now, ready);
 
+    /// <summary>The name he keeps a finished talk under, from the title of that person's window, for the self-test (--vannreport-only).</summary>
+    internal static string VannWhomForTest(Npc npc) => ClaudePlayer.Whom(Who(npc));
+
     /// <summary>
     /// Claude, playing a hero on the shared world like any other player. The game lists what the hero could do now as a
     /// short numbered menu (walk somewhere, talk to someone, pick a reply, fight, drink, hide, flee, rest) and Claude
@@ -58,6 +61,12 @@ public partial class Main
         const double SayAgainAfter = 600;
         bool SaidLately(string who, string line) => !Errand(line) && _clock - _said.GetValueOrDefault($"{who}|{line}", -1e9) < SayAgainAfter;
         bool TalkedOut(Person who) => _clock - _talkedOut.GetValueOrDefault(who.Npc.Name, -1e9) < SayAgainAfter;
+        /// <summary>
+        /// Who a conversation window is with, by name alone: its title is "Magnus Stoneshield, town guard of Cinderhelm
+        /// (41, grown human)" (see Main.Who), and the people on his list go by name. Kept under the title, nobody was ever
+        /// found talked out: Vann-Uno walked up to that guard and closed the window three thousand times in a day.
+        /// </summary>
+        internal static string Whom(string title) => title.Split(',')[0].Trim();
 
         /// <summary>
         /// A shop's own lines ("Bread, 2 crowns: ...", "Bread (30): 2 crowns each") are Deal()'s to weigh, never clicked just
@@ -795,7 +804,7 @@ public partial class Main
                 foreach (var o in fresh) m.Add(new("click", $"Click: {o}", () => { if (!Errand(o)) _said[$"{title}|{o}"] = _clock; Hud.Choose(o); _doingWhat = $"said \"{o}\""; }, o));
                 // Everything worth saying to them said lately: not back to them for ten minutes (only to say it all again).
                 var spent = open.Any(o => !Errand(o)) && !fresh.Any(o => !Errand(o));
-                m.Add(new("close", "Close the window (Esc).", () => { if (spent) _talkedOut[title] = _clock; Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
+                m.Add(new("close", "Close the window (Esc).", () => { if (spent) _talkedOut[Whom(title)] = _clock; Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
                 return m;
             }
             // Indoors: the people in the room, and the way out (walk to the door and press E).

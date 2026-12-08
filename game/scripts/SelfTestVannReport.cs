@@ -1,5 +1,6 @@
 #if CLAUDE_PLAYER
 using Godot;
+using Tristinwold.World;
 
 namespace Tristinwold.Game;
 
@@ -53,6 +54,13 @@ public partial class SelfTest
         var taken = Main.VannFreshForTest(ref held, ["s:4:-2", "s:1:3", "s:0:7"], true);
         Check(taken.Count == 1 && taken[0] == "s:0:7", $"a town taken since is told ({string.Join(", ", taken)})");
         Check(Main.VannFreshForTest(ref held, ["s:4:-2", "s:1:3", "s:0:7"], true).Count == 0, "and told once");
+
+        // Someone he's said everything to is left alone for ten minutes: kept under the name his list of people knows
+        // them by, not the window's whole title (he went back to one town guard three thousand times in a day).
+        var guard = new Npc("town:cinderhelm/beat0", "Magnus Stoneshield", Sex.Male, 41, "town guard of Cinderhelm", "town:cinderhelm", "Cinderhelm",
+            "Magnus Stoneshield walks the beat in Cinderhelm.", ["the town", "the roads"], "steady", "Keep it peaceful. Need something?", 0, 0);
+        Check(Main.VannWhomForTest(guard) == guard.Name, $"a finished talk is kept under the person's own name (\"{Main.VannWhomForTest(guard)}\")");
+        Check(Main.VannWhomForTest(guard with { Age = 0 }) == guard.Name, "and the same for someone whose age isn't told");
     }
 }
 #endif
