@@ -15,9 +15,34 @@ public partial class Main
     /// <summary>The ship one of the company has command of, if any.</summary>
     FleetShip? ShipOf(Bond b) => _sea.Fleet.FirstOrDefault(f => f.Master == b.Id);
 
+    /// <summary>The ship one of the company is crewing under her master, if any.</summary>
+    FleetShip? CrewShipOf(Bond b) => _sea.Fleet.FirstOrDefault(f => f.Mates.Contains(b.Id));
+
+    /// <summary>One of the company goes aboard a ship as crew, under the one in command of her.</summary>
+    void JoinCrew(Person? person, FleetShip f, Bond b)
+    {
+        if (b.Keeps is not null) StopKeeping(b);
+        if (!SeaBook.JoinCrew(f, b)) { _hud.Toast($"{b.Name} can't go aboard {f.Name} just now.", 4); return; }
+        if (BodyOf(b) is { } body) { _companions.Remove(body); body.QueueFree(); }
+        TendWatchers(); // off the watch, if they were on it
+        Sound.Ui("quest", -6);
+        _hud.Toast($"{b.Name} goes aboard {f.Name} to crew her under {f.MasterName}. {(f.Crewed ? "She's fully crewed." : $"{f.Crew - f.Aboard} more and she's fully crewed.")}", 7);
+        Save();
+        ShipOrders(person, f);
+    }
+
+    /// <summary>One of a ship's crew comes ashore, back to the hero if they can follow.</summary>
+    void LeaveCrew(FleetShip f, Bond b)
+    {
+        if (!SeaBook.LeaveCrew(f, b)) { _hud.Toast($"{b.Name} can't come ashore till {f.Name} is home.", 4); return; }
+        if (b.Following = MayFollow(b)) BringCompanion(b);
+        _hud.Toast($"{b.Name} comes ashore from {f.Name}.", 5);
+        Save();
+    }
+
     void GiveCommand(Person? person, FleetShip f, Bond b)
     {
-        if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Hands} more hands before she can sail: Captain Hale signs them on.", 6); }
+        if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Aboard} more hands before she can sail: Captain Hale signs them on.", 6); }
         if (b.Keeps is not null) StopKeeping(b);
         if (!SeaBook.TakeCommand(f, b)) { _hud.Toast($"{b.Name} can't take command of her just now.", 4); return; }
         if (BodyOf(b) is { } body) { _companions.Remove(body); body.QueueFree(); }
@@ -36,7 +61,7 @@ public partial class Main
         void Back() { if (person is not null) FleetList(person); else ShowParty(); }
         void Send(IReadOnlyList<string> stops, bool loop, string said)
         {
-            if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Hands} more hands to sail: Captain Hale at the harbour signs them on.", 6); return; }
+            if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Aboard} more hands to sail: Captain Hale at the harbour signs them on.", 6); return; }
             if (!_sea.Order(f, stops, loop, now)) { _hud.Toast("She can't sail on those orders.", 4); return; }
             Sound.Ui("quest", -6);
             _hud.Toast(f.Sailing ? $"Word goes out to {f.MasterName}: {said}, once {f.Name} makes port." : $"Word goes to {f.MasterName}: {said}.", 7);
@@ -73,12 +98,20 @@ public partial class Main
                     Save();
                     ShipOrders(person, f);
                 }));
-            options.Add(($"Bring {f.MasterName} ashore. (her purse comes with them, and her hold goes to the Exchange)", () =>
+            // More of the company aboard as her crew, under her master: each does a hand's work.
+            if (f.Mates.Count < SeaBook.MostMates(f))
+                foreach (var b in _bonds.Where(b => Keeping.CanKeep(b) && b.Sails is null && b.Keeps is null).ToList())
+                    options.Add(($"Send {b.Name} aboard to crew her under {f.MasterName}. (level {b.Level}{(b.Posted is { } watch ? $", on watch at {WatchCalled(watch)}" : "")}; {f.Aboard}/{f.Crew} aboard)", () => JoinCrew(person, f, b)));
+            foreach (var b in _bonds.Where(b => f.Mates.Contains(b.Id)).ToList())
+                options.Add(($"Bring {b.Name} ashore from her crew.", () => { LeaveCrew(f, b); ShipOrders(person, f); }));
+            options.Add(($"Bring {f.MasterName} ashore. (her purse comes with them, and her hold goes to the Exchange{(f.Mates.Count > 0 ? "; her crew of your own people come ashore too" : "")})", () =>
             {
                 var b = _bonds.FirstOrDefault(x => x.Id == f.Master);
                 var name = f.MasterName;
+                var mates = _bonds.Where(x => f.Mates.Contains(x.Id)).ToList();
                 var crowns = SeaBook.StandDown(f, b, Dock(Seas.Tristinwold)!);
                 _player.Crowns += crowns;
+                foreach (var m in mates) { m.Sails = null; if (m.Following = MayFollow(m)) BringCompanion(m); }
                 if (b is not null && (b.Following = MayFollow(b))) BringCompanion(b);
                 Sound.Ui("coin", -2);
                 _hud.Toast($"{name} comes ashore from {f.Name}{(crowns > 0 ? $" and hands you {crowns} crowns" : "")}.", 7);
@@ -91,7 +124,7 @@ public partial class Main
         var cargo = f.Cargo.Count == 0 ? "nothing" : string.Join(", ", f.Cargo.Select(c => $"{c.Value} {CityEconomy.Info(c.Key).Name}"));
         var orders = f.Plan.Count == 0 ? "waiting for orders" : f.OnRoute ? $"working a route: {string.Join(", ", f.Plan.Select(Seas.NameOf))}, and round again" : $"bound {string.Join(", then ", f.Plan.Select(Seas.NameOf))}";
         _hud.Talk($"{f.Name}, {f.MasterName} in command",
-            $"She's {f.Whereabouts(now)}, {orders}. In her hold: {cargo} ({f.Loaded}/{f.HoldSize}). Her purse: {f.Purse} crowns ({f.Stake} of it yours to start with); {(f.Made >= 0 ? $"{f.Made} made" : $"{-f.Made} lost")} on her trading all told. Hull {f.Hull:0}%, {f.Hands}/{f.Crew} hands. {f.MasterName} only trades at the port she's tied up in, and sends home what she makes whenever she's in Tristinwold.",
+            $"She's {f.Whereabouts(now)}, {orders}. In her hold: {cargo} ({f.Loaded}/{f.HoldSize}). Her purse: {f.Purse} crowns ({f.Stake} of it yours to start with); {(f.Made >= 0 ? $"{f.Made} made" : $"{-f.Made} lost")} on her trading all told. Hull {f.Hull:0}%, {f.Aboard}/{f.Crew} hands{(f.Mates.Count > 0 ? $" ({string.Join(", ", _bonds.Where(b => f.Mates.Contains(b.Id)).Select(b => b.Name))} of your own among them)" : "")}. {f.MasterName} only trades at the port she's tied up in, and sends home what she makes whenever she's in Tristinwold.",
             [.. options]);
     }
 
@@ -105,7 +138,7 @@ public partial class Main
         if (stops.Distinct().Count() >= 2)
             options.Insert(0, ("That's the route: send it.", () =>
             {
-                if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Hands} more hands to sail: Captain Hale at the harbour signs them on.", 6); return; }
+                if (!f.Crewed) { _hud.Toast($"{f.Name} wants {f.Crew - f.Aboard} more hands to sail: Captain Hale at the harbour signs them on.", 6); return; }
                 if (!_sea.Order(f, stops, true, _guilds.PlaySeconds)) { _hud.Toast("She can't sail that route.", 4); return; }
                 Sound.Ui("quest", -6);
                 _hud.Toast($"Word goes to {f.MasterName}: a trade route, {string.Join(", ", stops.Select(Seas.NameOf))}, and round again. She buys where it's cheap and sells where it's dear, only ever at the port she's in.", 9);
@@ -124,7 +157,16 @@ public partial class Main
     /// </summary>
     void OnSeaBite(Enemy e, Enemy? at)
     {
-        if (at is not null || !OnOwnShip || !Wildlife.Aquatic(e.Kind.Id)) return;
+        if (at is not null || !Wildlife.Aquatic(e.Kind.Id)) return;
+        if (_atSea is { UnderWay: true, HeroAboard: true })
+        {
+            // On a voyage it's the crew's ship it's tearing at, out on the same sea.
+            var (before, ship) = (_sea.Hull, _sea.Outlaw ? _sea.Sworn.Ship : _sea.Ship);
+            _sea.Damage(e.Kind.Damage * 0.18);
+            if (before >= 50 && _sea.Hull < 50) _hud.Toast($"{e.Kind.Name} is tearing at {ship}'s hull: she's at {_sea.Hull:0}%. Kill it, or she'll go down under you!", 7);
+            return;
+        }
+        if (!OnOwnShip) return;
         var was = _sea.Hull;
         _sea.Damage(e.Kind.Damage * 0.18);
         if (was >= 50 && _sea.Hull < 50) _hud.Toast($"{e.Kind.Name} is tearing at {_sea.ShipName}'s hull: she's at {_sea.Hull:0}%. Get clear of it, or kill it!", 7);
@@ -183,6 +225,8 @@ public partial class Main
 
     readonly Dictionary<string, Landing?> _landings = [];
     readonly Dictionary<string, Node3D> _landingDrawn = [];
+    /// <summary>The shipwright at each landing that's drawn (see DockWrights).</summary>
+    readonly Dictionary<string, Person> _landingWrights = [];
 
     static string LandingName(Hall h, Landing l) => l.Inland >= Seas.WagonRoad ? $"{h.Name} Landing" : h.Name;
 
@@ -222,8 +266,9 @@ public partial class Main
             {
                 if (IsInstanceValid(_landingDrawn[key])) _landingDrawn[key].QueueFree();
                 _landingDrawn.Remove(key);
+                if (_landingWrights.Remove(key, out var gone)) DismissWright(gone);
             }
-        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard) return;
+        if (_indoors is not null || _cave is not null || Isle.Aboard) return;
         foreach (var h in colonies)
         {
             if (_landingDrawn.ContainsKey(h.Town) || LandingOf(h) is not { } l || l.Shore.DistanceTo(pos with { Y = l.Shore.Y }) > 260 || !_terrain.HasGround(l.Shore)) continue;
@@ -235,6 +280,10 @@ public partial class Main
             Buildings.Place(root, "pier", pierAt with { Y = (float)WorldGen.WaterLevel + 0.6f }, yaw, h.Number);
             var name = LandingName(h, l);
             var signAt = l.Shore - l.Seaward * 3;
+            // The pier's own shipwright, at its landward end, and the deep water off its side for the hulls he builds.
+            var beside = new Vector3(-l.Seaward.Z, 0, l.Seaward.X);
+            var out_ = Mathf.Max(30, new Vector2(l.Sea.X - l.Shore.X, l.Sea.Z - l.Shore.Z).Length());
+            _landingWrights[h.Town] = DockWright(h.Town, name, h.Town, l.Shore - l.Seaward * 2 - beside * 4, (l.Shore + l.Seaward * out_ - beside * 10) with { Y = 0 });
             root.AddChild(new Label3D { Text = name, Position = signAt with { Y = City.FloorAt(signAt) + 3.4f }, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 52, OutlineSize = 12, PixelSize = 0.012f, Modulate = new Color("#ffd27a") });
             if (l.Inland < Seas.WagonRoad) continue;
             // The wagon station: a cart waiting at the head of the road, and the goods stacked by it.
@@ -268,7 +317,7 @@ public partial class Main
     /// <summary>Walking out into wilder country than the hero's ready for: a word of warning, each time it gets worse.</summary>
     void TendCountry()
     {
-        if (_indoors is not null || _cave is not null || _atSea is not null || Isle.Aboard) return;
+        if (_indoors is not null || _cave is not null || Isle.Aboard) return;
         var at = _player.GlobalPosition;
         var level = (int)Math.Floor(WorldGen.LevelAt(at.X, at.Z));
         var hero = _player.Hero.Level;
@@ -287,6 +336,7 @@ public partial class Main
 
     /// <summary>For the self-test.</summary>
     public void GiveCommandForTest(FleetShip f, Bond b) => GiveCommand(null, f, b);
+    public void ShipOrdersForTest(FleetShip f) => ShipOrders(null, f);
     public void TendMastersForTest() => TendMasters();
     public void TendHarboursForTest() => TendHarbours();
     public void TendLandingsForTest() => TendLandings();

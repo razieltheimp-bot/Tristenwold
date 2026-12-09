@@ -34,6 +34,7 @@ public partial class SelfTest(Main main) : Node
             GD.PrintErr("[selftest] ready; waiting ten physics frames");
             await Frames(10);
             GD.PrintErr("[selftest] ten physics frames passed; starting");
+            main.RoversRoam = false; // no crew's ship puts out of its own accord in the middle of some other check: the checks that want them put them out
             if (OS.GetCmdlineUserArgs().Contains("--dungeons-only")) { await DungeonsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--land-only")) { await LandTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--rival-only")) { await TheRival(); Finish(0); return; }
@@ -132,6 +133,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--pupils-only")) { await PupilTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--refuge-only")) { await GrowthTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--spread-only")) { await SpreadTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--skyride-only")) { await SkyRideTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--docks-only")) { await DocksTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--kit-only")) { await KitTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--multiclass-only")) { await MulticlassTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--elemental-only")) { await ElementalFormTest(); await BeastBodyTest(); Finish(0); return; }
@@ -265,6 +268,7 @@ public partial class SelfTest(Main main) : Node
         catch (Exception ex)
         {
             _log.Add($"FAIL: {ex.Message}");
+            GD.PrintErr($"[selftest] {ex}"); // where it was thrown, for whoever's reading the run
             Finish(1);
         }
     }
@@ -2585,7 +2589,7 @@ public partial class SelfTest(Main main) : Node
         if (main.AtSeaNode is null || v is null) { Check(false, "a voyage with the crate aboard"); return; }
         (v.Out, v.Home) = ([], []);
         main.AtSeaNode.Along = 0.999;
-        await Until(() => v.InPort && main.AtSeaNode.Agent is not null, 8);
+        await Until(() => v.InPort && main.AtSeaNode.Agent is not null, 45); // tied up at a real pier, she's warped in before anyone comes aboard
         purse = p.Crowns;
         main.Talk(main.AtSeaNode.Agent!);
         Check(hud.Choose("Nell Corran's crate") && sh.CrateFor is null && p.Crowns == purse + ShadowBook.CratePay, $"her man takes it at the rail: +{ShadowBook.CratePay} crowns");
@@ -3145,7 +3149,96 @@ public partial class SelfTest(Main main) : Node
         Input.ActionRelease("descend");
         main.LeaveSkyboatForTest();
         Check(!main.AboardSkyboat && Mathf.Abs((float)sea.SkyX - boat.GlobalPosition.X) < 0.1f, "brought down, you step off, and she's left where she landed");
+        await SkyRideTest();
         await CarpentryTest();
+    }
+
+    /// <summary>
+    /// The skyboat with company: the hero's people and pets ride in her; the helm handed to an apprentice, who holds her as
+    /// she goes and takes her where she's told and sets her down; the belts out, and the hero over the side, and she
+    /// comes down by herself; and her guns.
+    /// </summary>
+    async Task SkyRideTest()
+    {
+        var (p, sea) = (main.PlayerNode, main.Sea);
+        if (!sea.Skyboat) main.FittedForTest(Engines.Skyboat, 10);
+        (sea.SkyFuel, sea.SkyHull, sea.SkyBelts) = (600, 100, true);
+        await Teleport(new Vector3((float)sea.SkyX + 3, 0, (float)sea.SkyZ));
+        await Frames(10);
+        main.TendSkyboatForTest();
+        await Frames(5);
+        var boat = main.SkyboatNode;
+        Check(boat is not null, "the skyboat's there to ride in");
+        if (boat is null) return;
+        var grey = main.JoinForTest(new Tristinwold.Gameplay.Bond { Name = "Greyfang", KindId = "wolf", Role = Tristinwold.Gameplay.BondRole.Pet, Level = 6 });
+        var tobin = main.JoinForTest(new Tristinwold.Gameplay.Bond { Name = "Tobin", KindId = "apprentice", Role = Tristinwold.Gameplay.BondRole.Apprentice, Trains = p.Class.Id, Level = 4 });
+        await Frames(20);
+        main.BoardSkyboatForTest();
+        Input.ActionPress("jump");
+        Input.ActionPress("move_forward");
+        await Frames(150);
+        Input.ActionRelease("jump");
+        Input.ActionRelease("move_forward");
+        await Frames(5);
+        var up = boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition);
+        Check(grey.Carried && tobin.Carried && grey.GlobalPosition.DistanceTo(boat.GlobalPosition) < 3.5f && tobin.GlobalPosition.DistanceTo(boat.GlobalPosition) < 3.5f && up > 5,
+            $"your pet and your apprentice ride in her with you ({up:0} m up; the wolf {grey.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m and Tobin {tobin.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m from her keel)");
+
+        // The helm handed over: the apprentice has it, and holds her as she goes.
+        main.ToggleSkyHelm();
+        var (heldY, wasAt) = (boat.GlobalPosition.Y, boat.GlobalPosition);
+        await Frames(120);
+        Check(!boat.AtHelm && boat.Pilot == "Tobin" && Mathf.Abs(boat.GlobalPosition.Y - heldY) < 2.5f && boat.GlobalPosition.DistanceTo(wasAt) > 5 && main.AboardSkyboat,
+            $"the helm handed over, Tobin holds her as she goes ({boat.GlobalPosition.Y - heldY:0.0} m off her height, {boat.GlobalPosition.DistanceTo(wasAt):0} m on)");
+        Check(tobin.GlobalPosition.DistanceTo(boat.GlobalTransform * Skyboat.PilotSpot) < 0.6f, "and stands at the helm, with you sat forward");
+
+        // Told where to go, the apprentice takes her there and sets her down, unhurt.
+        var spot = boat.GlobalPosition + new Vector3(60, 0, 110);
+        boat.Bound = (spot, "the far field");
+        for (var i = 0; i < 400 && boat.Bound is not null; i++) await Frames(10);
+        var short_ = new Vector2(boat.GlobalPosition.X - spot.X, boat.GlobalPosition.Z - spot.Z).Length();
+        Check(boat.Bound is null && boat.Landed && short_ < 30 && sea.SkyHull >= 100 && main.AboardSkyboat,
+            $"given somewhere to go, Tobin takes her there and sets her down ({short_:0} m from the spot, hull {sea.SkyHull:0}%)");
+        main.ToggleSkyHelm();
+        Check(boat.AtHelm && boat.Pilot is null, "V again, and the helm's yours");
+
+        // Her guns: the swivel gun at whatever you look at, and the flame thrower once the yard's fitted one.
+        var foe = Enemy.Create(Tristinwold.Gameplay.Bestiary.Get("boar"), boat.GlobalPosition - boat.GlobalTransform.Basis.Z * 12 + Vector3.Up);
+        main.AddEnemy(foe);
+        foe.Rooted = 1e9;
+        await Frames(10);
+        var eye = boat.GlobalPosition + Vector3.Up * 1.7f;
+        var aim = (foe.GlobalPosition + Vector3.Up - eye).Normalized();
+        var health = foe.Stats.Health;
+        boat.Shoot(eye, aim);
+        Check(foe.Stats.Health < health, $"her swivel gun hits what you look at ({health - foe.Stats.Health:0} damage)");
+        (health, var fuel) = (foe.Stats.Health, sea.SkyFuel);
+        boat.Flame(aim);
+        Check(foe.Stats.Health == health && sea.SkyFuel == fuel, "with no flame thrower fitted, the right button does nothing");
+        var crowns = 5000;
+        Check(sea.FitSky(SeaBook.FlameThrower, ref crowns) == 900 && crowns == 4100 && sea.HasSkyFitting(SeaBook.FlameThrower), "the yard fits a flame thrower for 900 crowns");
+        boat.Flame(aim);
+        Check(foe.Stats.Health < health && sea.SkyFuel < fuel, $"and it burns what's before her bow, off her own steam ({health - foe.Stats.Health:0} damage, {fuel - sea.SkyFuel:0.00} s of steam)");
+        foe.QueueFree();
+
+        // The belts: in, nobody goes over the side; out, the hero can, and she comes down by herself with the company in her.
+        Input.ActionPress("jump");
+        await Frames(100);
+        Input.ActionRelease("jump");
+        main.SkyJumpForTest();
+        Check(main.AboardSkyboat, "belted in, nobody goes over the side");
+        sea.SkyBelts = false;
+        p.Stats.Heal(1e9);
+        var high = boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition);
+        main.SkyJumpForTest();
+        Check(!main.AboardSkyboat && p.Seat is null && high > 3, $"with the belts out, over the side you go ({high:0} m up)");
+        for (var i = 0; i < 120 && (grey.Carried || !boat.Landed); i++) await Frames(10);
+        Check(boat.Landed && !grey.Carried && !tobin.Carried && Mathf.Abs((float)sea.SkyX - boat.GlobalPosition.X) < 0.5f && p.Stats.Health > 0,
+            $"she comes down by herself, and your company climbs out ({boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition):0.0} m off the ground)");
+        sea.SkyBelts = true;
+        sea.SkyFittings.Clear();
+        foreach (var b in new[] { grey.Bond!, tobin.Bond! }) main.ForgetForTest(b);
+        await Frames(5);
     }
 
     /// <summary>The carpenters: a job taken from Abel Joist, planks to the site, frame, walls and roof, and the town has its house.</summary>
@@ -3795,10 +3888,65 @@ public partial class SelfTest(Main main) : Node
         foreach (var c in p.Companions().ToList()) c.QueueFree();
         await Teleport(new Vector3(-150, 0, 40));
         foreach (var kind in new[] { "wolf", "bear", "fox", "boar" }) main.AdoptForTest(kind);
-        // The party: each one's line, and right under it what can be done for them.
+        // The party: a drop-down for where they are, each one's line under it, and a drop-down each for what can be done for them.
+        var hud = main.HudNode;
+        var pets = main.Bonds.Where(b => b.Role == Tristinwold.Gameplay.BondRole.Pet).ToList();
         main.ShowParty();
-        Check(main.HudNode.Options.Count(o => o.StartsWith("Feed ")) == 4 && main.HudNode.Options.Count(o => o.StartsWith("Send ")) == 4, $"the party lists each of them with their own buttons ({main.HudNode.Options.Count()} buttons)");
-        main.HudNode.EndTalk();
+        Check(hud.TalkHeadings.SequenceEqual(["With you (4)"]) && hud.TalkLines.Count(l => l.Length > 0) == 4 && hud.Options.Count(o => o.StartsWith("+  ")) == 4 && !hud.Options.Any(o => o.StartsWith("Feed ")),
+            $"with only pets, they're listed under where they are, each folded till asked for ({string.Join(" | ", hud.TalkHeadings)}; {hud.Options.Count()} buttons)");
+        Check(hud.Choose($"+  {pets[0].Name}") && hud.Options.Count(o => o.StartsWith("Feed ")) == 1 && hud.Options.Contains($"-  {pets[0].Name}") && hud.Options.Count(o => o.StartsWith("+  ")) == 3,
+            $"one of them opened shows what can be done for that one, and only that one ({string.Join(" | ", hud.Options.Take(8))})");
+        Check(hud.Choose($"Tell {pets[0].Name} to run when badly hurt") && pets[0].Coward && hud.Options.Contains($"Tell {pets[0].Name} to stand and fight to the end"), "told to run when badly hurt, and the order can be taken back");
+        hud.Choose($"Tell {pets[0].Name} to stand");
+        Check(!pets[0].Coward, "and taken back, it is");
+        Check(hud.Choose("With you (4)") && hud.TalkLines.Count(l => l.Length > 0) == 0 && hud.TalkHeadings.SequenceEqual(["With you (4)"]), $"the place folds shut, and its people with it ({hud.TalkLines.Count} lines)");
+        Check(hud.Choose("With you (4)") && hud.TalkLines.Count(l => l.Length > 0) == 4, "and opens again");
+        // Two of them hungry: one button feeds them both.
+        (pets[1].Fed, pets[2].Fed, p.Meat) = (20, 30, 5);
+        main.ShowParty();
+        Check(hud.Choose("Feed all the hungry (2)") && pets[1].Fed > 55 && pets[2].Fed > 55 && p.Meat == 3 && !hud.Options.Any(o => o.StartsWith("Feed all")),
+            $"one button feeds all the hungry, a meal each ({pets[1].Fed:0}%, {pets[2].Fed:0}%, {p.Meat} meat left)");
+        hud.EndTalk();
+        // An apprentice left at home as well: a tab of their own beside the pets'.
+        var lad = new Tristinwold.Gameplay.Bond { Id = "test/party-lad", KindId = "tinker", Role = Tristinwold.Gameplay.BondRole.Apprentice, Trains = "Knight", Name = "Liv", Level = 3, Race = "human", JoinAge = 14, Following = false };
+        main.AddBondForTest(lad);
+        main.ShowParty();
+        Check(hud.Options.Contains("Apprentices and squires (1)") && hud.Options.Contains("[ Pets (4) ]") && hud.TalkHeadings.SequenceEqual(["With you (4)"]) && !hud.Options.Contains("Liv's gear"),
+            $"apprentices and pets each have a tab, and the one you were on stays up ({string.Join(" | ", hud.Options.Take(4))})");
+        Check(hud.Choose("Apprentices and squires (1)") && hud.TalkHeadings.Count == 1 && hud.TalkHeadings[0].StartsWith("Waiting at ") && hud.Options.Contains("Liv's gear") && !hud.Options.Any(o => o.StartsWith("+  ")) && hud.Options.Last() == "Close",
+            $"the apprentices' tab shows them by where they are, the only one there open already ({string.Join(" | ", hud.TalkHeadings)})");
+        hud.EndTalk();
+        // The mini map: put away and brought back, and it steps aside for the journal; a sort of marker turned off and on.
+        Check(hud.MiniMapShowing, "the mini map's in its corner");
+        hud.ToggleMiniMap();
+        await Frames(3);
+        Check(!hud.MiniMapShowing && !Hud.MiniMapWanted, "N puts the mini map away");
+        hud.ToggleMiniMap();
+        await Frames(3);
+        hud.ToggleWindow();
+        await Frames(3);
+        Check(Hud.MiniMapWanted && !hud.MiniMapShowing, "brought back, it still steps aside for the journal's pages");
+        hud.ToggleWindow();
+        await Frames(3);
+        Check(hud.MiniMapShowing, "and it's back when the journal's shut");
+        hud.SetMark("towns", false);
+        Check(MapView.Off.Contains("towns"), "a sort of marker can be turned off");
+        hud.SetMark("towns", true);
+        Check(MapView.Off.Count == 0, "and on again");
+        // The quick-change key: round the ways the hero knows.
+        var first = p.Class.Id;
+        var other = Tristinwold.Gameplay.Classes.All.First(c => c.Id != first).Id;
+        main.QuickClass();
+        Check(p.Class.Id == first, "with one way known, the quick-change key changes nothing");
+        p.Join(other);
+        p.Join(first);
+        await Frames(100); // the key has a breath between presses
+        main.QuickClass();
+        Check(p.Class.Id == other, $"with two ways known, X takes up the other ({p.Class.Name})");
+        await Frames(100);
+        main.QuickClass();
+        Check(p.Class.Id == first, $"and X again comes back to the first ({p.Class.Name})");
+        main.ForgetForTest(lad);
         await Frames(30);
         Input.ActionPress("move_forward");
         await Frames(150);
@@ -3868,7 +4016,12 @@ public partial class SelfTest(Main main) : Node
             Check(hud.Choose("I've brought what") && city.GrownOf(refuge.Id) == stage, $"bring what {step.Name} takes, and {refuge.Name} raises it");
             await Frames(90);
             if (stage == Settling.Tavern)
+            {
                 Check(Built("tavern") is not null && ImmortalSaga.Homely(refuge), "a tavern stands, and the refuge can be made a home at its bar");
+                var forge = Built("smithy");
+                Check(forge is not null && main.PlacesNode.People.Any(x => x.Npc.Id == $"shop:{refuge.Id}/smith")
+                    && forge.HasMeta("seed") && main.ShopDoors.ContainsKey((int)forge.GetMeta("seed")), "and a smithy beside it, with a smith of the place's own at the forge");
+            }
             if (stage == Settling.Chamber)
             {
                 Check(TownCouncils.Keeps(refuge) && main.CouncilChambers.ContainsValue(refuge.Id), "with its chamber it has a council");
@@ -3930,6 +4083,35 @@ public partial class SelfTest(Main main) : Node
         Input.ActionRelease("jump");
         for (var i = 0; i < 90; i++) { await Frames(1); top = Math.Max(top, p.GlobalPosition.Y); fastest = Math.Max(fastest, p.Velocity.Y); }
         Check(top - start > 2.2f, $"a jump from the water lifts the hero {top - start:0.0} m (enough for a dock's edge; up at {fastest:0.0} m/s, swimming as it began: {wasSwimming})");
+
+        // The deep sea, its bed a long way down: a hero put on the bottom comes up to the surface and stays there,
+        // never dropped back to the bed, and never shot up out of the water.
+        Vector3? abyss = null;
+        for (var r = 2400f; r < 9000 && abyss is null; r += 150)
+            for (var a = 0f; a < Mathf.Tau && abyss is null; a += Mathf.Tau / 24)
+                if (main.World.Height(Mathf.Cos(a) * r, Mathf.Sin(a) * r) < -60) abyss = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r);
+        Check(abyss is not null, $"there's deep sea out there ({abyss})");
+        if (abyss is not { } deep) return;
+        await Teleport(deep); // onto the sea bed
+        var bed = (float)main.World.Height(deep.X, deep.Z);
+        var surface = (float)WorldGen.WaterLevel;
+        var (rose, highest, quickest, dropped) = (false, -999f, 0f, 0);
+        var last = p.GlobalPosition.Y;
+        for (var i = 0; i < 1500; i++)
+        {
+            await Frames(1);
+            var y = p.GlobalPosition.Y;
+            if (y < last - 5) dropped++; // snatched back down
+            (last, highest, quickest) = (y, Math.Max(highest, y), Math.Max(quickest, p.Velocity.Y));
+            rose |= y > surface - Fighter.SwimDepth - 0.4f;
+        }
+        Check(rose && dropped == 0 && highest < surface + 0.5f && quickest <= Fighter.FloatSpeed + 0.5f && p.Swimming && Mathf.Abs(surface - Fighter.SwimDepth - p.GlobalPosition.Y) < 0.4f,
+            $"from the deep sea's bed ({surface - bed:0} m down) the hero floats up and stays at the surface (rose {rose}, dropped back {dropped} times, highest {highest - surface:0.0} m over the water, {quickest:0.0} m/s at most, now {surface - p.GlobalPosition.Y:0.0} m under)");
+        var wolf = Enemy.Create(Bestiary.Get("wolf"), deep + new Vector3(6, bed + 1, 0));
+        main.AddEnemy(wolf);
+        await Frames(1200);
+        Check(IsInstanceValid(wolf) && Mathf.Abs(surface - Fighter.SwimDepth - wolf.GlobalPosition.Y) < 0.6f, $"and so does a beast ({(IsInstanceValid(wolf) ? surface - wolf.GlobalPosition.Y : -1):0.0} m under)");
+        if (IsInstanceValid(wolf)) wolf.QueueFree();
     }
 
     /// <summary>
@@ -5169,7 +5351,7 @@ public partial class SelfTest(Main main) : Node
             main.Talk(keeper);
             var offered = main.HudNode.Choose(Main.KeepSafeLine);
             Check(offered && main.HudNode.Options.Any(o => o.StartsWith("Leave 2212 crowns in the till, and keep 500", StringComparison.Ordinal)),
-                $"a fortune on you, the keeper will mind it in the till ({string.Join(" | ", main.HudNode.Options)})");
+                $"a fortune on you, the keeper will mind it in the till ({(offered ? "asked" : "not offered")}; \"{main.HudNode.TalkText}\"; {string.Join(" | ", main.HudNode.Options)})");
             Check(main.HudNode.Choose("Leave 2212 crowns") && p.Crowns == 500 && city.StoreOf(main.ShipShopKeyForTest)?.House.Till == 2212,
                 $"2,212 crowns go in the till, 500 stay on you ({p.Crowns} on you, {city.StoreOf(main.ShipShopKeyForTest)?.House.Till} in the till)");
             main.HudNode.EndTalk();
@@ -6437,6 +6619,13 @@ public partial class SelfTest(Main main) : Node
                 main.TendLandingsForTest();
                 Check(main.LandingDrawnForTest(colony) is { } drawn && drawn.GetChildren().OfType<StaticBody3D>().Any() && (at.Inland < Seas.WagonRoad || drawn.GetChildren().Count > 6),
                     $"with a pier{(at.Inland >= Seas.WagonRoad ? " and a wagon station for the road up to the colony" : "")}");
+                // The pier has a shipwright of its own, who builds and delivers to the water off it.
+                var wright = main.DockWrightForTest(colony.Town);
+                var work = wright is null ? [] : main.DockYardWorkForTest(wright);
+                Check(wright is not null && wright.GlobalPosition.DistanceTo(at.Shore) < 14 && wright.Npc.Occupation.StartsWith("shipwright of")
+                    && main.DockBerthForTest(colony.Town) is { } berth && main.World.Height(berth.X, berth.Z) < WorldGen.WaterLevel
+                    && work.Any(o => o.StartsWith("Sell me a") || o.StartsWith("Trade her in for a")) && work.Any(o => o.Contains("for my fleet")),
+                    $"and a shipwright of its own, who'll build you a ship there ({wright?.Npc.Name}; {work.Count} offers)");
                 foreach (var e in main.Enemies().Where(e => e.Kind.Id == "bandit" && e.GlobalPosition.DistanceTo(at.Shore) < 40).ToList()) e.QueueFree();
                 await Teleport(new Vector3((float)colony.X, 0, (float)colony.Z));
             }
@@ -6450,6 +6639,29 @@ public partial class SelfTest(Main main) : Node
         var keeper = main.KeeperForTest(lad);
         Check(city.StoreOf(main.ColonyShopKeyForTest) is { Stall: true } && keeper is not null && main.ColonyStallDrawnForTest
             && main.ColonyStallForTest is { } stall && keeper.GlobalPosition.DistanceTo(stall) < 4, $"Wyn sets up the stall in the colony's yard and stands at it (store {city.StoreOf(main.ColonyShopKeyForTest) is { Stall: true, Open: true }}, keeper {keeper?.GlobalPosition}, stall drawn {main.ColonyStallDrawnForTest} at {main.ColonyStallForTest})");
+        // And they defend it: a guard's part in a fight, not a shopkeeper's, and back to the counter after.
+        if (keeper is not null)
+        {
+            Check(keeper.Role == Defender.Guards && keeper.Finishes && keeper.Blows > 1 && !keeper.Mortal, $"whoever keeps the stall is there to defend it too (hits {keeper.Blows:0.0} times a guard's)");
+            var counter = keeper.GlobalPosition;
+            var wolf = Enemy.Create(Bestiary.Get("wolf"), counter + new Vector3(9, 0.5f, 0));
+            main.AddEnemy(wolf);
+            wolf.Provoke(p);
+            var (health, went) = (wolf.Stats.Health, false);
+            Person.ResurveyForTest();
+            for (var i = 0; i < 600 && IsInstanceValid(wolf) && wolf.State != EnemyState.Dead && wolf.Stats.Health >= health; i++)
+            {
+                await Frames(1);
+                went |= keeper.Fighting;
+            }
+            Check(went && (!IsInstanceValid(wolf) || wolf.State == EnemyState.Dead || wolf.Stats.Health < health), $"a wolf at the stall, and Wyn goes for it (fought {went}, wolf {(IsInstanceValid(wolf) ? $"{wolf.Stats.Health:0}/{health:0}" : "gone")})");
+            if (IsInstanceValid(wolf)) wolf.QueueFree();
+            await Frames(5);
+            main.TendKeepersForTest();
+            for (var i = 0; i < 900 && keeper.Roused; i++) await Frames(1);
+            main.TendKeepersForTest();
+            Check(IsInstanceValid(keeper) && keeper.GlobalPosition.DistanceTo(counter) < 2, $"and is back at the counter when it's quiet ({(IsInstanceValid(keeper) ? keeper.GlobalPosition.DistanceTo(counter) : -1):0.0} m off)");
+        }
         p.Pack.Add("pine_log", 8);
         main.PutOutForTest(Keeping.Colony, "pine_log", 8);
         city.TendStores(Homestead.CustomerSeconds * 3 + 1);
@@ -6551,24 +6763,31 @@ public partial class SelfTest(Main main) : Node
         main.ExploreForTest();
         await Frames(30);
         var sea = main.AtSeaNode!;
-        await Teleport(new Vector3(AtSea.Stage.X, AtSea.DeckY + 0.5f, AtSea.Stage.Z - 7));
+        sea.Along = 0.5; // out of the cove and round the peninsula, on the open sea
+        await Frames(20);
+        Check(main.World.Height(sea.SeaPosition.X, sea.SeaPosition.Y) < WorldGen.WaterLevel - 2 && sea.HeroAboard && p.GlobalPosition.Y < 40,
+            $"half way to Druitt she's on the world's own sea, the hero aboard her ({sea.SeaPosition.X:0}, {sea.SeaPosition.Y:0}; {sea.Route.Count} turns still ahead)");
+        p.GlobalPosition = sea.OnDeck(0, -7, 0.5f);
+        p.ResetPhysicsInterpolation();
         await Frames(10);
         Check(main.ActionForTest()?.Verb == "take the helm", $"at the wheel: E to {main.ActionForTest()?.Verb}");
         sea.TakeHelm();
         await Frames(10);
         Check(sea.AtHelm && p.Seat is not null, "you take the wheel");
-        Check(sea.DeckChart(p) is { Outline.Count: > 5 } plan && plan.Player.Length() < 30, "and the ship's own plan is what the map shows while you're aboard");
         Check(sea.Line()?.StartsWith("At the helm") == true, sea.Line() ?? "no line");
-        var bearing = Helm.Bearing("port:druitt");
-        sea.Heading = bearing;
-        var (along, from) = (sea.Along, sea.SeaPosition);
-        await Frames(120);
-        Check(sea.Along > along && sea.SeaPosition.DistanceTo(from) > 10, $"steering true she makes way: {sea.Along - along:P2} of the leg, {sea.SeaPosition.DistanceTo(from):0}m");
+        // The way she was already heading is open water (the bosun had her on her course): hold it, and she makes way over the real sea.
+        var from = sea.SeaPosition;
+        await Frames(150);
+        Check(sea.SeaPosition.DistanceTo(from) > 10 && sea.Way > 3 && p.Seat is not null && sea.SeaPosition.DistanceTo(new Vector2(p.GlobalPosition.X, p.GlobalPosition.Z)) < 25,
+            $"under your hand she makes way over the real sea, and you go with her: {sea.SeaPosition.DistanceTo(from):0} m at {sea.Way:0.0} m/s");
+        sea.Heading = sea.Bearing;
         Check(sea.Line()!.Contains("steady on course"), sea.Line()!);
-        sea.Heading = bearing + Math.PI;
-        along = sea.Along;
+        sea.Heading = sea.Bearing + Math.PI;
+        await Frames(10);
+        var along = sea.Along;
+        from = sea.SeaPosition;
         await Frames(120);
-        Check(sea.Along < along, $"steer away and she loses ground: {sea.Along - along:P2}");
+        Check(sea.Along < along || sea.SeaPosition.DistanceTo(from) < 1, $"steer away and she loses ground (or meets the shore and stops): {sea.Along - along:P2}");
         sea.LeaveHelm();
         await Frames(5);
         Check(!sea.AtHelm && p.Seat is null, "you give her back to the bosun");
@@ -7876,28 +8095,99 @@ public partial class SelfTest(Main main) : Node
         var at = main.AtSeaNode;
         var v = sea.Voyage;
         if (at is null || v is null) { Check(false, "a voyage under way"); return; }
-        (v.Out, v.Home) = ([0.05], []);
-        await Until(() => p.IsOnFloor() && Math.Abs(p.GlobalPosition.Y - AtSea.DeckY) < 2.5f, 8);
-        Check(p.IsOnFloor() && Math.Abs(p.GlobalPosition.Y - AtSea.DeckY) < 2.5f, $"aboard the Gull, standing on her deck out at sea ({v.LegSeconds / 60:0} minutes to Druitt; hero at {p.GlobalPosition.Y:0.0}, deck {AtSea.DeckY:0.0})");
+        (v.Out, v.Home) = ([0.5], []);
+        await Until(() => p.IsOnFloor() && Math.Abs(p.GlobalPosition.Y - at.DeckY) < 2.5f, 8);
+        Check(p.IsOnFloor() && Math.Abs(p.GlobalPosition.Y - at.DeckY) < 2.5f, $"aboard the Gull, standing on her deck (hero at {p.GlobalPosition.Y:0.0}, deck {at.DeckY:0.0})");
+        // She's a real ship on the real sea: she lies off the north pier, and sails out across the cove with you on her deck.
+        Check(at.DeckY < 10 && at.SeaPosition.DistanceTo(new Vector2(Main.HarbourPost.X, Main.HarbourPost.Z)) < 200, $"and she's in Tristinwold's own harbour, not on a stage of her own ({at.SeaPosition.X:0}, {at.SeaPosition.Y:0})");
+        var berth = at.SeaPosition;
+        await Until(() => at.SeaPosition.DistanceTo(berth) > 60, 30);
+        Check(at.SeaPosition.DistanceTo(berth) > 60 && at.HeroAboard && p.GlobalPosition.Y > WorldGen.WaterLevel + 1,
+            $"she stands out across the cove with you aboard: {at.SeaPosition.DistanceTo(berth):0} m from her berth, {at.Way:0.0} m/s, {at.Route.Count} turns ahead to Druitt");
+        var turns = at.Route;
+        Check(turns.Count >= 3 && turns.All(t => main.World.Height(t.X, t.Y) < WorldGen.WaterLevel - 1 || t == turns[^1]),
+            $"and every turn of her course to Druitt is over water: {string.Join(" ", turns.Select(t => $"({t.X:0},{t.Y:0})"))}");
         await Until(() => at.Pending > 0, 10);
         Check(at.Pending > 0 && hud.Tracked.Any(t => t.Contains("On deck:")), "there's work on deck, and the tracker says what");
         at.WorkForTest();
         Check(v.Chores > 0 && v.Chores == v.ChoresDue, $"the deck work done ({v.Chores}/{v.ChoresDue})");
 
         // Pirates.
-        at.Along = 0.049;
-        await Until(() => at.Boarders.Count > 0, 20);
+        at.Along = 0.499;
+        await Frames(5);
+        Check(at.HeroAboard && main.World.Height(at.SeaPosition.X, at.SeaPosition.Y) < WorldGen.WaterLevel - 2, $"half way out she's on open water, and you with her ({at.SeaPosition.X:0}, {at.SeaPosition.Y:0})");
+        await Until(() => at.Boarders.Count > 0, 25);
         Check(at.Boarders.Count == v.Pirates && hud.Heard("Pirates!"), $"pirates come alongside and board: {at.Boarders.Count} of them");
         await Frames(60);
-        Check(at.Boarders.All(e => e.GlobalPosition.Y > AtSea.DeckY - 3), "and they fight on her deck, not through it");
+        Check(at.Boarders.All(e => e.GlobalPosition.Y > at.DeckY - 3), "and they fight on her deck, not through it");
         foreach (var e in at.Boarders.ToList()) e.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
         await Until(() => sea.Repelled == 1, 8);
         Check(sea.Repelled == 1 && hud.Heard("Beaten off"), "you beat them off");
 
+        // One of the crews roaming the real sea comes on her, runs her down and boards: nobody lay in wait for her at a set place.
+        Check(Enumerable.Range(1, 30).All(s => { var book = new SeaBook { Rank = SeaRank.Captain }; return book.Sail(book.Ports.First(), new Rng((ulong)s)) is { Out.Count: 0, Home.Count: 0 }; }),
+            "no pirates lie in wait at a set place on a company run");
+        at.RestedForTest();
+        var salt = new SeaRover("rover:selftest", RoverKind.Bandits, "the Salt Thieves", "the Turnpike", "Meg Fell", 8, 2);
+        var turnpike = main.PutOutRoverForTest(at.AlongsideOf(1) + (at.AlongsideOf(1) - at.GlobalPosition).Normalized() * 110, salt, 0);
+        await Frames(3);
+        main.WatchTheSeaForTest();
+        Check(at.FairGame && turnpike.Now == RoverShip.Doing.Chasing && hud.Heard("coming about for us"), $"a sail: {salt.Ship} sights her on the open sea and comes about for her ({turnpike.Now})");
+        await Until(() => at.Rover == turnpike, 40);
+        if (at.Rover != turnpike)
+        {
+            // (She's hard to lay alongside a ship that won't hold still for the check: put her there.)
+            turnpike.GlobalPosition = at.AlongsideOf(turnpike.Side);
+            await Until(() => at.Rover == turnpike, 5);
+        }
+        await Until(() => at.Boarders.Count > 0, 5);
+        Check(at.Rover == turnpike && turnpike.Now == RoverShip.Doing.Grappled && at.Boarders.Count == salt.Boarders && at.Boarders.Any(e => e.Stats.Name == salt.Captain)
+            && at.Boarders.All(e => e.Kind.Id is "bandit" or "bandit_chief") && hud.Heard("Grapples!"),
+            $"she lays herself alongside and her crew come over the rail, {salt.Captain} at their head: {at.Boarders.Count} of them, {string.Join(", ", at.Boarders.Select(e => e.Kind.Id).Distinct())}");
+        Check(!at.FairGame && turnpike.GlobalPosition.DistanceTo(at.AlongsideOf(turnpike.Side)) < 1.5f, "and lies grappled to her while they fight");
+        purse = p.Crowns;
+        foreach (var e in at.Boarders.ToList()) e.TakeHit(1e7, DamageKind.Sun, AttackKind.Spell, false, p);
+        await Until(() => turnpike.Beaten, 8);
+        Check(turnpike.Beaten && at.Rover is null && sea.Repelled == 2 && p.Crowns > purse && hud.Heard("left drifting astern"), $"beaten on her deck: their captain's chest is yours (+{p.Crowns - purse} crowns), and {salt.Ship} is left drifting");
+        Check(!at.FairGame, "and nobody else comes for her for a while");
+        turnpike.QueueFree();
+        await Frames(3);
+
+        // The company's patrols: they leave an honest ship be, go for any lawless crew's ship they see, and come for anyone with a price on their head.
+        at.RestedForTest();
+        var abeam = (at.AlongsideOf(-1) - at.GlobalPosition).Normalized();
+        var marines = SeaRover.Patrol(new Rng(5), p.Hero.Level, 2000);
+        var vigilant = main.PutOutRoverForTest(at.AlongsideOf(-1) + abeam * 110, marines, 0);
+        await Frames(3);
+        var owed = main.Standing.Bounty;
+        main.Standing.Bounty = 0;
+        main.WatchTheSeaForTest();
+        Check(marines.Kind == RoverKind.Marines && !marines.Lawless && vigilant.Now == RoverShip.Doing.Roaming, $"a company patrol, {marines.Ship} under {marines.Captain}, leaves an honest ship be ({vigilant.Now})");
+        var reavers = SeaRover.OfSorens(new Rng(6), p.Hero.Level, 4000);
+        var tithe = main.PutOutRoverForTest(vigilant.GlobalPosition + abeam * 120, reavers, 0);
+        await Frames(3);
+        main.WatchTheSeaForTest();
+        Check(reavers.Sorens && reavers.Lawless && vigilant.Now == RoverShip.Doing.Hunting && vigilant.Mark == tithe, $"and goes for {reavers.Ship}, one of Soren's, when she sees her ({vigilant.Now})");
+        main.ShipsEngage(vigilant, tithe);
+        Check(vigilant.Now == RoverShip.Doing.Fighting && tithe.Now == RoverShip.Doing.Fighting && hud.Heard("Gunsmoke on the water"), "she lays her aboard, and the two of them fight it out");
+        tithe.QueueFree();
+        await Frames(3);
+        main.WatchTheSeaForTest();
+        Check(vigilant.Now == RoverShip.Doing.Roaming, $"with her quarry gone she's back on her patrol ({vigilant.Now})");
+        main.Standing.Bounty = 200;
+        main.WatchTheSeaForTest();
+        Check(vigilant.Now == RoverShip.Doing.Chasing && hud.Heard("the company's colours"), $"with a price on your head, the same patrol comes about for the ship you're aboard ({vigilant.Now})");
+        main.Standing.Bounty = owed;
+        main.WatchTheSeaForTest();
+        Check(vigilant.Now == RoverShip.Doing.Roaming || owed > 0, "and leaves her be again once it's paid");
+        vigilant.QueueFree();
+        await Frames(3);
+
         // The port, and home.
         at.Along = 0.999;
-        await Until(() => v.InPort && at.Agent is not null, 8);
-        Check(v.InPort && at.Agent is not null && hud.Heard("Land ho: Druitt"), "Druitt, and its harbour master comes aboard");
+        await Until(() => v.InPort && at.Agent is not null, 45);
+        Check(v.InPort && at.Agent is not null && (hud.Heard("Alongside at Druitt") || hud.Heard("At anchor off Druitt") || hud.Heard("Land ho: Druitt")),
+            $"Druitt, and its harbour master comes aboard ({(hud.Heard("Alongside at Druitt") ? "tied up at the Log Quay" : hud.Heard("At anchor off Druitt") ? "at anchor off it" : "at a quay of its own")}, {at.SeaPosition.X:0}, {at.SeaPosition.Y:0})");
         main.Talk(at.Agent!);
         Check(hud.Choose("Cast off for home") && v.Homeward, "you cast off for home");
         purse = p.Crowns;

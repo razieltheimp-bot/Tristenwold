@@ -48,7 +48,7 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
     readonly Main _main = host;
     public SeaRover Rover { get; } = rover;
 
-    public enum Doing { Roaming, Chasing, Grappled, Held, Drifting, Leaving }
+    public enum Doing { Roaming, Chasing, Grappled, Held, Drifting, Leaving, Hunting, Fighting }
     public Doing Now { get; set; } = Doing.Roaming;
     /// <summary>Half as big again as the hero's ship.</summary>
     public const float Size = 1.45f;
@@ -58,6 +58,10 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
     public bool CrewOut { get; set; }
     public bool Beaten => Now == Doing.Drifting;
     public Vector3 Goal { get; set; }
+    /// <summary>A patrol's quarry: the lawless crew's ship she's going for (<see cref="Doing.Hunting"/>), or has laid aboard (<see cref="Doing.Fighting"/>).</summary>
+    public RoverShip? Mark { get; set; }
+    /// <summary>About her own business, to be come upon: not in a fight, beaten, held or making off.</summary>
+    public bool Free => Now is Doing.Roaming or Doing.Chasing;
     float _pace;
     double _drift, _stuck;
     readonly List<Node3D> _figures = [];
@@ -81,6 +85,7 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
         {
             RoverKind.Pirates => ("#1e1b1b", "#d8d0c0"),
             RoverKind.Bandits => ("#6a2a22", "#c8a060"),
+            RoverKind.Marines => ("#e6e0d0", "#24467e"), // the company's white canvas, and its blue
             _ => ("#b8b0a0", "#a8302a"),
         };
         static StandardMaterial3D Mat(string hex) => new() { AlbedoColor = new Color(hex), Roughness = 0.95f };
@@ -144,6 +149,16 @@ public partial class RoverShip(Main host, SeaRover rover) : OwnVessel(host)
             case Doing.Chasing:
                 Sail(_main.Quarry(this), 11.5f, d);
                 GlobalPosition = GlobalPosition with { Y = bob };
+                break;
+            case Doing.Hunting:
+                // A patrol after a lawless crew's ship: she runs her down and lays her aboard (and Main settles it: see SeaFights).
+                if (Mark is not { } mark || !IsInstanceValid(mark) || !mark.Free) { (Mark, Now) = (null, Doing.Roaming); break; }
+                Sail(mark.GlobalPosition, 12.5f, d);
+                GlobalPosition = GlobalPosition with { Y = bob };
+                if (Flat(mark.GlobalPosition) < SeaRover.PatrolBoards) _main.ShipsEngage(this, mark);
+                break;
+            case Doing.Fighting:
+                _pace = 0; // locked together, yardarm to yardarm
                 break;
             case Doing.Leaving:
                 Sail(GlobalPosition + (GlobalPosition - _main.PlayerNode.GlobalPosition) with { Y = 0 }, 12, d);

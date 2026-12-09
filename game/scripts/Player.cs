@@ -1674,6 +1674,10 @@ public partial class Player : Fighter
     // ---- who's about -----------------------------------------------------------------------------
 
     /// <summary>Foes: everything that fights, less the company's own and the alliance, and any other players this hero is fighting.</summary>
+    /// <summary>For a gun the hero's sat at (a skyboat's): who there is to shoot, and a shot of theirs landing, with the credit for it.</summary>
+    public IEnumerable<Enemy> FoesNow() => Foes();
+    public void GunHit(Enemy target, double damage, DamageKind kind) => Hit(target, damage, kind, AttackKind.Spell, false);
+
     IEnumerable<Enemy> Foes() =>
         GetTree().GetNodesInGroup("enemies").OfType<Enemy>().Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Friendly && !e.Kin)
             .Concat(Rivals?.Invoke().Where(IsInstanceValid) ?? []);

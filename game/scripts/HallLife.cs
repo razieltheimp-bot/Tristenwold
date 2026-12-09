@@ -150,6 +150,7 @@ public partial class Main
         {
             var grown = _city.GrownOf(h.Town);
             kinds.Insert(0, "tavern");
+            kinds.Insert(1, "smithy"); // and its smithy: a forge and an anvil of the colony's own, and a smith who sells bars
             if (grown >= Settling.Market) kinds.Add("store");
             if (grown >= Settling.Chamber) kinds.Add("longhall");
             if (grown >= Settling.Barracks) kinds.Add("barracks");
@@ -192,7 +193,12 @@ public partial class Main
             var a = cursor + angles[i] / 2;
             cursor += angles[i];
             var at = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * ring;
-            var raised = Buildings.Place(root, kinds[i], at with { Y = City.FloorAt(at) }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), i + 7, roof, inside: kinds[i] == "longhall" && h.Kind == HallKind.Colony ? "council" : null);
+            // A colony's smithy has a door of its own (the same shape as its place in the round gives it, but nobody else's
+            // number), so that it's this colony's smith behind the counter inside.
+            var smithy = h.Kind == HallKind.Colony && kinds[i] == "smithy";
+            var number = smithy ? i + 7 + Buildings.Variants * (1000 + (int)(Math.Abs(WorldGen.StableHash(h.Key)) % 50000)) : i + 7;
+            var raised = Buildings.Place(root, kinds[i], at with { Y = City.FloorAt(at) }, Mathf.Atan2(centre.X - at.X, centre.Z - at.Z), number, roof, inside: kinds[i] == "longhall" && h.Kind == HallKind.Colony ? "council" : null);
+            if (smithy) ColonySmith(h, at, number);
             if (i == gangHall)
             {
                 GangHallStands(h.Town, raised.Position, i + 7);
@@ -237,6 +243,18 @@ public partial class Main
         }
         if (h.Kind == HallKind.Colony) Encamp(h, centre, yard, people); // they keep it safe
         else Garrison(h, centre, yard); // and so do a hall's own
+    }
+
+    /// <summary>A colony's smith: the same one every time, keeping its forge and selling what any town's smith sells (see Shops.ForTown).</summary>
+    void ColonySmith(Hall h, Vector3 at, int door)
+    {
+        var rng = new Tristinwold.Deviant.Rng((ulong)WorldGen.StableHash(h.Key) ^ 0x5317UL);
+        var sex = rng.Chance(0.5) ? Sex.Male : Sex.Female;
+        var keeper = Names.Person(rng, sex);
+        var shop = Shops.ForTown(h.Town, TownTrade.Smith, $"{keeper.Split(' ')[^1]}'s Smithy", keeper);
+        var npc = new Npc(shop.Id, keeper, sex, 34 + rng.Next(30), $"smith of {h.Name}", h.Town, h.Name,
+            $"{keeper} came out to {h.Name} with an anvil on a handcart, and has kept its forge lit since.", ["trade", "the road"], "warm", shop.Greeting, at.X, at.Z);
+        ShopDoors[door] = (npc, "warmaster");
     }
 
     /// <summary>A colony's first fortified wall: stone, crenellated, all the way round the yard, with a gatehouse at the way in, and a water gate down to its pier if it has one by it.</summary>

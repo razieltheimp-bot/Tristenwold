@@ -187,7 +187,9 @@ public sealed partial class FleetShip
 
     [System.Text.Json.Serialization.JsonIgnore] public bool Away => RunTo is not null || At is not null || Bound is not null;
     [System.Text.Json.Serialization.JsonIgnore] public int Crew => SeaBook.HandsFor(Size);
-    [System.Text.Json.Serialization.JsonIgnore] public bool Crewed => Hands >= Crew;
+    /// <summary>Everyone working her: the hired hands, and the hero's own people crewing her under her master (see <see cref="Mates"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int Aboard => Hands + Mates.Count;
+    [System.Text.Json.Serialization.JsonIgnore] public bool Crewed => Aboard >= Crew;
 }
 
 public sealed partial class SeaBook
@@ -512,25 +514,22 @@ public sealed partial class SeaBook
         return m;
     }
 
-    /// <summary>Sets sail for a port: where the pirates lie in wait on each leg, and the deck work there'll be.</summary>
+    /// <summary>
+    /// Sets sail for a port, and the deck work there'll be. Nobody lies in wait for her at a set place on the way: she
+    /// sails the world's own sea, and what she meets is what's out on it (the roaming crews' ships, and what lives in
+    /// the water). A named captain who's out after her puts to sea as a ship like any other.
+    /// </summary>
     /// <param name="explore">Out past the charts: it's the port that's the prize, and the company pays more for the risk.</param>
-    /// <param name="crew">The small crew working that lane just now, if any: it's them who board, and not the Teeth.</param>
+    /// <param name="crew">The small crew working that lane just now, if any.</param>
     public Voyage? Sail(SeaPort port, Rng rng, bool explore = false, PirateCrew? crew = null)
     {
         var allowed = explore ? NextChart == port : Ports.Contains(port);
         if (Rank == SeaRank.Landsman && !OwnShip || Outlaw || Voyage is not null || !allowed || OwnShip && Hull < Seaworthy) return null;
         if (!OwnShip) Hull = 100; // the company sends a sound ship
-        List<double> Leg()
-        {
-            var attacks = new List<double>();
-            for (var i = 0; i < 1 + port.Leagues / 2; i++)
-                if (rng.Chance(port.Pirates)) attacks.Add(0.3 + 0.5 * (i + rng.NextDouble()) / (1 + port.Leagues / 2));
-            return attacks;
-        }
         return Voyage = new Voyage
         {
             Pace = Pace,
-            Port = port.Id, PortName = port.Name, Leagues = port.Leagues, Out = Flying ? [] : Leg(), Home = Flying ? [] : Leg(), // nobody boards a ship in the air
+            Port = port.Id, PortName = port.Name, Leagues = port.Leagues,
             Pirates = (crew?.Hands ?? 2 + port.Leagues + rng.Next(2)) + (Rank >= SeaRank.FirstMate ? 1 : 0),
             Pay = (int)Math.Round(PayFor(port) * (explore ? ExplorePay : 1)), Command = Rank == SeaRank.Captain, Explore = explore,
             Flag = Seas.Flies(port.Leagues, rng)?.Id, Crew = crew?.Id,
@@ -694,8 +693,9 @@ public sealed partial class SeaBook
     }
 
     /// <summary>
-    /// A cruise. Most crews go after a merchantman: her crew to beat on the way out, maybe a company patrol on the way home,
-    /// or Lu Wukong, who hunts their sort. A good crew hunts another pirate crew, and has that crew's friends to fear.
+    /// A cruise. Most crews go after a merchantman: her crew to beat, out on the hunting ground. A good crew hunts
+    /// another pirate crew. Nobody lies in wait on the way home: what she meets is what's out on the sea, and that may
+    /// be Lu Wukong, who hunts their sort, in his own ship.
     /// </summary>
     public Voyage? Prowl(Rng rng, double playSeconds = 0)
     {
@@ -708,7 +708,7 @@ public sealed partial class SeaBook
         {
             Pace = Pace,
             Port = "raid", PortName = hunted is { } c ? $"{c.Ship} of {c.Name}" : rng.Pick(Prey[..((int)Pirate + 1)]),
-            Leagues = port.Leagues, Raid = true, Out = [0.5], Home = hunter is not null || rng.Chance(0.35) ? [0.4 + 0.3 * rng.NextDouble()] : [],
+            Leagues = port.Leagues, Raid = true, Out = [0.5],
             Pirates = hunted?.Hands ?? 2 + port.Leagues + rng.Next(2), Pay = 40 + 30 * (int)Pirate, Command = Pirate == PirateRank.Captain,
             Flag = hunter?.Id, Crew = hunted?.Id,
         };

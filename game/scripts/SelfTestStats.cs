@@ -115,6 +115,23 @@ public partial class SelfTest
         await Until(() => grey.Rival == raider, 3);
         Check(grey.Rival == raider, $"something set on an apprentice thirty metres off, and the pet goes for it too ({grey.Rival?.Stats.Name ?? "nothing"})");
         raider.Shelled(1e9, true);
+        await Frames(30);
+
+        // Told to run when badly hurt: the pet breaks off the fight and gets clear of it, alive.
+        grey.Bond!.Coward = true;
+        var brute = Foe("boar", p.GlobalPosition + new Vector3(14, 0, 14));
+        await Frames(5);
+        brute.TakeHitFrom(grey, 0.01, false);
+        await Until(() => grey.Rival == brute, 3);
+        grey.Stats.Lose(grey.Stats.Health - grey.Stats.MaxHealth * 0.2);
+        await Until(() => grey.Running, 2);
+        await Frames(150);
+        Check(grey.Running && grey.State != EnemyState.Dead && grey.GlobalPosition.DistanceTo(brute.GlobalPosition) > 9,
+            $"a pet told to run when badly hurt breaks off and gets clear ({(grey.Running ? "running" : "fighting")}, {grey.GlobalPosition.DistanceTo(brute.GlobalPosition):0} m from the boar, {grey.Stats.Health / grey.Stats.MaxHealth:P0} health)");
+        grey.Stats.Heal(1e9);
+        await Frames(20);
+        Check(!grey.Running, "and mended, it goes back in");
+        brute.Shelled(1e9, true);
         deer.QueueFree();
         foreach (var b in new[] { grey.Bond!, tobin.Bond! }) main.ForgetForTest(b);
         await Frames(5);

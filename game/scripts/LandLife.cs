@@ -150,7 +150,7 @@ public partial class Main
         // What's known of camps long since struck is forgotten.
         var period = $"cove:{Coves.Period(_city.Day)}:";
         foreach (var old in _pursuits.Counters.Keys.Where(k => k.StartsWith("cove:") && !k.StartsWith(period)).ToList()) _pursuits.Counters.Remove(old);
-        if (_coveCamp is null && _atSea is null && _indoors is null && _cave is null
+        if (_coveCamp is null && _indoors is null && _cave is null
             && camps.Where(c => c.DistanceTo(pos.X, pos.Z) < CovesDrawnWithin).OrderBy(c => c.DistanceTo(pos.X, pos.Z)).FirstOrDefault() is { } near
             && _terrain.HasGround(new Vector3((float)near.X, 0, (float)near.Z)))
             _coveCamp = PitchCove(near);

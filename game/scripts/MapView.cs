@@ -22,6 +22,15 @@ public partial class MapView : Control
     /// <summary>The places the hero's councils have to do with: one they rule ("rule", gold), sit on ("seat", green), or hold over another ("held", red).</summary>
     public Func<IEnumerable<(double X, double Z, string Kind)>> Holdings { get; set; } = () => [];
     public bool Mini { get; init; }
+
+    /// <summary>
+    /// The sorts of marker a hero can turn off, on the map and the mini map both, and the ones they have: towns and
+    /// villages, the ways down into dungeons, lairs and camps, where their quests point, their own things, and the
+    /// rings round the places their councils have to do with.
+    /// </summary>
+    public static readonly (string Id, string Name)[] Marks = [("towns", "Towns"), ("dungeons", "Dungeons"), ("lairs", "Lairs and camps"), ("quests", "Quests"), ("mine", "Your things"), ("councils", "Councils")];
+    public static readonly HashSet<string> Off = [];
+    static bool Shows(string mark) => !Off.Contains(mark);
     /// <summary>The plan of whatever the hero is inside (the mine, a ship), drawn in place of the world while they are; null out of doors.</summary>
     public Func<StructureChart?>? Structure { get; init; }
 
@@ -168,13 +177,15 @@ public partial class MapView : Control
             var p = ToScreen(s.X, s.Z);
             if (p.X < -50 || p.Y < -20 || p.X > size.X + 50 || p.Y > size.Y + 20) continue;
             var heard = !Explored.Discovered.Contains(id);
+            var wayDown = heard || !Shows("dungeons") ? null : Dungeons.Of(World, s);
+            if (!Shows("towns") && wayDown is null) continue; // with the towns off, only the places with a way down that's wanted
             var colour = heard ? new Color(0.7f, 0.7f, 0.7f, 0.8f) : s.Hostile ? new Color("#d05a40") : s.IsCity ? new Color("#ffd27a") : Ink;
             var r = s.IsCity ? 6f : 3.5f;
             if (s.Hostile) { DrawLine(p - new Vector2(r, r), p + new Vector2(r, r), colour, 2); DrawLine(p + new Vector2(-r, r), p + new Vector2(r, -r), colour, 2); }
             else if (s.IsCity) DrawRect(new Rect2(p - Vector2.One * r, Vector2.One * r * 2), colour);
             else DrawCircle(p, r, colour);
             // A way down that's been found: a little doorway under the mark, and what it leads to after the name.
-            var below = heard ? null : Dungeons.Of(World, s);
+            var below = wayDown;
             if (below is not null) DrawRect(new Rect2(p + new Vector2(-2.5f, r + 1.5f), new Vector2(5, 4)), new Color("#c8a0ff"), false, 1.5f);
             if (Mini && !s.IsCity) continue;
             var label = heard ? $"{s.Name} ?" : below is { } d ? $"{s.Name} ({Dungeons.Mark(d)})" : s.Name;
@@ -182,7 +193,7 @@ public partial class MapView : Control
         }
 
         // Rings round the places the hero's councils rule, sit on, or hold.
-        foreach (var (x, z, kind) in Holdings())
+        foreach (var (x, z, kind) in Shows("councils") ? Holdings() : [])
         {
             var p = ToScreen(x, z);
             if (p.X < -20 || p.Y < -20 || p.X > size.X + 20 || p.Y > size.Y + 20) continue;
@@ -191,7 +202,7 @@ public partial class MapView : Control
             if (kind == "held" && !Mini) DrawString(font, p + new Vector2(-14, -13), "held", HorizontalAlignment.Left, -1, 10, ring);
         }
 
-        foreach (var (x, z, name) in Lairs())
+        foreach (var (x, z, name) in Shows("lairs") ? Lairs() : [])
         {
             var p = ToScreen(x, z);
             if (p.X < -50 || p.Y < -20 || p.X > size.X + 50 || p.Y > size.Y + 20) continue;
@@ -201,7 +212,7 @@ public partial class MapView : Control
         }
 
         // Your own things, wherever you left them: pinned to the edge, pointing the way, when they're off the map.
-        foreach (var (x, z, name, kind) in Belongings())
+        foreach (var (x, z, name, kind) in Shows("mine") ? Belongings() : [])
         {
             var at = ToScreen(x, z);
             var off = at.X < 8 || at.Y < 8 || at.X > size.X - 8 || at.Y > size.Y - 8;
@@ -236,7 +247,7 @@ public partial class MapView : Control
             if (!Mini) DrawString(font, p + new Vector2(10, 4), off ? $"{name} ({(new Vector2((float)x, (float)z) - new Vector2(player.X, player.Z)).Length():0} m)" : name, HorizontalAlignment.Left, -1, 12, colour);
         }
 
-        foreach (var (x, z) in Goals())
+        foreach (var (x, z) in Shows("quests") ? Goals() : [])
         {
             var p = ToScreen(x, z);
             p = new Vector2(Mathf.Clamp(p.X, 6, size.X - 6), Mathf.Clamp(p.Y, 6, size.Y - 6)); // pinned to the edge if off the map

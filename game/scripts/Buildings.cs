@@ -16,7 +16,7 @@ public static class Buildings
     sealed record Design(ArrayMesh Mesh, List<(Vector3 Centre, Vector3 Size)> Solids, float Height, List<Vector3[]> Hulls);
 
     static readonly Dictionary<string, Design> Cache = [];
-    const int Variants = 6;
+    public const int Variants = 6;
 
     /// <summary>The roof a settlement colour suggests.</summary>
     public static Surface RoofFor(string colour) => colour switch { "red" => Surface.ClayTile, "blue" => Surface.Slate, _ => Surface.Shingle };

@@ -59,7 +59,7 @@ public partial class Main
         if (_vessel is { Aboard: true }) return;
         if (InVoid && _vessel is not null) return; // out in the dark she's all there is to stand on, wheel in hand or not
         var at = new Vector3((float)_sea.ShipX, 0, (float)_sea.ShipZ);
-        var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 300 && _indoors is null && _cave is null && _atSea is null;
+        var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 300 && _indoors is null && _cave is null;
         if (!near || at == ShipBerth && _sea.Voyage is not null) { _vessel?.QueueFree(); _vessel = null; return; }
         if (_vessel is not null) return;
         _vessel = new OwnVessel(this);

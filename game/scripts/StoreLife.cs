@@ -101,6 +101,7 @@ public partial class Main
                 Look = "worker", Position = new Vector3((float)x, City.FloorAt(new Vector3((float)x, 0, (float)z)), (float)z),
             };
             root.AddChild(keeper);
+            (keeper.Role, keeper.Blows, keeper.Finishes) = (Defender.Guards, 1.5, true); // one of that hero's own people: they defend the shop they keep, in everyone's game
             if (moored is not null) keeper.GlobalPosition = moored.DeckSpot; // aboard her, at the rail
             _storeFronts[s.Owner] = (root, keeper);
         }

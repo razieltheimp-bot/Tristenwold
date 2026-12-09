@@ -55,19 +55,15 @@ public class SeafaringTests
     [Fact]
     public void Pirates_wait_more_often_on_the_far_runs_and_a_skimped_deck_costs_wages()
     {
-        int Attacks(string id)
-        {
-            var total = 0;
-            for (var s = 1UL; s <= 200; s++)
+        // Nobody lies in wait at a set place on any run, near or far: what a ship meets is what's out on the sea.
+        foreach (var id in new[] { "port:ambermouth", "port:saltmere" })
+            for (var s = 1UL; s <= 50; s++)
             {
                 var sea = new SeaBook { Charted = Everywhere(), Rank = SeaRank.FirstMate };
                 var v = sea.Sail(Port(id), new Rng(s))!;
-                Assert.All(v.Out.Concat(v.Home), a => Assert.InRange(a, 0.3, 0.8));
-                total += v.Out.Count + v.Home.Count;
+                Assert.Empty(v.Out);
+                Assert.Empty(v.Home);
             }
-            return total;
-        }
-        Assert.True(Attacks("port:ambermouth") > Attacks("port:saltmere") * 3);
 
         var lazy = new SeaBook { Charted = Everywhere(), Rank = SeaRank.Deckhand };
         var trip = lazy.Sail(Port("port:saltmere"), new Rng(3))!;

@@ -159,6 +159,10 @@ public sealed class Bond
 
     /// <summary>How full it is, 0-100. Beasts and dragons only; people feed themselves.</summary>
     public double Fed { get; set; } = 100;
+    /// <summary>Told to run when badly hurt, rather than stand and die (the hero's choice, one of the company at a time).</summary>
+    public bool Coward { get; set; }
+    /// <summary>How badly hurt one told to run breaks off (a share of their health), and how far mended they come back to the fight.</summary>
+    public const double RunsAt = 0.3, ReturnsAt = 0.55;
 
     /// <summary>Its health when last saved, as a share of full.</summary>
     public double Health { get; set; } = 1;

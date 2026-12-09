@@ -227,11 +227,12 @@ public partial class Main
         TendFleet(1); // the fleet in the harbour, and its runs
         TendCountry();
         TendLandings();
+        if (_skyboat is { Carrying: true, Aboard: false } gone && (!_sea.Skyboat || !IsInstanceValid(gone))) CrewAtEase();
         if (!_sea.Skyboat) { _skyboat?.QueueFree(); _skyboat = null; return; }
         if (_skyboat is { Aboard: true }) return;
         var at = new Vector3((float)_sea.SkyX, 0, (float)_sea.SkyZ);
-        var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 260 && _indoors is null && _cave is null && _atSea is null;
-        if (!near) { _skyboat?.QueueFree(); _skyboat = null; return; }
+        var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 260 && _indoors is null && _cave is null;
+        if (!near) { if (_skyboat is { Carrying: true }) CrewAtEase(); _skyboat?.QueueFree(); _skyboat = null; return; }
         if (_skyboat is not null || !_terrain.HasGround(at)) return;
         _skyboat = new Skyboat(this);
         AddChild(_skyboat);
@@ -242,25 +243,32 @@ public partial class Main
     {
         if (_skyboat is not { Aboard: false } boat || pos.DistanceTo(boat.GlobalPosition) > 4.5f) return null;
         return ("see to your skyboat", () => _hud.Talk("Your skyboat", $"A lifeboat under a gas-bag, a boiler amidships and a screw at her stern. {_sea.SkyFuel:0} seconds of steam in her.",
-            ("Take the helm", () => { _hud.EndTalk(); BoardSkyboat(); }),
+            [("Take the helm", () => { _hud.EndTalk(); BoardSkyboat(); }),
+            .. SkyPilot() is { } pilot ? new (string, Action)[] { ($"Sit forward, with {pilot.Name} at the helm", () => { _hud.EndTalk(); BoardSkyboat(helm: false); SkyWhereTo(); }) } : [],
             ("Stoke her", SkyFirebox),
-            ("Leave her", _hud.EndTalk)));
+            SkyBeltsOption(_hud.EndTalk),
+            ("Leave her", _hud.EndTalk)]));
     }
 
-    void BoardSkyboat()
+    void BoardSkyboat(bool helm = true)
     {
         if (_skyboat is not { } boat || _player.Mount is not null) return;
         boat.Aboard = true;
+        (boat.AtHelm, boat.Pilot, boat.Bound) = (helm, helm ? null : SkyPilot()?.Name, null);
+        boat.Hold();
         _player.Rotation = new Vector3(0, boat.Rotation.Y, 0);
         _player.SitAt(() => boat.SeatAt);
-        _hud.Toast("At the helm. W opens the throttle and S closes it, A and D bring her round, Space takes her up and C brings her down. E to step off when she's down.", 10);
+        SkyCrewAboard(boat); // your people and your pets climb in with you
+        if (helm) _hud.Toast("At the helm. W opens the throttle and S closes it, A and D bring her round, Space takes her up and C brings her down. The left button fires her swivel gun where you look. V hands the helm over; E to step off when she's down.", 12);
     }
 
     void LeaveSkyboat()
     {
         if (_skyboat is not { } boat) return;
-        if (!boat.Landed) { _hud.Toast("Bring her down first (C).", 3); return; }
-        boat.Aboard = false;
+        if (!boat.Landed) { _hud.Toast(_sea.SkyBelts ? "Bring her down first (C)." : "Bring her down first (C), or jump: E, and over the side.", 3); return; }
+        boat.SetDown();
+        (boat.Aboard, boat.AtHelm, boat.Pilot, boat.Bound) = (false, true, null, null);
+        SkyCrewDown(boat);
         (_sea.SkyX, _sea.SkyZ) = (boat.GlobalPosition.X, boat.GlobalPosition.Z);
         var side = boat.GlobalPosition + boat.GlobalTransform.Basis.X * 2.6f;
         _player.StandUp(side with { Y = City.FloorAt(side) + 0.3f });
@@ -298,7 +306,7 @@ public partial class Skyboat(Main main) : Node3D
     public const float MostSpeed = 24, MostHeight = 140;
 
     /// <summary>The helm, at her stern: she goes the way the hero looks over the bow (-Z).</summary>
-    public Vector3 SeatAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, 1.7f, 1.55f);
+    public Vector3 SeatAt => GlobalPosition + GlobalTransform.Basis * new Vector3(0, 1.7f, AtHelm ? 1.55f : -1.3f); // or on her forward thwart, when someone else has the helm
 
     /// <summary>What she sits on: the land, a pier, or the top of the water.</summary>
     public static float Floor(Vector3 at) => Mathf.Max(City.FloorAt(at), (float)WorldGen.WaterLevel) + 0.35f;
@@ -564,13 +572,15 @@ public partial class Skyboat(Main main) : Node3D
         var d = (float)delta;
         if (_screw is not null) _screw.Rotation += new Vector3(0, 0, d * _speed * 0.8f);
         foreach (var s in _lifters) s.Rotation += new Vector3(0, 0, d * (Mathf.Abs(_climb) * 2.5f + Mathf.Abs(_speed) * 0.4f));
-        if (!Aboard) return;
+        if (!Aboard) { Adrift(d); return; }
         var talking = main.HudNode.Talking;
         var forward = !talking && Keys.Held("move_forward");
         var back = !talking && Keys.Held("move_back");
-        var turn = talking ? 0 : (Keys.Held("move_left") ? 1 : 0) - (Keys.Held("move_right") ? 1 : 0);
+        var turn = talking ? 0f : (Keys.Held("move_left") ? 1 : 0) - (Keys.Held("move_right") ? 1 : 0);
         var up = !talking && Keys.Held("jump");
         var down = !talking && Keys.Held("descend");
+        if (!AtHelm) (forward, back, turn, up, down) = Steered(); // an apprentice has her, or she's lashed
+        Guns(delta);
         var working = forward || up || _speed > 1;
         var steam = !working || main.BurnSkyFuel(delta * (up ? 1.4 : 1));
         if (!steam) (forward, up) = (false, false);
@@ -584,5 +594,6 @@ public partial class Skyboat(Main main) : Node3D
             main.SkyLanded(-_climb, GlobalPosition.Y < floor - 0.4f ? Mathf.Abs(_speed) * 1.6f : 0); // down hard, or into a hillside
         if (at.Y <= floor + 0.01f) _speed *= 1 - d * 2; // aground, she drags
         GlobalPosition = at;
+        main.SkyCrewAboard(this);
     }
 }

@@ -4,7 +4,7 @@ using Tristinwold.Gameplay;
 namespace Tristinwold.World;
 
 /// <summary>Who's out on the open water looking for a ship to take: pirates, bandits gone to sea, and barbarian raiders.</summary>
-public enum RoverKind { Pirates, Bandits, Barbarians }
+public enum RoverKind { Pirates, Bandits, Barbarians, Marines }
 
 /// <summary>
 /// A crew roaming the open sea, all of them aboard one great ship: her name, her captain, and how many hands she carries.
@@ -15,19 +15,78 @@ public enum RoverKind { Pirates, Bandits, Barbarians }
 public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Ship, string Captain, int Hands, int Level, string? PirateCrewId = null)
 {
     /// <summary>How many of them are about the hero at once, how far off they show, and how far off they're lost.</summary>
-    public const int MostAbout = 4;
+    public const int MostAbout = 6;
     public const double SpawnNear = 220, SpawnFar = 420, LoseAt = 650, Apart = 140;
     /// <summary>How close the hero's ship comes before a lookout sees her, and how far she has to get away to be let go.</summary>
     public const double Spots = 150, GivesUp = 280;
     /// <summary>The fewest and the most hands aboard one of them.</summary>
     public const int FewestHands = 6, MostHands = 12;
 
-    /// <summary>What they fight as: the hands, and their captain.</summary>
-    public string HandKind => Kind switch { RoverKind.Pirates => "pirate", RoverKind.Bandits => "bandit", _ => "raider" };
-    public string CaptainKind => Kind switch { RoverKind.Pirates => "pirate_captain", RoverKind.Bandits => "bandit_chief", _ => "raider_chief" };
+    /// <summary>A named captain's own ship, out on the water like any other (see <see cref="Seas.Flagships"/>).</summary>
+    public const string FlagPrefix = "flag:";
+    public string? FlagId => Id.StartsWith(FlagPrefix) ? Id[FlagPrefix.Length..] : null;
 
-    /// <summary>How they're called, said plainly: "pirates", "sea-bandits", "barbarian raiders".</summary>
-    public string Sort => Kind switch { RoverKind.Pirates => "pirates", RoverKind.Bandits => "sea-bandits", _ => "barbarian raiders" };
+    /// <summary>One of the worst names on the water, come out in person: their own ship, and a full crew aboard her.</summary>
+    public static SeaRover Under(Flagship f, int heroLevel, double fromTristinwold) =>
+        new(FlagPrefix + f.Id, RoverKind.Pirates, $"{f.Captain}'s crew", f.Ship, f.Captain, MostHands, LevelFor(heroLevel, fromTristinwold));
+
+    /// <summary>
+    /// How many of them come over the rail of a crew's ship the hero's only a hand aboard (or an officer of): her own
+    /// crew hold the rest at the rail.
+    /// </summary>
+    public int Boarders => Math.Clamp(Hands / 2, 3, 6);
+
+    /// <summary>What they fight as: the hands, and their captain.</summary>
+    public string HandKind => Kind switch { RoverKind.Pirates => "pirate", RoverKind.Bandits => "bandit", RoverKind.Marines => "marine", _ => "raider" };
+    public string CaptainKind => Kind switch { RoverKind.Pirates => "pirate_captain", RoverKind.Bandits => "bandit_chief", RoverKind.Marines => "marine", _ => "raider_chief" };
+
+    /// <summary>How they're called, said plainly: "pirates", "sea-bandits", "barbarian raiders", "company marines".</summary>
+    public string Sort => Kind switch { RoverKind.Pirates => "pirates", RoverKind.Bandits => "sea-bandits", RoverKind.Marines => "company marines", _ => "barbarian raiders" };
+
+    // ---- the company's marines, and Soren's own -----------------------------------------------------------------
+
+    /// <summary>Outside the law: every crew out here but the company's marines, who hunt the rest.</summary>
+    public bool Lawless => Kind != RoverKind.Marines;
+
+    /// <summary>One of the Dread Pirate Soren's own crews: harder than the small crews of the lanes, and thick on the far water.</summary>
+    public const string SorensPrefix = "soren:";
+    public bool Sorens => Id.StartsWith(SorensPrefix);
+
+    /// <summary>How many of the company's patrol ships are kept about the hero on the open sea, out of <see cref="MostAbout"/>.</summary>
+    public const int Patrols = 2;
+    /// <summary>How far off a patrol sees a lawless crew's ship and goes for her, how close she has to come to lay her aboard, how long the two of them fight it out, and how often it's the marines who win.</summary>
+    public const double PatrolSees = 320, PatrolBoards = 18, PatrolFight = 25, PatrolWins = 0.65;
+    /// <summary>The price put on the head of anyone who cuts down a patrol's crew.</summary>
+    public const int MarineBounty = 300;
+
+    /// <summary>
+    /// How thick the pirates are on a stretch of sea (0 in home waters, 1 on the far water): the further from
+    /// Tristinwold and the company's guns, the more of it is Soren's.
+    /// </summary>
+    public static double Infested(double fromTristinwold) => Math.Clamp((fromTristinwold - InfestedFrom) / (InfestedBy - InfestedFrom), 0, 1);
+    public const double InfestedFrom = 1500, InfestedBy = 4500;
+
+    /// <summary>How likely a ship met out there is one of Soren's own: now and then near home, most of them on the far water.</summary>
+    public static double SorensOdds(double fromTristinwold) => 0.12 + 0.5 * Infested(fromTristinwold);
+
+    /// <summary>One of Soren's crews, under one of the dozen captains who answer to him: two years harder than anyone else on that water, and a full crew.</summary>
+    public static SeaRover OfSorens(Rng rng, int heroLevel, double fromTristinwold)
+    {
+        var level = Math.Min(60, LevelFor(heroLevel, fromTristinwold) + 2);
+        return new SeaRover($"{SorensPrefix}{rng.NextULong():x}", RoverKind.Pirates, "Soren's reavers", rng.Pick(SorenShips), rng.Pick(SorenCaptains), Math.Clamp(HandsFor(level, rng) + 2, FewestHands, MostHands), level);
+    }
+
+    /// <summary>A patrol ship of the Brine Company: marines aboard her, out after anyone with a price on their head and every lawless crew on the water.</summary>
+    public static SeaRover Patrol(Rng rng, int heroLevel, double fromTristinwold)
+    {
+        var level = Math.Min(60, LevelFor(heroLevel, fromTristinwold) + 1);
+        return new SeaRover($"marines:{rng.NextULong():x}", RoverKind.Marines, "the Brine Company's marines", rng.Pick(PatrolShips), rng.Pick(PatrolCaptains), HandsFor(level, rng), level);
+    }
+
+    static readonly string[] SorenShips = ["the Black Tithe", "the Red Widow", "the Gibbet Crow", "the Last Bargain", "the Carrion Tide", "the Hanged Queen", "the Drowned Bell", "the Bloody Ledger", "the Reckoner's Hound", "the Salt Grave", "the Cold Mercy", "the Empty Sleeve"];
+    static readonly string[] SorenCaptains = ["Red Maudlin", "Gideon Scarrow", "Mad Tamsin Vane", "One-Hand Orrick", "Silas Crowe", "Bess Gallowglass", "The Tallyman", "Jory Blackwater", "Nan Cutlass", "Dunstan the Quiet", "Old Barnaby Flense", "Kestrel Marr"];
+    static readonly string[] PatrolShips = ["the Vigilant", "the Resolute", "the Company's Hand", "the Steadfast", "the Warrant", "the Harbour Queen", "the Assize", "the Long Arm", "the Unsleeping", "the Brine Justice"];
+    static readonly string[] PatrolCaptains = ["Captain Aldous Pryce", "Captain Ione Harrowgate", "Captain Tobias Wren", "Captain Mercy Standish", "Captain Corwin Ashby", "Captain Petra Lund", "Captain Hale the Younger", "Captain Rosamund Keel"];
 
     /// <summary>How hard the crew are: the hero's own years, and more for every stretch of open water past home.</summary>
     public static int LevelFor(int heroLevel, double fromTristinwold) =>
@@ -47,6 +106,7 @@ public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Shi
         {
             RoverKind.Pirates => ["ancient_coin", "linen", "ale", "healing_draught", "iron_dagger"],
             RoverKind.Bandits => ["linen", "leather", "bread", "healing_draught", "iron_dagger"],
+            RoverKind.Marines => ["linen", "bread", "ale", "healing_draught", "iron_dagger"],
             _ => ["leather", "raw_meat", "ancient_coin", "healing_draught", "iron_dagger"],
         };
         var goods = new List<(string, int)>();

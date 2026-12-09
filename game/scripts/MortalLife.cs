@@ -18,7 +18,7 @@ public partial class Main
     void WireMortals()
     {
         Person.GenerationOf = id => _city.Generation(id);
-        Person.Spared = p => p.Npc.Id.StartsWith(Watch.NpcMark, StringComparison.Ordinal) || p.Npc.Id.StartsWith(Keeping.NpcMark, StringComparison.Ordinal)
+        Person.Spared = p => p.Npc.Id.StartsWith(Watch.NpcMark, StringComparison.Ordinal) || p.Npc.Id.StartsWith(Keeping.NpcMark, StringComparison.Ordinal) || p.Npc.Id.StartsWith("store:", StringComparison.Ordinal) // and another hero's, keeping their shop
             || p.Npc.Id.StartsWith("drifter:", StringComparison.Ordinal) || _bonds.Any(b => b.Id == p.Npc.Id) || SharedFolk.Contains(p);
         Person.Slain = Fell;
         _player.Bystander = BystanderAhead;

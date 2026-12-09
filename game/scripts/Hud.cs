@@ -137,6 +137,7 @@ public partial class Hud : CanvasLayer
         var show = TouchEnabled && !PhonePad && !_window.Visible && !Talking && !MapOpen;
         if (Touch.Visible && !show) Touch.ReleaseAll();
         Touch.Visible = show;
+        if (_mini is not null) _mini.Visible = MiniMapWanted && !_window.Visible && !MapOpen; // never over the journal's pages, or the big map
         PlaceColumn(delta);
         TendChat();
     }
@@ -237,7 +238,7 @@ public partial class Hud : CanvasLayer
     {
         var screen = _root.GetRect().Size;
         var left = screen.X - MapMargin - MapSize;
-        var top = MapMargin + MapSize + ColumnGap;
+        var top = MiniMapWanted ? MapMargin + MapSize + ColumnGap : MapMargin; // up into the corner when the mini map's put away
         _column.Position = new Vector2(left, top);
         _column.Visible = _tracker.GetChildCount() > 0;
         var frame = _column.GetThemeStylebox("panel").GetMinimumSize().Y + _questsHead.GetCombinedMinimumSize().Y + 1;
@@ -332,6 +333,47 @@ public partial class Hud : CanvasLayer
             bar.AddChild(b);
         }
         _full.AddChild(bar);
+        // What's marked: a switch for each sort of marker, and one for the mini map itself.
+        var marks = new HBoxContainer();
+        marks.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
+        (marks.OffsetLeft, marks.OffsetTop, marks.OffsetRight, marks.OffsetBottom) = (16, -76, 900, -16);
+        marks.AddChild(new Label { Text = "Show:", VerticalAlignment = VerticalAlignment.Center });
+        foreach (var (id, name) in MapView.Marks)
+        {
+            var mark = id;
+            var b = new CheckBox { Text = name, ButtonPressed = !MapView.Off.Contains(mark) };
+            b.Toggled += on => SetMark(mark, on);
+            marks.AddChild(b);
+            _markBoxes[mark] = b;
+        }
+        _miniBox = new CheckBox { Text = "Mini map (N)", ButtonPressed = MiniMapWanted };
+        _miniBox.Toggled += on => { if (on != MiniMapWanted) ToggleMiniMap(); };
+        marks.AddChild(_miniBox);
+        _full.AddChild(marks);
+    }
+
+    readonly Dictionary<string, CheckBox> _markBoxes = [];
+    CheckBox? _miniBox;
+
+    /// <summary>The mini map in the corner: there unless the hero's put it away (N, the map's own switch, or the game menu). It steps aside for the journal and the big map whatever they've chosen.</summary>
+    public static bool MiniMapWanted { get; set; } = true;
+    public bool MiniMapShowing => _mini?.Visible == true;
+
+    public void ToggleMiniMap()
+    {
+        MiniMapWanted = !MiniMapWanted;
+        _miniBox?.SetPressedNoSignal(MiniMapWanted);
+        StartScreen.Remember("miniMap", MiniMapWanted ? "true" : "false");
+        Toast(MiniMapWanted ? "The mini map is back in its corner. (N puts it away.)" : "The mini map is put away. (N brings it back.)", 3);
+    }
+
+    /// <summary>One sort of marker shown or not, on the map and the mini map both; remembered between games.</summary>
+    public void SetMark(string mark, bool on)
+    {
+        if (on) MapView.Off.Remove(mark); else MapView.Off.Add(mark);
+        if (_markBoxes.GetValueOrDefault(mark) is { } box) box.SetPressedNoSignal(on);
+        StartScreen.Remember("mapOff", string.Join(",", MapView.Off));
+        _full?.QueueRedraw();
     }
 
     public void MapRevealed(List<(int Cx, int Cz)> cells)
@@ -386,16 +428,70 @@ public partial class Hud : CanvasLayer
     /// done for that one, wrapping as it needs to; then the closing replies. The window takes the screen's height and
     /// the whole list scrolls.
     /// </summary>
-    public void TalkGroups(string who, string text, IEnumerable<(string Line, List<(string Label, Action Then)> Options)> groups, params (string Label, Action Then)[] after)
+    public void TalkGroups(string who, string text, IEnumerable<(string Line, List<(string Label, Action Then)> Options)> groups, params (string Label, Action Then)[] after) =>
+        TalkSections(who, text, [("", groups.ToList())], after);
+
+    readonly List<string> _talkHeadings = [];
+
+    /// <summary>The headings of the talk window's sections, in order (for the self-test).</summary>
+    public IReadOnlyList<string> TalkHeadings => _talkHeadings;
+    /// <summary>Each block's own line on that screen (who they are and how they stand), in order (for the self-test).</summary>
+    readonly List<string> _talkLines = [];
+    public IReadOnlyList<string> TalkLines => _talkLines;
+
+    /// <summary>
+    /// The same, in sections: a heading (the company's apprentices, its pets, its mounts...), a rule under it, and that
+    /// section's groups; an empty section is left out. A section with no title has no heading.
+    /// </summary>
+    public void TalkSections(string who, string text, IEnumerable<(string Title, List<(string Line, List<(string Label, Action Then)> Options)> Groups)> sections, params (string Label, Action Then)[] after) =>
+        TalkFolds(who, text, sections.Select(s => (s.Title, (Action?)null, s.Groups)), after);
+
+    /// <summary>
+    /// The same, where a section's heading can be a button that folds the section shut and open again (a drop-down):
+    /// given a <c>Fold</c>, the heading is that button, marked + when its groups are folded away (given empty) and - when
+    /// they're showing.
+    /// </summary>
+    public void TalkFolds(string who, string text, IEnumerable<(string Title, Action? Fold, List<(string Line, List<(string Label, Action Then)> Options)> Groups)> sections, params (string Label, Action Then)[] after)
     {
         Talk(who, text, after);
         TallTalk();
+        _talkHeadings.Clear();
+        _talkLines.Clear();
         var at = 0;
         var place = 0;
+        foreach (var (title, fold, groups) in sections)
+        {
+            if (groups.Count == 0 && fold is null) continue;
+            if (title.Length > 0)
+            {
+                var head = new VBoxContainer();
+                if (_talkHeadings.Count > 0) head.AddChild(new Control { CustomMinimumSize = new Vector2(0, 10) }); // a breath between sections
+                if (fold is null) head.AddChild(new Label { Text = title, LabelSettings = Small(17, new Color("#d8b46a")) });
+                else
+                {
+                    var drop = new Button { Text = $"{(groups.Count > 0 ? "-" : "+")}  {title}", Flat = true, Alignment = HorizontalAlignment.Left };
+                    drop.AddThemeFontSizeOverride("font_size", 17);
+                    foreach (var colour in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) drop.AddThemeColorOverride(colour, new Color("#d8b46a"));
+                    drop.Pressed += fold;
+                    head.AddChild(drop);
+                    _options.Insert(at++, (title, fold));
+                }
+                head.AddChild(new ColorRect { Color = new Color("#d8b46a", 0.55f), CustomMinimumSize = new Vector2(0, 2) });
+                _talkOptions.AddChild(head);
+                _talkOptions.MoveChild(head, place++);
+                _talkHeadings.Add(title);
+            }
+            TalkBlocks(groups, ref at, ref place);
+        }
+    }
+
+    void TalkBlocks(List<(string Line, List<(string Label, Action Then)> Options)> groups, ref int at, ref int place)
+    {
         foreach (var (line, options) in groups)
         {
             var block = new VBoxContainer();
-            block.AddChild(new Label { Text = line, AutowrapMode = TextServer.AutowrapMode.Word, Modulate = new Color("#e8dcc4") });
+            _talkLines.Add(line);
+            if (line.Length > 0) block.AddChild(new Label { Text = line, AutowrapMode = TextServer.AutowrapMode.Word, Modulate = new Color("#e8dcc4") }); // a row of buttons by itself has no line over it
             var row = new HFlowContainer();
             foreach (var (label, then) in options)
             {

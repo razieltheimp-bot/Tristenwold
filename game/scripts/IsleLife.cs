@@ -233,7 +233,7 @@ public partial class Main
         }
         TendPassage();
         var far = Flat(_player.GlobalPosition, TheIsle.Origin);
-        if (_atSea is not null || _indoors is not null || _cave is not null) far = float.MaxValue; // somewhere else altogether
+        if (_indoors is not null || _cave is not null) far = float.MaxValue; // somewhere else altogether
         if (_isle is null && far < IsleSeen) DrawIsle();
         else if (_isle is not null && far > IsleGone && !Isle.Aboard) DropIsle();
         if (Isle.Berthed && !Isle.PacketBerthed && !OwnAtIsle) Isle.Berthed = false; // her own ship's sailed from the dock

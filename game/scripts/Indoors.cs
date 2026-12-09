@@ -15,7 +15,7 @@ public partial class Main
     {
         if (_indoors is { Kind: SeaTrenchKind or VoidKind or FarWorldKind or OrbitalKind or ShipInsideKind }) return null; // no door to the street: the ship's the way out (see DeepSeaLife, VoidLife, ShipInsideLife)
         if (_indoors is not null) return pos.DistanceTo(_indoors.WayOut) < 2.4f ? ("step outside", GoOutside) : null;
-        if (_cave is not null || _atSea is not null || _player.Mount is not null || Buildings.DoorNear(pos) is not { } door) return null;
+        if (_cave is not null || _atSea is { UnderWay: true } || _player.Mount is not null || Buildings.DoorNear(pos) is not { } door) return null;
         return ($"go inside the {Indoors.Called(door.Kind)}", () => GoInside(door.Kind, door.Seed, door.Step));
     }
 
@@ -48,7 +48,7 @@ public partial class Main
     /// <summary>Walked to the back of an open way (Hollowheart's council arch): in, just as if E had been pressed at its door.</summary>
     void TendOpenWays()
     {
-        if (_indoors is not null || _cave is not null || _atSea is not null || _player.Mount is not null || _player.Downed) return;
+        if (_indoors is not null || _cave is not null || _atSea is { UnderWay: true } || _player.Mount is not null || _player.Downed) return;
         if (Buildings.WalkedIn(_player.GlobalPosition) is { } way) GoInside(way.Kind, way.Seed, way.Step);
     }
 

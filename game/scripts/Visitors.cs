@@ -384,6 +384,10 @@ public partial class Visitors : Node3D
             switch (parts[0])
             {
                 case "skyboat": return new Skyboat(host) { Name = "Ride" };
+                case "ship" when parts.Contains("crew"):
+                    var crewed = AtSea.Likeness(); // the ship of the crew they're on a voyage with, as she is
+                    crewed.Name = "Ride";
+                    return crewed;
                 case "ship": return new OwnVessel(host) { Name = "Ride", Called = r.Name ?? "", Moored = true, Ghost = true };
                 case "wagon": return new Wagon(host, null) { Name = "Ride", Steam = parts.Contains("steam"), Shown = 0 };
                 case "mount" when parts.Length > 1 && parts[1].Length > 0:

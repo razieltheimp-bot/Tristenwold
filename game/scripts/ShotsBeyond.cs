@@ -502,6 +502,77 @@ public partial class Shots
         GetTree().Quit();
     }
 
+    /// <summary>--shots dir --party: the company screen (P) with a mixed company: apprentices, pets and a horse, some with the hero and some left behind.</summary>
+    async Task PartyTour()
+    {
+        var p = main.PlayerNode;
+        var stand = City.PlayerStart + new Vector3(0, 0, 6);
+        p.GlobalPosition = stand with { Y = City.FloorAt(stand) + 0.5f };
+        foreach (var kind in new[] { "wolf", "fox", "bear" }) main.AdoptForTest(kind);
+        main.AdoptForTest("boar").Following = false;
+        main.AdoptForTest("horse");
+        foreach (var (name, trains, with) in new[] { ("Liv", "EtherAeronaut", true), ("Torsten", "Knight", true), ("Asa", "Wizard", false) })
+        {
+            var lad = new Tristinwold.Gameplay.Bond { Id = $"shot/{name}", KindId = "tinker", Role = Tristinwold.Gameplay.BondRole.Apprentice, Trains = trains, Name = name, Level = 6, Race = "human", JoinAge = 14, Following = with };
+            main.AddBondForTest(lad);
+            if (with) main.BringForTest(lad);
+        }
+        await Frames(60);
+        var hud = main.HudNode;
+        main.ShowParty();
+        await Frames(20);
+        await Shot("90-company-apprentices-tab");
+        hud.Choose("+  Liv");
+        await Frames(20);
+        await Shot("91-company-one-opened");
+        foreach (var b in main.Bonds.Where(b => b.Role == Tristinwold.Gameplay.BondRole.Pet && b.Following).Take(2)) b.Fed = 22;
+        hud.Choose("Pets (");
+        await Frames(20);
+        await Shot("92-company-pets-tab-hungry");
+        hud.EndTalk();
+        // The map, with its switches; and with the towns switched off (not through the switch, which would be remembered on this machine).
+        hud.ToggleMap();
+        await Frames(20);
+        await Shot("93-map-switches");
+        MapView.Off.Add("towns");
+        await Frames(20);
+        await Shot("94-map-towns-off");
+        MapView.Off.Clear();
+        hud.ToggleMap();
+        // The skyboat with the company in her: from outside, from the helm, and from the thwart with an apprentice at the helm.
+        var sea = main.Sea;
+        main.FittedForTest(Tristinwold.Gameplay.Engines.Skyboat, 10);
+        sea.SkyFuel = 600;
+        p.GlobalPosition = new Vector3((float)sea.SkyX + 3, 0, (float)sea.SkyZ) with { Y = City.FloorAt(new Vector3((float)sea.SkyX + 3, 0, (float)sea.SkyZ)) + 0.5f };
+        await Frames(30);
+        main.TendSkyboatForTest();
+        await Frames(10);
+        if (main.SkyboatNode is { } boat)
+        {
+            main.BoardSkyboatForTest();
+            Input.ActionPress("jump");
+            await Frames(120);
+            Input.ActionRelease("jump");
+            await Frames(30);
+            await Shot("95-skyboat-from-the-helm");
+            var cam = new Camera3D { Far = 3000 };
+            main.AddChild(cam);
+            cam.GlobalPosition = boat.GlobalPosition + boat.GlobalTransform.Basis * new Vector3(5.5f, 3.2f, -4.5f);
+            cam.LookAt(boat.GlobalPosition + Vector3.Up * 1.2f, Vector3.Up);
+            cam.MakeCurrent();
+            await Frames(20);
+            await Shot("96-skyboat-company-aboard");
+            main.ToggleSkyHelm();
+            await Frames(20);
+            await Shot("97-skyboat-apprentice-at-the-helm");
+            p.Camera.MakeCurrent();
+            await Frames(20);
+            await Shot("98-skyboat-sat-forward");
+            boat.Flame(-boat.GlobalTransform.Basis.Z);
+        }
+        GetTree().Quit();
+    }
+
     /// <summary>--shots dir --gang-cellars: each gang's long hall and its trap door, the cellars under it room by room, and the one who leads the gang at the far end.</summary>
     async Task GangCellarTour()
     {

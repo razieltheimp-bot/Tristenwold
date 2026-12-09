@@ -31,9 +31,9 @@ public partial class Main
             TendMasters();
         }
         var pos = _player.GlobalPosition;
-        var near = new Vector2(150 - pos.X, 5 - pos.Z).Length() < 320 && _indoors is null && _cave is null && _atSea is null;
+        var near = new Vector2(150 - pos.X, 5 - pos.Z).Length() < 320 && _indoors is null && _cave is null;
         foreach (var (f, v) in _fleetDrawn.ToList())
-            if (!near || !_sea.Fleet.Contains(f) || f.Away || !IsInstanceValid(v) || v.Called != f.Name || v.HandsAboard != Math.Min(f.Hands, OwnVessel.HandSpots.Length))
+            if (!near || !_sea.Fleet.Contains(f) || f.Away || !IsInstanceValid(v) || v.Called != f.Name || v.HandsAboard != Math.Min(f.Aboard, OwnVessel.HandSpots.Length))
             {
                 if (IsInstanceValid(v)) v.QueueFree();
                 _fleetDrawn.Remove(f);
@@ -44,7 +44,7 @@ public partial class Main
             var ship = new OwnVessel(this) { Called = f.Name, Moored = true };
             AddChild(ship);
             ship.GlobalPosition = FleetBerth(f.Berth) with { Y = (float)WorldGen.WaterLevel };
-            ship.Hands(f.Hands);
+            ship.Hands(f.Aboard);
             _fleetDrawn[f] = ship;
         }
     }
@@ -69,7 +69,8 @@ public partial class Main
             _hud.Toast(n.Text, 9);
             _hud.Log(n.Text);
         }
-        foreach (var b in _bonds.Where(b => b.Sails is not null && _sea.Fleet.All(f => f.Master != b.Id))) b.Sails = null; // her master's ship is gone: they're home
+        foreach (var f in _sea.Fleet) f.Mates.RemoveAll(id => _bonds.All(b => b.Id != id) || !f.Mastered); // crew who've left the company, or with nobody left to crew under
+        foreach (var b in _bonds.Where(b => b.Sails is not null && _sea.Fleet.All(f => f.Master != b.Id && !f.Mates.Contains(b.Id)))) b.Sails = null; // their ship is gone, or they're off her: they're home
         if (news.Count > 0) Save();
     }
 
@@ -161,7 +162,7 @@ public partial class Main
     /// <summary>Hands signed on, as many as she wants and the hero can pay for. Ordinary sailors: not the hero's company.</summary>
     void HireHands(Person? person, FleetShip? f)
     {
-        var (have, want) = f is null ? (_sea.Hands, SeaBook.HandsFor(_sea.Size)) : (f.Hands, f.Crew);
+        var (have, want) = f is null ? (_sea.Hands, SeaBook.HandsFor(_sea.Size)) : (f.Aboard, f.Crew);
         var n = Math.Min(want - have, _player.Crowns / SeaBook.HandWage);
         if (n <= 0) { _hud.Toast($"{SeaBook.HandWage} crowns a hand, to sign them on.", 4); return; }
         _player.Crowns -= n * SeaBook.HandWage;
@@ -192,9 +193,9 @@ public partial class Main
     }
 
     /// <summary>Osric's hulls for the fleet: the ship the hero sails stays theirs, and this one ties up beside her.</summary>
-    IEnumerable<(string, Action)> FleetYard(Person master)
+    IEnumerable<(string, Action)> FleetYard(Person master, bool buys = true)
     {
-        foreach (var f in _sea.Fleet.Where(f => !f.Away && !f.Mastered).ToList())
+        foreach (var f in _sea.Fleet.Where(f => buys && !f.Away && !f.Mastered).ToList()) // only the home yard buys a ship back: she lies off its piers
             yield return ($"Buy {f.Name} off me. ({SeaBook.YardPays(f)} crowns for her, a {SeaBook.Hulls[f.Size].Name} at {f.Hull:0}%{(f.Cargo.Count > 0 ? ", and her hold to the Exchange" : "")})", () => SellToYard(master, f));
         if (!_sea.OwnShip || _sea.Fleet.Count >= SeaBook.MostFleet) yield break;
         foreach (var size in Enum.GetValues<ShipSize>())
@@ -206,7 +207,8 @@ public partial class Main
                 if (_sea.BuyForFleet(size, _sea.FreshName(_lootRng), ref crowns) is not { } ship) { Say(master, $"{hull.Price} crowns for a {hull.Name}. I don't build on credit."); return; }
                 _player.Crowns = crowns;
                 Sound.Ui("coin", -2);
-                Say(master, $"She's yours: {ship.Name}, a {hull.Name}, tied up off the piers with the rest of your fleet. She wants {ship.Crew} hands to sail without you: Captain Hale signs them on.");
+                Say(master, buys ? $"She's yours: {ship.Name}, a {hull.Name}, tied up off the piers with the rest of your fleet. She wants {ship.Crew} hands to sail without you: Captain Hale signs them on."
+                    : $"She's yours: {ship.Name}, a {hull.Name}. My lads will sail her round to Tristinwold, to lie off the piers with the rest of your fleet. She wants {ship.Crew} hands to sail without you: Captain Hale signs them on there.");
                 Save();
             });
         }

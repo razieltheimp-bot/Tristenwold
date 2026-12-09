@@ -15,10 +15,9 @@ public class EngineTests
     }
 
     [Fact]
-    public void A_flying_ship_meets_no_pirates_and_one_out_of_fuel_does()
+    public void Nobody_lies_in_wait_for_a_ship_at_a_set_place_flying_or_afloat()
     {
         var port = new SeaBook().Ports.MaxBy(p => p.Pirates)!;
-        var attacked = 0;
         for (var seed = 1UL; seed < 40; seed++)
         {
             var flying = new SeaBook { OwnShip = true, ShipName = "Wren", Steam = true, Flies = true, Fuel = 600 };
@@ -27,9 +26,9 @@ public class EngineTests
             Assert.Empty(v.Home);
             var cold = new SeaBook { OwnShip = true, ShipName = "Wren", Steam = true, Flies = true, Fuel = 0 };
             var w = cold.Sail(port, new Rng(seed))!;
-            attacked += w.Out.Count + w.Home.Count;
+            Assert.Empty(w.Out); // on the water she meets what's on the water: the roaming crews' own ships, and what lives in it
+            Assert.Empty(w.Home);
         }
-        Assert.True(attacked > 0, "with no fire in her she's on the water, where the Teeth are");
     }
 
     [Fact]

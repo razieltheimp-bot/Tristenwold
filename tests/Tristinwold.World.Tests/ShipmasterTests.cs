@@ -275,4 +275,61 @@ public class ShipmasterTests
         Assert.Equal(w.Ship.Cargo, f.Cargo);
         Assert.Equal(w.Ship.Log, f.Log);
     }
+
+    [Fact]
+    public void More_of_the_company_crew_her_under_her_master_and_do_a_hands_work()
+    {
+        var w = new Waters();
+        var (asa, liv) = (new Bond { Name = "Asa", Role = BondRole.Apprentice, Level = 4 }, new Bond { Name = "Liv", Role = BondRole.Squire, Level = 6 });
+        Assert.False(SeaBook.JoinCrew(w.Ship, asa), "nobody to crew her under yet");
+        Assert.True(SeaBook.TakeCommand(w.Ship, w.Lad));
+        Assert.False(SeaBook.JoinCrew(w.Ship, w.Lad), "her master isn't one of his own crew");
+        Assert.False(SeaBook.JoinCrew(w.Ship, new Bond { Name = "Rufus", Role = BondRole.Pet }), "a dog can't crew a ship");
+        w.Ship.Hands = w.Ship.Crew - 2;
+        Assert.False(w.Ship.Crewed);
+        asa.Posted = "colony:Vann";
+        Assert.True(SeaBook.JoinCrew(w.Ship, asa));
+        Assert.Null(asa.Posted);
+        Assert.False(w.Ship.Crewed, "one short still");
+        Assert.True(SeaBook.JoinCrew(w.Ship, liv));
+        Assert.False(SeaBook.JoinCrew(w.Ship, liv), "aboard already");
+        Assert.True(w.Ship.Crewed, "two of the company stand in for the two hands she was short");
+        Assert.Equal(w.Ship.Crew, w.Ship.Aboard);
+        Assert.Equal(w.Ship.Name, liv.Sails);
+        Assert.False(liv.Following);
+        Assert.False(PartyRules.MayFollow([liv], liv, false, true), "they can't be called while they're aboard");
+        Assert.False(Watch.CanPost(liv), "nor posted on watch");
+        Assert.True(w.Sea.Order(w.Ship, ["port:druitt"], false, w.Now), "and she sails on her master's orders with them");
+    }
+
+    [Fact]
+    public void Her_crew_come_ashore_one_at_a_time_or_all_with_her_master()
+    {
+        var w = new Waters();
+        var (asa, liv) = (new Bond { Name = "Asa", Role = BondRole.Apprentice }, new Bond { Name = "Liv", Role = BondRole.Squire });
+        SeaBook.TakeCommand(w.Ship, w.Lad);
+        Assert.True(SeaBook.JoinCrew(w.Ship, asa));
+        Assert.True(SeaBook.JoinCrew(w.Ship, liv));
+        Assert.True(SeaBook.LeaveCrew(w.Ship, asa));
+        Assert.Null(asa.Sails);
+        Assert.False(SeaBook.LeaveCrew(w.Ship, asa), "ashore already");
+        Assert.Equal([liv.Id], w.Ship.Mates);
+        SeaBook.StandDown(w.Ship, w.Lad, w.Dock(Seas.Tristinwold)!);
+        Assert.Empty(w.Ship.Mates);
+        Assert.False(SeaBook.JoinCrew(w.Ship, asa), "no master, no crew of the company");
+    }
+
+    [Fact]
+    public void Nobody_joins_or_leaves_her_crew_while_she_is_away_and_she_carries_no_more_than_her_places()
+    {
+        var w = new Waters();
+        SeaBook.TakeCommand(w.Ship, w.Lad);
+        var crew = Enumerable.Range(0, SeaBook.MostMates(w.Ship) + 1).Select(i => new Bond { Name = $"Hand {i}", Role = BondRole.Apprentice }).ToList();
+        foreach (var b in crew.Take(SeaBook.MostMates(w.Ship))) Assert.True(SeaBook.JoinCrew(w.Ship, b));
+        Assert.False(SeaBook.JoinCrew(w.Ship, crew[^1]), "every place aboard is taken");
+        Assert.True(w.Sea.Order(w.Ship, ["port:druitt"], false, w.Now));
+        w.Tend(new Rng(3));
+        Assert.True(w.Ship.Away);
+        Assert.False(SeaBook.LeaveCrew(w.Ship, crew[0]), "not till she's home");
+    }
 }

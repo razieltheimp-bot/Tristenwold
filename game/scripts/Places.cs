@@ -273,6 +273,11 @@ public partial class Person : StaticBody3D
     public bool Fighting => _fear == Fear.Fighting;
     /// <summary>What they're fighting, if they are.</summary>
     public Enemy? Foe => _fear == Fear.Fighting && Standing(_foe) ? _foe : null;
+    /// <summary>Off their spot over trouble: fighting it, running from it, or on the way back.</summary>
+    public bool Roused => _fear != Fear.Calm;
+    /// <summary>How much harder than a townsperson they hit, and whether they can finish what they fight: one of a hero's own people, defending the shop they keep.</summary>
+    public double Blows { get; set; } = 1;
+    public bool Finishes { get; set; }
 
     /// <summary>Every blow and throw the townsfolk have landed (for the self-test, and the Watch's tally).</summary>
     public static int Landed { get; private set; }
@@ -416,7 +421,7 @@ public partial class Person : StaticBody3D
             Figure.Cast();
             Effects.Bolt(GetParent(), GlobalPosition + Vector3.Up * 1.5f, at + Vector3.Up * 1.2f, DamageKind.Physical, 0.06f);
         }
-        foe.Pelted(TownDefence.Blow(Role, close));
+        foe.Pelted(TownDefence.Blow(Role, close) * Blows, Finishes);
         Landed++;
         // Up close, it may swat them aside: then they've had enough.
         if (close && TownDefence.Swatted(Role, foe.Named || foe.DeviantId is not null || foe.Kind.Height > 2.3, GD.Randf()))
@@ -1254,6 +1259,7 @@ public partial class Places(Main main, WorldGen world) : Node3D
     {
         var stage = main.Economy.GrownOf(s.Id);
         if (stage >= Settling.Tavern) Building(parent, s, "tavern", colour, s.Radius * 0.85, -s.Radius * 0.2, 0, name: $"The {s.Name.Replace(" Refuge", "")} Rest");
+        if (stage >= Settling.Tavern) TownShop(b, parent, s, TownTrade.Smith, colour, 2.5, s.Radius * 0.9); // and with the tavern, a smith and a forge
         if (stage >= Settling.Market) TownShop(b, parent, s, TownTrade.General, colour, -0.6, s.Radius * 0.9);
         if (stage >= Settling.Barracks) Building(parent, s, "barracks", colour, -s.Radius * 0.55, -s.Radius * 0.75, 0);
         if (stage >= Settling.Walls)

@@ -45,7 +45,7 @@ public partial class Main
     (string Verb, Action Act)? DungeonAction(Vector3 pos)
     {
         if (_indoors is not null) return HoardAction(pos);
-        if (_cave is not null || _atSea is not null || _player.Mount is not null) return null;
+        if (_cave is not null || _atSea is { UnderWay: true } || _player.Mount is not null) return null;
         foreach (var (site, kind, door) in DoorsNear(pos))
             if (new Vector2(door.X - pos.X, door.Z - pos.Z).Length() < 2.8f)
                 return ($"{Dungeons.Verb(kind)} ({site.Name})", () => EnterDungeon(site));

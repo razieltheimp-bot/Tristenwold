@@ -115,13 +115,53 @@ public class PirateCrewTests
             {
                 lu++;
                 Assert.Equal("wukong", flag);
-                Assert.NotEmpty(v.Home);
+                Assert.Empty(v.Home); // he comes in his own ship, out on the sea, and not at a set place on the way
                 v.Homeward = true;
                 Assert.False(v.Marines);
             }
             bad.Voyage = null;
         }
         Assert.InRange(lu, 30, 110);
+    }
+
+    [Fact]
+    public void Sorens_crews_thicken_on_the_far_water_and_the_companys_patrols_are_the_law_out_there()
+    {
+        Assert.Equal(0, SeaRover.Infested(800));
+        Assert.Equal(1, SeaRover.Infested(6000));
+        Assert.True(SeaRover.SorensOdds(800) > 0 && SeaRover.SorensOdds(6000) > SeaRover.SorensOdds(800) * 3 && SeaRover.SorensOdds(6000) < 1);
+        var rng = new Rng(9);
+        for (var i = 0; i < 40; i++)
+        {
+            var reavers = SeaRover.OfSorens(rng, 10, 3000);
+            Assert.True(reavers.Sorens && reavers.Lawless && reavers.Kind == RoverKind.Pirates && reavers.PirateCrewId is null && reavers.FlagId is null);
+            Assert.True(reavers.Level > SeaRover.LevelFor(10, 3000), "harder than the small crews on the same water");
+            Assert.InRange(reavers.Hands, SeaRover.FewestHands, SeaRover.MostHands);
+            var patrol = SeaRover.Patrol(rng, 10, 3000);
+            Assert.True(!patrol.Lawless && !patrol.Sorens && patrol.Kind == RoverKind.Marines);
+            Assert.Equal(("marine", "marine", "company marines"), (patrol.HandKind, patrol.CaptainKind, patrol.Sort));
+            Assert.NotNull(Bestiary.Get(patrol.HandKind));
+            Assert.InRange(patrol.Hands, SeaRover.FewestHands, SeaRover.MostHands);
+            Assert.True(SeaRover.Muster(rng, 10, 3000, []).Lawless);
+        }
+        Assert.True(SeaRover.Patrols < SeaRover.MostAbout);
+    }
+
+    [Fact]
+    public void A_named_captain_puts_to_sea_in_their_own_ship_and_a_roaming_crew_sends_half_its_hands_over_the_rail()
+    {
+        var soren = Seas.Flag("soren")!;
+        var ship = SeaRover.Under(soren, heroLevel: 10, fromTristinwold: 3000);
+        Assert.Equal(("soren", soren.Ship, soren.Captain), (ship.FlagId, ship.Ship, ship.Captain));
+        Assert.Equal(RoverKind.Pirates, ship.Kind);
+        var rng = new Rng(4);
+        for (var i = 0; i < 50; i++)
+        {
+            var crew = SeaRover.Muster(rng, 1 + i, 500 + i * 100, []);
+            Assert.Null(crew.FlagId);
+            Assert.InRange(crew.Boarders, 3, 6);
+            Assert.True(crew.Boarders <= crew.Hands);
+        }
     }
 
     [Fact]

@@ -102,6 +102,7 @@ public partial class Main
         Enemy.Slain += OnSlain;
         Enemy.RanOff += OnRanOff;
         Enemy.Felled += OnFelled;
+        Enemy.Ran += OnRan;
         Enemy.Turned += OnTurned;
         Enemy.SparEnded += OnSparEnded;
         Enemy.Landed += OnSeaBite;
@@ -133,6 +134,7 @@ public partial class Main
         Enemy.TookBoat -= OnTookBoat;
         Enemy.RanOff -= OnRanOff;
         Enemy.Felled -= OnFelled;
+        Enemy.Ran -= OnRan;
         Enemy.Turned -= OnTurned;
         Enemy.SparEnded -= OnSparEnded;
         Enemy.Slain -= OnDrifterSlain;
@@ -1122,43 +1124,81 @@ public partial class Main
         {
             var body = BodyOf(b);
             var kind = Bestiary.Get(b.KindId).Name.ToLowerInvariant();
-            var state = !b.Following ? (b.Sails is not null && ShipOf(b) is { } ship ? $"in command of {ship.Name}, {ship.Whereabouts(_guilds.PlaySeconds)}" : b.Posted is { } post ? $"on watch at {WatchCalled(post)}" : b.Keeps is { } keeps ? $"keeping shop {ShopCalled(keeps)}" : b.Hitched ? "hitched to your wagon" : _pursuits.House.IsHome ? "at home" : "waiting at the Gallows Perch") : body is null ? "lost" : body.State == EnemyState.Dead ? "down" : $"{body.Stats.Health:0}/{body.Stats.MaxHealth:0} health";
-            return $"{b.Name}: {(b.Undead ? "skeleton " : "")}{b.Stage} {(b.Role is BondRole.Pet or BondRole.Dragon ? kind : "")}, level {b.Level} ({b.Xp}/{Bond.XpToNext(b.Level)} xp), {state}{(b.Eats ? $", {b.Fed:0}% fed" : "")}. Knows: {(b.Skills.Any() ? string.Join(", ", b.Skills.Select(s => s.Name)) : "nothing yet")}.";
+            var state = !b.Following ? (b.Sails is not null && ShipOf(b) is { } ship ? $"in command of {ship.Name}, {ship.Whereabouts(_guilds.PlaySeconds)}" : CrewShipOf(b) is { } crewing ? $"crewing {crewing.Name} under {crewing.MasterName}, {crewing.Whereabouts(_guilds.PlaySeconds)}" : b.Posted is { } post ? $"on watch at {WatchCalled(post)}" : b.Keeps is { } keeps ? $"keeping shop {ShopCalled(keeps)}" : b.Hitched ? "hitched to your wagon" : _pursuits.House.IsHome ? "at home" : "waiting at the Gallows Perch") : body is null ? "lost" : body.State == EnemyState.Dead ? "down" : $"{body.Stats.Health:0}/{body.Stats.MaxHealth:0} health";
+            return $"{b.Name}: {(b.Undead ? "skeleton " : "")}{b.Stage}{(b.Role is BondRole.Pet or BondRole.Dragon ? $" {kind}" : "")}, level {b.Level} ({b.Xp}/{Bond.XpToNext(b.Level)} xp), {state}{(b.Eats ? $", {b.Fed:0}% fed" : "")}. Knows: {(b.Skills.Any() ? string.Join(", ", b.Skills.Select(s => s.Name)) : "nothing yet")}.";
         }
-        // Each of the company, and right under them what can be done for them.
-        var groups = new List<(string Line, List<(string Label, Action Then)> Options)>();
-        foreach (var b in _bonds)
+        // What can be done for one of them: fed, geared, trained, told to run or to stand, set to a post or called from it.
+        List<(string Label, Action Then)> Orders(Bond bond)
         {
-            var bond = b;
             var options = new List<(string Label, Action Then)>();
-            groups.Add((Line(bond), options));
             if (bond.Following && bond.Eats) options.Add(($"Feed {bond.Name} (meat: {_player.Meat}, fish: {FishInPack})", () => { Feed(bond); ShowParty(); }));
             if (bond.Role == BondRole.Pet && PartyRules.KeepsPets(_player.Class.Id) && BodyOf(bond) is { State: EnemyState.Dead } fallen)
                 options.Add(($"Bring {bond.Name} round ({_player.Stats.MaxMana * PartyRules.RestoreMana:0} mana)", () => { Restore(bond, fallen); ShowParty(); }));
             options.Add(($"{bond.Name}'s gear{(bond.Gear.Count > 0 ? $" ({bond.Gear.Count} worn)" : "")}", () => GearMenu(bond))); // weapons and armour from your pack
+            options.Add((bond.Coward ? $"Tell {bond.Name} to stand and fight to the end" : $"Tell {bond.Name} to run when badly hurt", () => { bond.Coward = !bond.Coward; Save(); ShowParty(); })); // their life, or the fight
             if (!PartyRules.IsApprentice(bond)) options.Add(($"Rename {bond.Name}", () => AskName(bond))); // a person comes with a name of their own
             else options.Add(($"Train {bond.Name} another way", () => RetrainMenu(bond))); // but a different calling, if the hero likes
             // A grown horse with a wagon of yours is hitched to it or unhitched to ride, rather than sent home and called.
             if (bond.Steed && bond.Rideable && _trade.OwnWagon)
             {
-                if (bond.Hitched) { if (MayFollow(bond)) options.Add(($"Unhitch {bond.Name} to ride", () => { Unhitch(bond); Save(); ShowParty(); })); continue; }
+                if (bond.Hitched) { if (MayFollow(bond)) options.Add(($"Unhitch {bond.Name} to ride", () => { Unhitch(bond); Save(); ShowParty(); })); return options; }
                 if (_player.Mount?.Bond != bond && _bonds.Count(b => b.Hitched) < TradeBook.MaxHorses) options.Add(($"Hitch {bond.Name} to the wagon", () => { HitchToWagon(bond); Save(); ShowParty(); })); // what you're riding can't pull as well
                 if (!bond.Following && MayFollow(bond)) options.Add(($"Call {bond.Name}", () => { bond.Following = true; BringCompanion(bond); Save(); ShowParty(); }));
-                continue;
+                return options;
             }
             if (bond.Sails is not null && ShipOf(bond) is { } commands) // at sea in command of a ship: orders go to them by word
             {
                 options.Add(($"Send word to {bond.Name} aboard {commands.Name}", () => ShipOrders(null, commands)));
-                continue;
+                return options;
             }
-            if (bond.Posted is not null) { options.AddRange(WatchOptions(bond)); continue; } // on watch: brought back, and nothing else till then
+            if (CrewShipOf(bond) is { } aboard) // crewing a ship under her master: brought ashore when she's home, and nothing else till then
+            {
+                if (!aboard.Away) options.Add(($"Bring {bond.Name} ashore from {aboard.Name}", () => { LeaveCrew(aboard, bond); ShowParty(); }));
+                return options;
+            }
+            if (bond.Posted is not null) { options.AddRange(WatchOptions(bond)); return options; } // on watch: brought back, and nothing else till then
             options.AddRange(KeepingOptions(bond)); // an apprentice or squire can be set to keep shop
-            if (bond.Keeps is not null) continue;
+            if (bond.Keeps is not null) return options;
             options.AddRange(WatchOptions(bond)); // or posted on watch at a place the hero rules
             if (bond.Following) options.Add(($"Send {bond.Name} home", () => { bond.Following = false; var body = BodyOf(bond); if (body is not null) { _companions.Remove(body); body.QueueFree(); } StableSpareMounts(); Save(); ShowParty(); }));
             else if (MayFollow(bond)) options.Add(($"Call {bond.Name}", () => { bond.Following = true; BringCompanion(bond); Save(); ShowParty(); }));
+            return options;
+        }
+        // The screen: a tab for each sort of them (people, pets, mounts, golems and clockwork, the fallen), and under the tab
+        // they're in drop-downs by where they are, each with a drop-down of their own for what can be done for them.
+        var tabs = PartySections.Select(t => (t.Title, Count: _bonds.Count(t.Is))).Where(t => t.Count > 0).ToList();
+        if (raisable.Count > 0) tabs.Add((FallenTab, raisable.Count));
+        if (!tabs.Any(t => t.Title == _partyTab)) _partyTab = tabs[0].Title;
+        var shown = new List<(string Title, Action? Fold, List<(string Line, List<(string Label, Action Then)> Options)> Groups)>();
+        var top = new List<(string Line, List<(string Label, Action Then)> Options)>();
+        if (tabs.Count > 1)
+            top.Add(("", [.. tabs.Select(t => { var title = t.Title; return (title == _partyTab ? $"[ {title} ({t.Count}) ]" : $"{title} ({t.Count})", (Action)(() => { _partyTab = title; _partyOpen = null; ShowParty(); })); })]));
+        var hungry = HungryPets();
+        if (hungry.Count > 0)
+            top.Add(($"Wanting a meal: {string.Join(", ", hungry.Select(h => $"{h.Name} ({h.Fed:0}% fed)"))}.", [($"Feed all the hungry ({hungry.Count})", () => { FeedHungry(); ShowParty(); })]));
+        shown.Add(("", null, top));
+        if (_partyTab != FallenTab)
+        {
+            var tab = PartySections.First(t => t.Title == _partyTab);
+            var here = _bonds.Where(tab.Is).OrderBy(PlaceRank).ToList();
+            foreach (var place in here.GroupBy(PartyPlace))
+            {
+                var key = $"{_partyTab}|{place.Key}";
+                var there = new List<(string Line, List<(string Label, Action Then)> Options)>();
+                if (!_partyShut.Contains(key))
+                    foreach (var b in place)
+                    {
+                        var bond = b;
+                        var open = here.Count == 1 || _partyOpen == bond.Id; // the only one there needs no opening
+                        var options = open ? Orders(bond) : [];
+                        if (here.Count > 1) options.Insert(0, (open ? $"-  {bond.Name}" : $"+  {bond.Name}", () => { _partyOpen = open ? null : bond.Id; ShowParty(); }));
+                        there.Add((Line(bond), options));
+                    }
+                shown.Add(($"{place.Key} ({place.Count()})", () => { if (!_partyShut.Remove(key)) _partyShut.Add(key); ShowParty(); }, there));
+            }
         }
         // The fallen a Warlock, a Poet, a Spiritcaller or a Sorcerer can call back, as bones.
+        var groups = new List<(string Line, List<(string Label, Action Then)> Options)>();
         foreach (var f in raisable)
         {
             var dead = f;
@@ -1167,8 +1207,73 @@ public partial class Main
                 : $"your {Bestiary.Get(dead.KindId).Name.ToLowerInvariant()}, level {dead.Level}";
             groups.Add(($"{dead.Name}: fallen, {what}.", new List<(string Label, Action Then)> { ($"Raise {dead.Name} as bones ({_player.Stats.MaxMana * PartyRules.RaiseMana:0} mana)", () => { RaiseFallen(dead); ShowParty(); }) }));
         }
-        _hud.TalkGroups("Your company", $"{_bonds.Count(b => b.Following)} with you, {_bonds.Count(b => !b.Following)} elsewhere. Meat {_player.Meat}, fish {FishInPack}.", groups, ("Close", _hud.EndTalk));
+        if (_partyTab == FallenTab) shown.Add(($"The fallen ({groups.Count})", null, groups));
+        _hud.TalkFolds("Your company", $"{_bonds.Count(b => b.Following)} with you, {_bonds.Count(b => !b.Following)} elsewhere. Meat {_player.Meat}, fish {FishInPack}.", shown, ("Close", _hud.EndTalk));
     }
+
+    /// <summary>The company screen as the hero left it: the tab they're on, the places folded shut, and whose orders are open.</summary>
+    string _partyTab = "";
+    readonly HashSet<string> _partyShut = [];
+    string? _partyOpen;
+    const string FallenTab = "The fallen";
+
+    /// <summary>Where one of the company is, for the screen's drop-downs: with the hero, waiting behind, at a post, or at sea.</summary>
+    string PartyPlace(Bond b) => PlaceRank(b) switch
+    {
+        0 => "With you",
+        1 => $"Waiting at {WaitsAt}",
+        2 => "Keeping shop",
+        3 => "On watch",
+        4 => "At sea",
+        _ => "Hitched to your wagon",
+    };
+
+    int PlaceRank(Bond b) => b.Following ? 0
+        : b.Sails is not null && ShipOf(b) is not null || CrewShipOf(b) is not null ? 4
+        : b.Posted is not null ? 3
+        : b.Keeps is not null ? 2
+        : b.Hitched ? 5
+        : 1;
+
+    /// <summary>One of the company told to run when badly hurt has broken off the fight.</summary>
+    void OnRan(Enemy e)
+    {
+        if (e.Bond is { } bond && e.Leader == _player) _hud.Toast($"{bond.Name} is badly hurt, and breaks off and runs, as you told them to.", 4);
+    }
+
+    /// <summary>Those with the hero who'd take a meal now without wasting any of it.</summary>
+    List<Bond> HungryPets() => [.. _bonds.Where(b => b.Following && b.Eats && b.Fed < 55)];
+
+    /// <summary>Every one of them fed, the hungriest first, for as long as the meat and the fish last.</summary>
+    public void FeedHungry()
+    {
+        var (fed, unfed) = (new List<string>(), 0);
+        foreach (var b in HungryPets().OrderBy(b => b.Fed))
+        {
+            if (_player.Meat > 0) _player.Meat--;
+            else if (FishToFeed() is { } fish) _player.Pack.Take(fish); // fish does as well as meat
+            else { unfed++; continue; }
+            b.Feed();
+            _hungerSaid.Remove(b.Id);
+            BodyOf(b)?.RefreshPlate();
+            fed.Add(b.Name);
+        }
+        if (fed.Count > 0 && _player.Pack.Practise(Job.Taming, 3 * fed.Count) is { } level) _hud.Toast($"Beast taming rises to {level}!", 4);
+        _hud.Toast(fed.Count == 0 ? "You have no meat or fish. Hunt something, or catch something."
+            : $"Fed: {string.Join(", ", fed)}.{(unfed > 0 ? $" {unfed} went without: the meat and the fish ran out." : "")}", 6);
+    }
+
+    static bool IsMount(Bond b) => !PartyRules.IsApprentice(b) && (b.Steed || b.Role == BondRole.Dragon);
+    static bool IsMade(Bond b) => !IsMount(b) && b.Role is BondRole.Golem or BondRole.Mite;
+
+    /// <summary>The company screen's sections, in the order shown, and who belongs in each: everyone is in exactly one.</summary>
+    static readonly (string Title, Func<Bond, bool> Is)[] PartySections =
+    [
+        ("Apprentices and squires", PartyRules.IsApprentice),
+        ("Pets", b => !PartyRules.IsApprentice(b) && !IsMount(b) && !IsMade(b)),
+        ("Mounts", IsMount),
+        ("Golems and clockwork", IsMade),
+    ];
 
     /// <summary>
     /// A Warlock or Witch, a Poet or a Spiritcaller raises a fallen apprentice, a Sorcerer a fallen beast: the same one, as bones (see
@@ -1226,6 +1331,44 @@ public partial class Main
     }
 
     /// <summary>The skills (K): the class's moves, their ranks, and points to spend.</summary>
+    /// <summary>
+    /// The ways a hero's put on the quick-change key (X), on this device: two or three of the callings they know, gone
+    /// round in order with one press each. With fewer than two chosen, the key goes round every way they know.
+    /// </summary>
+    public static List<string> QuickClasses { get; set; } = [];
+    public const int MostQuickClasses = 3;
+    double _quickClassAt = -100;
+
+    static void RememberQuick() => StartScreen.Remember("quickClasses", string.Join(",", QuickClasses));
+
+    /// <summary>The round the key goes: the chosen ways this hero knows, or every way they know.</summary>
+    List<string> QuickRound()
+    {
+        var hero = _player.Hero;
+        var chosen = QuickClasses.Where(hero.Knows).Distinct().ToList();
+        return chosen.Count >= 2 ? chosen : [.. hero.Classes];
+    }
+
+    /// <summary>
+    /// X: the next way in the round, taken up on the spot with every rank the hero had in it. Not in the middle of a
+    /// fight (taking up a calling makes a hero whole, and that's not to be had for a keypress with something's teeth in them).
+    /// </summary>
+    public void QuickClass()
+    {
+        var round = QuickRound();
+        if (round.Count < 2) { _hud.Toast("You know only the one way. A guild's teacher can show you another; then X goes between them.", 5); return; }
+        if (_tracker.InFight) { _hud.Toast("Not in the middle of a fight: finish it, or get clear of it, and then change.", 3); return; }
+        if (_player.Seat is not null || _player.Mount is not null || _player.Downed) { _hud.Toast("On your own two feet first.", 3); return; }
+        if (_clock - _quickClassAt < 1.5) return;
+        _quickClassAt = _clock;
+        var now = round.IndexOf(_player.Class.Id);
+        var next = round[(now + 1) % round.Count]; // from a way that's not in the round, the first of them
+        _player.Join(next);
+        _hud.Toast($"You are a {Classes.Get(next).Name} now.{(round.Count > 2 ? $" Next: {Classes.Get(round[(round.IndexOf(next) + 1) % round.Count]).Name}." : "")}", 4);
+        Sound.Ui("open", -4);
+        Save();
+    }
+
     public void ShowSkills()
     {
         var hero = _player.Hero;
@@ -1243,6 +1386,18 @@ public partial class Main
         options.Add(("My trades and standing", () => _hud.Talk("Trades and standing", more, ("Back", ShowSkills))));
         foreach (var id in hero.Learned.Keys.Where(k => k != c.Id).ToList())
             options.Add(($"Take up the way of the {Classes.Get(id).Name} again", () => { _player.Join(id); _hud.Toast($"You are a {Classes.Get(id).Name} again, with every rank you had in it.", 8); Save(); ShowSkills(); }));
+        // The quick-change key: up to three of the ways they know, to go round with one press.
+        if (hero.Learned.Count > 0)
+        {
+            var quick = QuickRound();
+            text += $"\nQuick change (X): {(quick.Count > 1 ? string.Join(", then ", quick.Select(id => Classes.Get(id).Name)) : "nothing chosen")}{(QuickClasses.Count(hero.Knows) < 2 ? " (every way you know, till you choose two or three)" : "")}.";
+            foreach (var id in hero.Classes)
+            {
+                var way = id;
+                if (QuickClasses.Contains(way)) options.Add(($"Take the {Classes.Get(way).Name} off the quick-change key", () => { QuickClasses.Remove(way); RememberQuick(); ShowSkills(); }));
+                else if (QuickClasses.Count(hero.Knows) < MostQuickClasses) options.Add(($"Put the {Classes.Get(way).Name} on the quick-change key (X)", () => { QuickClasses.Add(way); RememberQuick(); ShowSkills(); }));
+            }
+        }
         // One limit break at a time, from any class learned.
         if (hero.Learned.Count > 0)
             foreach (var id in hero.Classes.Where(k => k != hero.UltimateOf).ToList())

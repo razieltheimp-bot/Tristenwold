@@ -74,6 +74,9 @@ public abstract partial class Fighter : CharacterBody3D
 
     /// <summary>Deeper than this, you swim: you float with your head above water.</summary>
     public const float SwimDepth = 1.3f;
+    /// <summary>The fastest the water lifts a body to the surface (metres a second).</summary>
+    public const float FloatSpeed = 8;
+    static float Surface => (float)Tristinwold.World.WorldGen.WaterLevel;
 
     public bool Swimming => Depth > SwimDepth && !OnADeck;
 
@@ -125,7 +128,8 @@ public abstract partial class Fighter : CharacterBody3D
         // it will be until it is, rather than fall through it.
         if (City.GroundBuilt?.Invoke(GlobalPosition) == false && City.Below?.Invoke(GlobalPosition) is null && City.Afloat?.Invoke(GlobalPosition) is null)
         {
-            var ground = City.FloorAt(GlobalPosition);
+            // Over water, that's afloat at the surface, not stood on the sea bed under it.
+            var ground = Math.Max(City.FloorAt(GlobalPosition), Surface - SwimDepth - 0.5f);
             if (GlobalPosition.Y < ground + 0.5f) { GlobalPosition = GlobalPosition with { Y = ground + 0.5f }; ResetPhysicsInterpolation(); }
             Velocity = Vector3.Zero;
             return;
@@ -140,8 +144,9 @@ public abstract partial class Fighter : CharacterBody3D
         (v.X, v.Z) = (now.X, now.Y);
         if (swimming)
         {
-            // Bob up to float at the surface, rather than walking along the bottom.
-            v.Y = Mathf.Lerp(v.Y, (Depth - SwimDepth) * 3f, 0.2f);
+            // Bob up to float at the surface, rather than walking along the bottom: quickly, but no faster than a
+            // strong swimmer comes up, however deep they are (a leap or a blow may still carry them faster for a moment).
+            v.Y = Mathf.Lerp(v.Y, Mathf.Min((Depth - SwimDepth) * 3f, FloatSpeed), 0.2f);
         }
         else v.Y = IsOnFloor() ? Math.Max(v.Y, -0.1f) : v.Y - Gravity * (float)delta;
         Velocity = v;
@@ -152,9 +157,12 @@ public abstract partial class Fighter : CharacterBody3D
         // the sky by the physics for standing inside something: back on top of the land.
         var floor = City.FloorAt(GlobalPosition);
         var give = City.Afloat?.Invoke(GlobalPosition) is null ? 4 : 8; // a ship's decks go down a way below her waist deck
-        if (GlobalPosition.Y < floor - give || (GlobalPosition.Y > floor + 30 && Velocity.Y > 0))
+        // Over water the sea is the ground for this: a swimmer bobbing at the surface is where they should be however far
+        // down the bed is (the deep sea's is a hundred metres under them), and one flung up comes back to the water.
+        var top = Math.Max(floor, Surface - SwimDepth - 0.5f);
+        if (GlobalPosition.Y < floor - give || (GlobalPosition.Y > top + 30 && Velocity.Y > 0))
         {
-            GlobalPosition = GlobalPosition with { Y = floor + 0.5f };
+            GlobalPosition = GlobalPosition with { Y = top + 0.5f };
             Velocity = Vector3.Zero;
             ResetPhysicsInterpolation();
         }
@@ -850,6 +858,23 @@ public partial class Enemy : Fighter
                 if (Watch && !Disturbs(_rival)) { _rival = null; State = EnemyState.Idle; break; }
                 var toRival = _rival.GlobalPosition - GlobalPosition;
                 toRival.Y = 0;
+                // One of the company told to run when badly hurt: out of the fight and clear of it, till they've mended some (or it's over).
+                if (Bond is { Coward: true } && Leader is not null)
+                {
+                    var hale = Stats.Health / Math.Max(1, Stats.MaxHealth);
+                    if (!_running && hale < Tristinwold.Gameplay.Bond.RunsAt) { _running = true; Ran?.Invoke(this); }
+                    else if (_running && hale > Tristinwold.Gameplay.Bond.ReturnsAt) _running = false;
+                    if (_running)
+                    {
+                        // Away from what's hurting them, and round behind the hero: far enough off not to be the nearest thing to bite.
+                        var pastHero = Leader.GlobalPosition + (Leader.GlobalPosition - _rival.GlobalPosition) with { Y = 0 };
+                        var fromFoe = (GlobalPosition - _rival.GlobalPosition) with { Y = 0 };
+                        var runTo = toRival.Length() < RunsClear ? fromFoe.Normalized() + ((pastHero - GlobalPosition) with { Y = 0 }).Normalized() * 0.6f : Vector3.Zero;
+                        if (runTo.LengthSquared() > 0.01f) { FaceAlong(runTo, delta * 3); move = runTo.Normalized() * speed * 1.15f; }
+                        break;
+                    }
+                }
+                else _running = false;
                 FaceAlong(toRival, delta * 1.5); // turns to face it, rather than snapping round
                 if (Bond is not null) UseSkills(toRival.Length(), bulk);
                 var gap = toRival.Length() - (reach + (float)_rival.Kind.Reach * MathF.Pow(_rival.Bulk, 0.8f) * 0.5f);
@@ -1138,6 +1163,12 @@ public partial class Enemy : Fighter
     }
 
     /// <summary>Keeps up with its hero: trots after them, runs to catch up, and finds them again if left far behind.</summary>
+    /// <summary>One of the company told to run when badly hurt, and running (see <see cref="Tristinwold.Gameplay.Bond.Coward"/>): how far clear of the fight they get, and word of it for the hero.</summary>
+    bool _running;
+    public bool Running => _running;
+    public const float RunsClear = 22;
+    public static event Action<Enemy>? Ran;
+
     Vector3 Follow(float speed)
     {
         var leader = Leader!;

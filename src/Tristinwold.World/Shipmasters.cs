@@ -148,6 +148,11 @@ public sealed partial class FleetShip
     /// <summary>The apprentice or squire in command of her (their bond's id), and their name, for her log.</summary>
     public string? Master { get; set; }
     public string MasterName { get; set; } = "";
+    /// <summary>
+    /// The hero's other apprentices and squires aboard as her crew, under her master (their bonds' ids): each one does
+    /// a hired hand's work, so she wants that many fewer signed on, and stands with her master when she's boarded.
+    /// </summary>
+    public List<string> Mates { get; set; } = [];
     /// <summary>The port she's tied up at over the sea; null when she's home in Tristinwold or at sea.</summary>
     public string? At { get; set; }
     /// <summary>Where she's sailing to, where from, and when she set off and will make it.</summary>
@@ -230,12 +235,40 @@ public sealed partial class SeaBook
         return true;
     }
 
-    /// <summary>Her master comes ashore (she must be home): her purse comes with them, and her hold goes to the Exchange. The crowns for the hero.</summary>
+    /// <summary>The most of the hero's own people a ship carries as crew under her master: every place a hand would fill.</summary>
+    public static int MostMates(FleetShip f) => f.Crew;
+
+    /// <summary>
+    /// One of the company goes aboard as crew, under the one in command: only while she's home, has a master, and has
+    /// room. They do a hand's work, so she's crewed with that many fewer hired.
+    /// </summary>
+    public static bool JoinCrew(FleetShip f, Bond b)
+    {
+        if (f.Away || !f.Mastered || f.Master == b.Id || f.Mates.Contains(b.Id) || f.Mates.Count >= MostMates(f)) return false;
+        if (!Keeping.CanKeep(b) || b.Sails is not null || b.Keeps is not null) return false;
+        b.Posted = null; // off the watch and down to the harbour
+        (b.Sails, b.Following) = (f.Name, false);
+        f.Mates.Add(b.Id);
+        f.Note($"{b.Name} comes aboard to crew her under {f.MasterName}.");
+        return true;
+    }
+
+    /// <summary>One of her crew comes ashore (she must be home).</summary>
+    public static bool LeaveCrew(FleetShip f, Bond b)
+    {
+        if (f.Away || !f.Mates.Remove(b.Id)) return false;
+        b.Sails = null;
+        f.Note($"{b.Name} goes ashore.");
+        return true;
+    }
+
+    /// <summary>Her master comes ashore (she must be home), and the hero's people crewing her with them: her purse comes too, and her hold goes to the Exchange. The crowns for the hero.</summary>
     public static int StandDown(FleetShip f, Bond? b, IDock home)
     {
         if (f.Away) return 0;
         var crowns = f.Purse + f.Cargo.Sum(c => home.Sell(c.Key, c.Value));
         (f.Master, f.MasterName, f.Plan, f.Loop, f.Stop, f.Purse, f.Stake) = (null, "", [], false, 0, 0, 0);
+        f.Mates.Clear(); // nobody to crew her under: they're ashore too (whoever keeps the company sees to their bonds)
         f.Cargo.Clear();
         f.Paid.Clear();
         if (b is not null) b.Sails = null;
@@ -361,7 +394,7 @@ public sealed partial class SeaBook
         var pirates = charting ? Math.Max(0.5, Seas.Get(port)?.Pirates ?? 0.5) : Seas.PiratesBetween(from, port);
         if (rng.Chance(Math.Min(0.9, pirates * (0.6 + 0.2 * days))))
         {
-            var holds = Math.Clamp(0.25 + 0.035 * (master?.Level ?? 0) + (f.Crewed ? 0.1 : 0), 0.25, 0.85);
+            var holds = Math.Clamp(0.25 + 0.035 * (master?.Level ?? 0) + (f.Crewed ? 0.1 : 0) + 0.03 * f.Mates.Count, 0.25, 0.85); // the hero's own people aboard fight for her
             var takes = Hulls[f.Size].Takes * (f.Upgrades.Contains("iron_strakes") ? 0.75 : 1);
             if (master is not null && rng.Chance(holds))
             {

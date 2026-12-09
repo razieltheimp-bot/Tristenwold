@@ -464,11 +464,10 @@ public partial class Main : Node3D
         AddChild(_life);
         SetUpCompany();
         SetUpHeroFights();
-        // On the map you're where you are; at sea, where the ship is on her leg, heading the way she's sailing.
-        _hud.AttachMap(_world, _explored, () => _atSea is { } sea ? new Vector3(sea.ChartPosition.X, 0, sea.ChartPosition.Y) : _player.GlobalPosition,
-            () => _atSea is { } sea ? new Vector3(sea.ChartHeading.X, 0, sea.ChartHeading.Y) : -_player.GlobalTransform.Basis.Z, QuestGoals,
+        // On the map you're where you are, on a voyage as anywhere: a ship sails the real sea, and the map shows it.
+        _hud.AttachMap(_world, _explored, () => _player.GlobalPosition, () => -_player.GlobalTransform.Basis.Z, QuestGoals,
             () => _raids.Seen.Select(Raids.Get).OfType<Raid>().Select(r => (r.X, r.Z, r.Name)).Concat(CoveMarks()),
-            () => _cave is { } cave ? cave.Chart(_player) : _atSea is { } sea ? sea.DeckChart(_player) : null, // inside something, the map is its plan
+            () => _cave?.Chart(_player), // inside something, the map is its plan
             Belongings);
         _hud.MapHoldings(Holdings);
 
@@ -820,7 +819,7 @@ public partial class Main : Node3D
         var hour = DateTime.Now.Hour;
         var (afloat, shore) = SeaSounds(pos); // the surf: at sea, aboard on the water, and down on the beaches
         sound.SetPlace(tavern ? "fire"
-            : _atSea is not null ? "sea"
+            : _atSea is { HeroAboard: true } ? "sea"
             : _area is "The Docks" or "The Harbor" or "The Tong Sea-Caves" && !_area.Contains("Cave") ? "docks"
             : _area.Contains("Cave") || _area.Contains("Crypt") || _area is "The Warrens" ? "cave"
             : afloat ? "sea"
@@ -841,7 +840,7 @@ public partial class Main : Node3D
 
         _terrain.Update(pos, 2);
         if (_clock - _lastPlaces > 0.5) { _lastPlaces = _clock; _places.Update(pos); _wilds.Update(pos, _clock); }
-        if (_clock - _lastReveal > 0.2) { _lastReveal = _clock; Explore(_atSea is { } sea ? new Vector3(sea.ChartPosition.X, 0, sea.ChartPosition.Y) : pos); } // a voyage charts the sea it crosses
+        if (_clock - _lastReveal > 0.2) { _lastReveal = _clock; Explore(pos); } // a voyage charts the sea it crosses
 
         _area = City.AreaAt(pos);
         TendRepute();
@@ -929,6 +928,8 @@ public partial class Main : Node3D
         if (Keys.Pressed("first_person")) { if (AboardShip) ToggleHelmView(); else ToggleView(); }
         if (Keys.Pressed("menu")) _hud.ToggleWindow();
         if (Keys.Pressed("map")) _hud.ToggleMap();
+        if (Keys.Pressed("mini_map") && !_hud.Talking) _hud.ToggleMiniMap();
+        if (Keys.Pressed("class_swap") && !_hud.Talking && !_hud.WindowOpen && !_hud.MapOpen) QuickClass();
         if (Keys.Pressed("journal"))
         {
             if (_hud.JournalShowing) _hud.ToggleWindow(); // J again closes it
@@ -948,7 +949,7 @@ public partial class Main : Node3D
         TendVoid(delta);
         _hud.FightReady(_drawn && !_player.Downed);
         if (Keys.Pressed("summon") && !_hud.Talking) CallSummon();
-        if (Keys.Pressed("ride")) { if (AboardShip) ToggleHelmView(); else ToggleRide(); } // V: ride or dismount; at a ship's wheel, swap the view
+        if (Keys.Pressed("ride")) { if (AboardSkyboat) ToggleSkyHelm(); else if (AboardShip) ToggleHelmView(); else ToggleRide(); } // V: ride or dismount; at a ship's wheel, swap the view
         if (Keys.Pressed("rest") && !_tracker.InFight) Rest();
         var status = _client is null ? "alone" : $"{_player.Company} | {_client.Status}{(_client.Status != ClientStatus.Connected && _client.LastError is { } err ? $" ({err})" : "")}";
         _hud.InFight = _tracker.InFight;
@@ -1014,7 +1015,7 @@ public partial class Main : Node3D
     (string Verb, Action Act)? Nearest()
     {
         var pos = _player.GlobalPosition;
-        if (_player.Seat is not null) return AboardSkyboat ? ("step off the skyboat", LeaveSkyboat) : AboardShip ? VoidHelmAction() ?? RoverAction(pos) ?? ("let go of the wheel", LeaveWheel) : _ridden is not null ? ("jump down", LeaveWagon) : _isle?.SeatAction() ?? _atSea?.HelmAction();
+        if (_player.Seat is not null) return AboardSkyboat ? SkyAboardAction() : AboardShip ? VoidHelmAction() ?? RoverAction(pos) ?? ("let go of the wheel", LeaveWheel) : _ridden is not null ? ("jump down", LeaveWagon) : _isle?.SeatAction() ?? _atSea?.HelmAction();
         if (FishingAction() is { } fishing) return fishing;
         var person = _places.People.Concat(_townsfolk).Concat(SharedFolk).Where(p => !p.Hidden && p.GlobalPosition.DistanceTo(pos) < 3.5f).MinBy(p => p.GlobalPosition.DistanceTo(pos));
         // At a door, with the door nearer than anyone: E is the door (someone stood by it doesn't keep the hero out).
@@ -1383,6 +1384,7 @@ public partial class Main : Node3D
         Key("party", Godot.Key.P); Key("skills", Godot.Key.K); Key("ride", Godot.Key.V); Key("descend", Godot.Key.C);
         Key("pack", Godot.Key.I); Key("drink", Godot.Key.H); Key("draw_on", Godot.Key.B); Key("siege_order", Godot.Key.O); Key("summon", Godot.Key.G); Key("stealth", Godot.Key.F);
         Key("first_person", Godot.Key.F4);
+        Key("mini_map", Godot.Key.N); Key("class_swap", Godot.Key.X);
         Key("arrow_up", Godot.Key.Up); Key("arrow_down", Godot.Key.Down); Key("arrow_left", Godot.Key.Left); Key("arrow_right", Godot.Key.Right);
         Key("save", Godot.Key.F5); Key("game_menu", Godot.Key.Escape); Key("chat", Godot.Key.Enter); Key("chat", Godot.Key.KpEnter);
         foreach (var (name, key) in new[] { ("1", Godot.Key.Key1), ("2", Godot.Key.Key2), ("3", Godot.Key.Key3), ("4", Godot.Key.Key4), ("5", Godot.Key.Key5), ("6", Godot.Key.Key6), ("7", Godot.Key.Key7), ("8", Godot.Key.Key8), ("9", Godot.Key.Key9), ("0", Godot.Key.Key0) })

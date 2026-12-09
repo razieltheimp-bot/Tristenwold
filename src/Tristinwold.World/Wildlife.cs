@@ -67,6 +67,12 @@ public static class Wildlife
     /// <summary>Nothing that hunts people lives this close to Tristinwold.</summary>
     public const double SafeRadius = 450;
 
+    /// <summary>
+    /// How often a stretch of open water that could hold something does: near home, more for every step harder the
+    /// water is, and at the most.
+    /// </summary>
+    public const double SeaNearHome = 0.16, SeaFurther = 0.08, SeaMost = 0.55;
+
     /// <summary>What lives in the sea and won't leave it.</summary>
     public static bool Aquatic(string kind) => kind is "sea_serpent" or "leviathan";
 
@@ -93,11 +99,12 @@ public static class Wildlife
         var h = world.Height(x, z);
         if (h < WorldGen.WaterLevel - 4)
         {
-            // Open water: now and then a sea serpent, and far out a leviathan; never in sight of Tristinwold's harbour.
+            // Open water: the sea's alive. Sea serpents from the harbour's mouth on out, and more of them the further
+            // from home; past home waters, leviathans. Never in sight of Tristinwold's harbour.
             var far = WorldGen.Danger(x, z);
-            if (Math.Sqrt(x * x + z * z) < SafeRadius * 1.6 || !rng.Chance(Math.Min(0.25, 0.06 * far))) return null;
-            var deep = far > 3 && rng.Chance(0.18) ? "leviathan" : "sea_serpent";
-            return new Herd($"wild_{cx}_{cz}", deep, x, z, deep == "sea_serpent" && rng.Chance(0.3) ? 2 : 1, 40);
+            if (Math.Sqrt(x * x + z * z) < SafeRadius * 1.6 || !rng.Chance(Math.Min(SeaMost, SeaNearHome + SeaFurther * far))) return null;
+            var deep = far > 2 && rng.Chance(0.3) ? "leviathan" : "sea_serpent";
+            return new Herd($"wild_{cx}_{cz}", deep, x, z, deep == "sea_serpent" && rng.Chance(0.45) ? 2 : 1, 40);
         }
         if (h < WorldGen.WaterLevel + 0.6) return null;
         // Settlements keep their own: no wild animals wander through a town or a bandit camp.

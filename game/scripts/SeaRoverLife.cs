@@ -72,22 +72,39 @@ public partial class Main
     /// <summary>Once a second: the far ships let go, the lookouts' watch, and more ships put out while there's room.</summary>
     void WatchTheSea()
     {
-        foreach (var r in _rovers.Where(r => r != _fight && Flat(r.GlobalPosition, _player.GlobalPosition) > SeaRover.LoseAt).ToList())
+        _rovers.RemoveAll(r => !IsInstanceValid(r) || r.IsQueuedForDeletion());
+        foreach (var r in _rovers.Where(r => r != _fight && r != _atSea?.Rover && Flat(r.GlobalPosition, _player.GlobalPosition) > SeaRover.LoseAt).ToList())
         {
             _rovers.Remove(r);
             r.QueueFree();
         }
         var ship = _vessel;
         var out_ = ship is not null && IsInstanceValid(ship) && OnOwnShip && _atSea is null && _indoors is null && _cave is null && OutAtSea(ship);
+        // Aboard somebody else's ship on a voyage, out of the harbour: she's on the same sea, and fair game to the same crews.
+        var crewed = !out_ && _atSea is { UnderWay: true, HeroAboard: true } c && _indoors is null && _cave is null
+            && Flat(c.GlobalPosition, ShipBerth) > 600 && new Vector2(c.GlobalPosition.X, c.GlobalPosition.Z).Length() > City.OuterRadius + 400 ? c : null;
+        var hunted = out_ || crewed is { FairGame: true };
+        Vector3? prey = out_ ? ship!.GlobalPosition : crewed?.GlobalPosition;
+        // The company's patrols want anyone with a price on their head, and any pirate's ship with her crew aboard her; an honest
+        // ship they leave be (and the crews after her had better look out for them).
+        var wanted = _standing.Outlaw || crewed is not null && _sea.Outlaw;
+        SeaFights();
         foreach (var r in _rovers)
         {
-            if (!out_ && r.Now == RoverShip.Doing.Chasing) r.Now = RoverShip.Doing.Roaming;
-            if (!out_ || _fight is not null) continue;
-            var far = Flat(r.GlobalPosition, ship!.GlobalPosition);
+            var after = hunted && (r.Rover.Lawless || wanted); // whether this one would come for her
+            if (!after && r.Now == RoverShip.Doing.Chasing) r.Now = RoverShip.Doing.Roaming;
+            if (!after || prey is not { } quarry || _fight is not null) continue;
+            var far = Flat(r.GlobalPosition, quarry);
             if (r.Now == RoverShip.Doing.Roaming && far < SeaRover.Spots)
             {
                 r.Now = RoverShip.Doing.Chasing;
-                _hud.Toast($"A sail! {Capital(r.Rover.Ship)}, {r.Rover.Sort}: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for you. Outrun her, or stand and fight!", 8);
+                if (!r.Rover.Lawless)
+                    _hud.Toast(_standing.Outlaw
+                        ? $"A sail, and the company's colours! {Capital(r.Rover.Ship)}, marines under {r.Rover.Captain}. There's {_standing.Bounty} crowns on your head, and she's coming about to collect. Outrun her, or stand and fight!"
+                        : $"A sail, and the company's colours! {Capital(r.Rover.Ship)}, marines under {r.Rover.Captain}. They know a pirate's ship when they see one, and she's coming about for us. Keep the deck work up, or stand to!", 9);
+                else _hud.Toast(crewed is null
+                    ? $"A sail! {Capital(r.Rover.Ship)}, {r.Rover.Sort}: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for you. Outrun her, or stand and fight!"
+                    : $"A sail! {Capital(r.Rover.Ship)}, {r.Rover.Sort}: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for us. Keep the deck work up and she may not catch us; or stand to and fight!", 8);
             }
             else if (r.Now == RoverShip.Doing.Chasing && far > SeaRover.GivesUp)
             {
@@ -95,20 +112,40 @@ public partial class Main
                 _hud.Toast($"{Capital(r.Rover.Ship)} falls astern and gives up the chase.", 5);
             }
         }
-        if (out_ && RoversRoam && _rovers.Count(r => !r.Beaten) < SeaRover.MostAbout) PutOut(ship!);
+        if (out_ && RoversRoam && _rovers.Count(r => !r.Beaten) < SeaRover.MostAbout) PutOut(ship!.GlobalPosition);
+        // On a voyage aboard somebody else's ship the same crews are out on the same water, as many of them, and they come for her
+        // as they'd come for a ship of the hero's own. A named captain who's out after her is one of them, in their own ship.
+        else if (crewed is not null && RoversRoam && _rovers.Count(r => !r.Beaten) < SeaRover.MostAbout)
+        {
+            if (FlagOut(crewed) is { } flag && !_rovers.Any(r => r.Rover.FlagId == flag.Id))
+                PutOut(crewed.GlobalPosition, SeaRover.Under(flag, _player.Hero.Level, new Vector2(crewed.GlobalPosition.X, crewed.GlobalPosition.Z).Length()));
+            else PutOut(crewed.GlobalPosition);
+        }
     }
 
+    /// <summary>
+    /// The named captain out after this voyage's ship, once she's well on her way: the Dread Pirate Soren after an honest
+    /// ship on the far runs, Lu Wukong after a pirate's on her way home with her plunder.
+    /// </summary>
+    Flagship? FlagOut(AtSea crewed) =>
+        _sea.Voyage is { } v && crewed.Along > 0.3 && !(v.Raid && !v.Homeward) ? Seas.Flag(v.Flag) : null;
+
     /// <summary>Another ship on the water, somewhere off in the deep water about the hero, if there's room for her.</summary>
-    void PutOut(OwnVessel ship)
+    void PutOut(Vector3 about, SeaRover? who = null)
     {
         for (var tries = 0; tries < 12; tries++)
         {
             var a = _lootRng.NextDouble() * Math.Tau;
             var r = SeaRover.SpawnNear + _lootRng.NextDouble() * (SeaRover.SpawnFar - SeaRover.SpawnNear);
-            var at = ship.GlobalPosition + new Vector3((float)Math.Cos(a), 0, (float)Math.Sin(a)) * (float)r;
+            var at = about + new Vector3((float)Math.Cos(a), 0, (float)Math.Sin(a)) * (float)r;
             if (!DeepWater(at) || !DeepWater(at + Vector3.Forward * 15) || !DeepWater(at + Vector3.Back * 15) || _rovers.Any(o => Flat(o.GlobalPosition, at) < SeaRover.Apart)) continue;
             var t = _guilds.PlaySeconds;
-            var rover = SeaRover.Muster(_lootRng, _player.Hero.Level, new Vector2(at.X, at.Z).Length(), [.. _rovers.Select(o => o.Rover.PirateCrewId ?? "")], c => _sea.IsBroken(c, t));
+            // Who she is: the company keeps its patrols out; of the rest, the further from home the more of them are Soren's own.
+            var from = new Vector2(at.X, at.Z).Length();
+            var rover = who
+                ?? (_rovers.Count(o => !o.Beaten && o.Rover.Kind == RoverKind.Marines) < SeaRover.Patrols ? SeaRover.Patrol(_lootRng, _player.Hero.Level, from)
+                : _lootRng.Chance(SeaRover.SorensOdds(from)) ? SeaRover.OfSorens(_lootRng, _player.Hero.Level, from)
+                : SeaRover.Muster(_lootRng, _player.Hero.Level, from, [.. _rovers.Select(o => o.Rover.PirateCrewId ?? "")], c => _sea.IsBroken(c, t)));
             PutOutRover(at, rover, (float)(_lootRng.NextDouble() * Math.Tau));
             return;
         }
@@ -140,6 +177,15 @@ public partial class Main
     /// <summary>Where a chasing ship steers: for the hero's ship while she's far, then for the place alongside her.</summary>
     public Vector3 Quarry(RoverShip r)
     {
+        if (_atSea is { UnderWay: true, HeroAboard: true } crewed) // a crew's ship, with the hero aboard her
+        {
+            if (Flat(r.GlobalPosition, crewed.GlobalPosition) > 70)
+            {
+                r.Side = (r.GlobalPosition - crewed.GlobalPosition).Dot(crewed.GlobalTransform.Basis.X) >= 0 ? 1 : -1;
+                return crewed.GlobalPosition;
+            }
+            return crewed.AlongsideOf(r.Side);
+        }
         if (_vessel is not { } ship || !IsInstanceValid(ship)) return r.GlobalPosition;
         if (Flat(r.GlobalPosition, ship.GlobalPosition) > 60)
         {
@@ -275,6 +321,93 @@ public partial class Main
         }
     }
 
+    /// <summary>What's thought of beating a crew at sea: well of it, unless they were the company's marines, which is a price on your head.</summary>
+    void Reckon(SeaRover rover)
+    {
+        if (rover.Lawless) { _standing.Good(2, $"beat {rover.Crew} at sea"); return; }
+        _standing.Evil(3, $"cut down {rover.Crew} at sea");
+        _standing.Wanted(SeaRover.MarineBounty);
+        SyncOutlaw();
+        _hud.Toast($"That was a company ship, and it'll be known who did it: {SeaRover.MarineBounty} crowns on your head ({_standing.Bounty} in all). Every patrol on the water will be looking for you.", 9);
+    }
+
+    // ---- the company's patrols, and the crews they hunt ---------------------------------------------------------
+
+    readonly List<(RoverShip Patrol, RoverShip Prey, double Until)> _seaFights = [];
+
+    /// <summary>A patrol has run a lawless crew's ship down and laid her aboard: the two of them lie locked together and fight it out.</summary>
+    public void ShipsEngage(RoverShip patrol, RoverShip prey)
+    {
+        if (!IsInstanceValid(prey) || !prey.Free || prey == _fight || prey == _atSea?.Rover) { (patrol.Mark, patrol.Now) = (null, RoverShip.Doing.Roaming); return; }
+        (patrol.Now, prey.Now, patrol.Mark) = (RoverShip.Doing.Fighting, RoverShip.Doing.Fighting, prey);
+        _seaFights.Add((patrol, prey, _clock + SeaRover.PatrolFight));
+        if (Flat(patrol.GlobalPosition, _player.GlobalPosition) < 450)
+            _hud.Toast($"Gunsmoke on the water: {patrol.Rover.Ship} has laid {prey.Rover.Ship} aboard, and the company's marines are over her rail at {prey.Rover.Crew}.", 7);
+    }
+
+    /// <summary>
+    /// Once a second: each patrol with nothing better to do goes for the nearest lawless crew's ship in sight of her, and
+    /// the fights between them are settled: more often than not it's the marines who win, and the loser's left drifting.
+    /// </summary>
+    void SeaFights()
+    {
+        foreach (var (patrol, prey, until) in _seaFights.ToList())
+        {
+            var (here, there) = (IsInstanceValid(patrol) && patrol.Now == RoverShip.Doing.Fighting, IsInstanceValid(prey) && prey.Now == RoverShip.Doing.Fighting);
+            if (here && there && _clock < until) continue;
+            _seaFights.RemoveAll(f => f.Patrol == patrol && f.Prey == prey);
+            if (here) (patrol.Mark, patrol.Now) = (null, RoverShip.Doing.Roaming);
+            if (there) prey.Now = RoverShip.Doing.Roaming;
+            if (!here || !there) continue; // one of them's gone: the other goes about her business
+            var (won, lost) = _lootRng.Chance(SeaRover.PatrolWins) ? (patrol, prey) : (prey, patrol);
+            lost.Drift();
+            won.Goal = RoverGoal(won);
+            if (lost.Rover.Lawless && PirateCrew.Get(lost.Rover.PirateCrewId) is { } crew) _sea.Break(crew, _guilds.PlaySeconds);
+            if (Flat(won.GlobalPosition, _player.GlobalPosition) < 450)
+                _hud.Toast(won == patrol ? $"{Capital(prey.Rover.Ship)} strikes: the company's marines have {prey.Rover.Captain} in irons, and leave her ship to sink."
+                    : $"{Capital(prey.Rover.Ship)} has beaten the patrol off: {patrol.Rover.Ship} is left drifting, and {prey.Rover.Crew} are still out here.", 7);
+        }
+        foreach (var patrol in _rovers.Where(r => IsInstanceValid(r) && !r.Rover.Lawless && r.Now == RoverShip.Doing.Roaming && r != _fight))
+        {
+            var prey = _rovers.Where(r => IsInstanceValid(r) && r.Rover.Lawless && r.Free && r != _fight && r != _atSea?.Rover && !_rovers.Any(o => o != patrol && o.Mark == r))
+                .OrderBy(r => Flat(r.GlobalPosition, patrol.GlobalPosition)).FirstOrDefault();
+            if (prey is null || Flat(prey.GlobalPosition, patrol.GlobalPosition) > SeaRover.PatrolSees) continue;
+            (patrol.Mark, patrol.Now) = (prey, RoverShip.Doing.Hunting);
+        }
+    }
+
+    /// <summary>
+    /// A crew that boarded the ship the hero's on a voyage aboard, beaten on her deck: their captain's chest is the
+    /// hero's, and their ship's left drifting astern. A named captain gets away in theirs, and leaves the price on
+    /// their head behind.
+    /// </summary>
+    public void RoverBeatenOff(RoverShip r, bool slain)
+    {
+        _sea.Repelled++;
+        if (Seas.Flag(r.Rover.FlagId) is { } f)
+        {
+            var first = !_sea.Humbled.Contains(f.Id);
+            var price = _sea.Humble(f);
+            _player.Crowns += price;
+            if (first) Take([(f.Loot, 1)]);
+            if (IsInstanceValid(r)) r.Now = RoverShip.Doing.Leaving;
+            _hud.Toast($"{(slain ? "" : f.Escape + " ")}{(first ? $"The price on {f.Captain}: {price} crowns, and {Items.Get(f.Loot)!.Name} left behind on your deck." : $"+{price} crowns.")}", 12);
+        }
+        else
+        {
+            var (crowns, goods) = r.Rover.Chest(_lootRng);
+            _player.Crowns += crowns;
+            Take(goods);
+            if (PirateCrew.Get(r.Rover.PirateCrewId) is { } crew) _sea.Break(crew, _guilds.PlaySeconds); // and that crew keeps its head down a while
+            Reckon(r.Rover);
+            if (IsInstanceValid(r)) r.Drift();
+            var list = string.Join(", ", goods.Select(g => $"{g.N} {Items.Get(g.Id)?.Name ?? g.Id}"));
+            _hud.Toast($"Beaten off! {r.Rover.Captain} is down, and {r.Rover.Crew} with them. The captain's chest is yours: {crowns} crowns, and {list}. {Capital(r.Rover.Ship)} is left drifting astern.", 10);
+        }
+        Sound.Ui("coin", -2);
+        Save();
+    }
+
     /// <summary>The captain and the crew are down: the captain's chest is the hero's, and the ship is left to drift.</summary>
     void Victory(RoverShip r)
     {
@@ -283,7 +416,7 @@ public partial class Main
         Take(goods);
         if (PirateCrew.Get(r.Rover.PirateCrewId) is { } crew) _sea.Break(crew, _guilds.PlaySeconds); // and that crew keeps its head down a while
         _sea.Repelled++;
-        _standing.Good(2, $"beat {r.Rover.Crew} at sea");
+        Reckon(r.Rover);
         r.Drift();
         EndFight();
         var list = string.Join(", ", goods.Select(g => $"{g.N} {Items.Get(g.Id)?.Name ?? g.Id}"));
@@ -374,6 +507,14 @@ public partial class Main
         _sea.Hold.Clear();
         if (IsInstanceValid(r)) r.Now = RoverShip.Doing.Leaving;
         EndFight();
+        if (!r.Rover.Lawless && _standing.Bounty > 0)
+        {
+            var bounty = _standing.Bounty;
+            _standing.Bounty = 0; // collected: the company has what it wanted
+            SyncOutlaw();
+            _hud.Toast($"The marines have you. {r.Rover.Captain} takes your cargo against the {bounty} crowns on your head, calls it paid, casts off the grapples and stands away.", 10);
+            return;
+        }
         _hud.Toast($"{r.Rover.Crew} strip your hold while you lie on the deck, cut their grapples and stand away.", 9);
     }
 
@@ -457,6 +598,16 @@ public partial class Main
         if (_fight is null && _vessel is { } mine && IsInstanceValid(mine) && OutAtSea(mine) && OnOwnShip)
             foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Now == RoverShip.Doing.Chasing))
                 if (Flat(r.GlobalPosition, AlongsideOf(mine, r.Side)) < 5) { Grapple(r, mine); break; }
+        // And the same with a crew's ship the hero's aboard on a voyage: it's her crew's fight, and the hero's with them (see AtSea).
+        if (_fight is null && _atSea is { UnderWay: true, HeroAboard: true, FairGame: true } crewed)
+            foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Now == RoverShip.Doing.Chasing))
+                if (Flat(r.GlobalPosition, crewed.AlongsideOf(r.Side)) < 9)
+                {
+                    crewed.Grappled(r);
+                    _hud.Toast(Seas.Flag(r.Rover.FlagId) is { } named ? $"{named.Hail}. All hands!"
+                        : $"Grapples! {Capital(r.Rover.Ship)} is alongside, and {r.Rover.Crew} are coming over the rail with {r.Rover.Captain} at their head. All hands!", 8);
+                    break;
+                }
     }
 
     /// <summary>

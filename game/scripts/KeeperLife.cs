@@ -12,6 +12,10 @@ namespace Tristinwold.Game;
 /// buying in what the hero asked for, out of the till. Other heroes can trade there too. Talk to them to put goods out,
 /// choose what to buy in, take the takings, or bring them back. A ship's shop shuts while she sails, and opens again
 /// wherever she ties up.
+///
+/// They defend it too. A keeper is one of the hero's fighters, not a shopkeeper: when a raider, a bandit or a beast
+/// comes near the counter they go at it like a guard, hit harder the higher their level, can finish it, and walk back
+/// to the counter when it's quiet. Like the watch, they're never killed there.
 /// </summary>
 public partial class Main
 {
@@ -272,7 +276,7 @@ public partial class Main
                 if (IsInstanceValid(p)) Dismiss(p);
                 _keepers.Remove(id);
             }
-            else if (p.GlobalPosition.DistanceTo(at) > 1) p.GlobalPosition = at;
+            else if (!p.Roused && p.GlobalPosition.DistanceTo(at) > 1) p.GlobalPosition = at; // not while they're seeing something off, or walking back from it
         }
         foreach (var b in _bonds.Where(b => b.Keeps is not null && !_keepers.ContainsKey(b.Id)).ToList())
         {
@@ -280,7 +284,8 @@ public partial class Main
             var sex = WorldGen.StableHash(b.Id) % 2 == 0 ? Sex.Female : Sex.Male;
             var npc = new Npc($"{Keeping.NpcMark}{b.Id}", b.Name, sex, (int)Math.Max(13, b.JoinAge), $"keeping your shop {ShopCalled(b.Keeps!)}", "city:tristinwold", "Tristinwold",
                 "One of your company, minding the counter for you.", ["trade"], "warm", "Trade's slow, but it's trade. What can I do for you?", at.X, at.Z, Race: b.Race ?? "human");
-            _keepers[b.Id] = MeetAt(npc, "townsfolk", at.Y);
+            var keeper = _keepers[b.Id] = MeetAt(npc, "townsfolk", at.Y);
+            (keeper.Role, keeper.Blows, keeper.Finishes) = (Defender.Guards, KeeperBlows(b.Level), true); // they defend the shop they keep
         }
         // Each colony's stall, drawn while its keeper is.
         foreach (var place in _colonyStalls.Keys.ToList())
@@ -297,11 +302,19 @@ public partial class Main
             }
     }
 
+    /// <summary>How much harder than a town guard a keeper hits, by their level: half as hard again at level 5, twice at 10, three times at 20.</summary>
+    public static double KeeperBlows(int level) => 1 + 0.1 * Math.Clamp(level, 0, 30);
+
+    public void TendKeepersForTest() => TendKeepers();
+
+
     /// <summary>What a keeper can do for the hero.</summary>
     IEnumerable<(string, Action)> KeeperTalk(Person person)
     {
         if (!person.Npc.Id.StartsWith(Keeping.NpcMark) || _bonds.FirstOrDefault(b => Keeping.NpcMark + b.Id == person.Npc.Id) is not { Keeps: { } place } bond) yield break;
         var h = ShopOf(place);
+        yield return ("Will you be all right here on your own?", () => Say(person,
+            $"I didn't come to you to count coppers. Anything that comes at this counter gets me first: level {bond.Level}, and I hit like it. I'll be back behind it when it's quiet."));
         yield return ("How's trade?", () =>
         {
             var on = h.ForSale.Where(h.Chest.ContainsKey).Sum(id => h.Chest[id]);

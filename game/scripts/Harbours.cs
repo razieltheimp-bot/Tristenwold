@@ -22,8 +22,8 @@ public partial class Harbours(Main main) : Node3D
 
     public override void _Ready()
     {
-        Quay(-900, -262, "The Log Quay", new Vector3(-1, 0, 0));
-        Quay(640, -600, "Greywater Quay", new Vector3(1, 0, 0));
+        Quay(-900, -262, "The Log Quay", new Vector3(-1, 0, 0), "city:druitt");
+        Quay(640, -600, "Greywater Quay", new Vector3(1, 0, 0), "city:greywater");
         Stacks();
         foreach (var plot in Orchards) Orchard(plot);
         Sign(new Vector3(640, 0, -420), "The Long Orchard");
@@ -36,7 +36,7 @@ public partial class Harbours(Main main) : Node3D
     }
 
     /// <summary>Out from the town to the first deep water, the pier run on over it, and a ship tied up at the end.</summary>
-    void Quay(double x, double z, string name, Vector3 way)
+    void Quay(double x, double z, string name, Vector3 way, string town)
     {
         var (from, shore) = (new Vector3((float)x, 0, (float)z), Vector3.Zero);
         for (var r = 40f; r < 240; r += 4)
@@ -48,6 +48,10 @@ public partial class Harbours(Main main) : Node3D
         var (start, length) = (shore - way * 10, 54f);
         _quays.Add((name, start + way * 6 + Vector3.Up * (deck + 1)));
         var side = way.Cross(Vector3.Up);
+        // The quay's own shipwright, on its planks a little way out, and where a hull of his is delivered: off the far end, across from the ship tied up there.
+        main.DockWright(town, name, town, start + way * 14 - side * 1.4f + Vector3.Up * (deck + 0.2f), start + way * (length - 6) - side * 12, deck + 0.2f);
+        // And where a voyage's ship lies when she calls here: outboard of the ship tied up at the pier's end, bow to sea, with the pier to step ashore on.
+        main.SetPortPier($"port:{town[(town.IndexOf(':') + 1)..]}", start + way * (length - 8) + side * 24, Mathf.Atan2(way.X, way.Z), start + way * 8 + Vector3.Up * (deck + 0.3f));
         var timber = BuildingMaterials.For(Surface.Planks);
         var body = new StaticBody3D { Position = start + way * length / 2 + Vector3.Up * deck, Rotation = new Vector3(0, Mathf.Atan2(way.X, way.Z), 0) };
         var size = new Vector3(5, 0.4f, length);

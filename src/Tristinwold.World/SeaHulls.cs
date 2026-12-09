@@ -10,6 +10,32 @@ public sealed partial class SeaBook
     /// <summary>The skyboat's hull, 0 to 100.</summary>
     public double SkyHull { get; set; } = 100;
 
+    /// <summary>Seat belts in the skyboat: with them in, nobody leaves her but on the ground; out, the hero can jump in the air.</summary>
+    public bool SkyBelts { get; set; } = true;
+
+    /// <summary>What the yard's fitted to the skyboat, over and above the swivel gun every one of them carries.</summary>
+    public HashSet<string> SkyFittings { get; set; } = [];
+    public const string FlameThrower = "flame_thrower";
+    public static readonly IReadOnlyDictionary<string, (string Name, int Price, string Text)> SkyFittingKinds = new Dictionary<string, (string, int, string)>
+    {
+        [FlameThrower] = ("a flame thrower", 900, "the right button throws fire from her bow the way you look, off her own boiler"),
+    };
+    public bool HasSkyFitting(string id) => Skyboat && SkyFittings.Contains(id);
+
+    /// <summary>A fitting bought for the skyboat: the price taken, or null with no skyboat, the thing fitted already, or too few crowns.</summary>
+    public int? FitSky(string id, ref int crowns)
+    {
+        if (!Skyboat || !SkyFittingKinds.TryGetValue(id, out var kind) || SkyFittings.Contains(id) || crowns < kind.Price) return null;
+        crowns -= kind.Price;
+        SkyFittings.Add(id);
+        return kind.Price;
+    }
+
+    /// <summary>What a shot from her swivel gun does, and one lick of her flame thrower (four a second), by the hero's level; and the steam each lick burns.</summary>
+    public static double SkyGunShot(int level) => 28 + 6.0 * level;
+    public static double SkyFlameLick(int level) => 9 + 2.2 * level;
+    public const double SkyFlameBurns = 0.75;
+
     /// <summary>What a shipwright asks to make a hull whole, by how holed it is.</summary>
     public static int MendCost(double hull) => (int)Math.Ceiling(Math.Max(0, 100 - hull) / PlankMends) * 12;
 

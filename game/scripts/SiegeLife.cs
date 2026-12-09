@@ -48,7 +48,7 @@ public partial class Main
         var pos = _player.GlobalPosition;
         Siege? here = null;
         (Vector3 Centre, float Reach, bool Capital) spot = default;
-        if (_indoors is null && _cave is null && _atSea is null)
+        if (_indoors is null && _cave is null)
             foreach (var s in _city.Sieges.Where(s => !s.Lifted))
                 if (SiegeSpot(s) is { } sp && Flat(sp.Centre, pos) < sp.Reach + SiegeNear && (here is null || Flat(sp.Centre, pos) < Flat(spot.Centre, pos)))
                     (here, spot) = (s, sp);

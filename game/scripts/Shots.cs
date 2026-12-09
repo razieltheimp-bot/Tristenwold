@@ -25,6 +25,7 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         if (OS.GetCmdlineUserArgs().Contains("--below-decks")) { await BelowDecksTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gang-cellars")) { await GangCellarTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hands")) { await HandsTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--party")) { await PartyTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--beyond-streets")) { await BeyondStreets(); return; }
         if (dragon is not null) { await Dragon(dragon); return; }
         if (skirmish) { await Skirmish(); return; }
@@ -744,19 +745,6 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             cam.MakeCurrent();
             await Shot(name);
         }
-        if (OS.GetCmdlineUserArgs().Contains("--party"))
-        {
-            foreach (var kind in new[] { "wolf", "fox", "bear", "kipine", "boar" }) main.AdoptForTest(kind);
-            var lad = new Tristinwold.Gameplay.Bond { Id = "shot/liv", KindId = "tinker", Role = Tristinwold.Gameplay.BondRole.Apprentice, Trains = "EtherAeronaut", Name = "Liv", Level = 6, Race = "human", JoinAge = 14 };
-            main.AddBondForTest(lad);
-            main.BringForTest(lad);
-            await Frames(60);
-            main.ShowParty();
-            await Frames(20);
-            await Shot("party");
-            GetTree().Quit();
-            return;
-        }
         if (OS.GetCmdlineUserArgs().Contains("--warrens"))
         {
             // A country mine, a trench and the Depths, from just inside the way in and from down the tunnels.
@@ -1005,8 +993,9 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             main.SailForTest("port:druitt");
             main.ExploreForTest();
             await Frames(40);
-            main.AtSeaNode!.TakeHelm();
-            main.AtSeaNode.Heading = 0.4;
+            main.AtSeaNode!.Along = 0.5; // out on the open sea
+            await Frames(20);
+            main.AtSeaNode.TakeHelm();
             await Frames(200);
             main.HudNode.Visible = true;
             await Shot("helm");
@@ -1963,11 +1952,11 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
             await Frames(90);
             if (main.AtSeaNode is { } sea && main.Sea.Voyage is { } v)
             {
-                (v.Out, v.Home) = ([0.05], []);
-                sea.Along = 0.049;
-                for (var i = 0; i < 900 && sea.Boarders.Count == 0; i++) await Frames(1);
+                (v.Out, v.Home) = ([0.5], []);
+                sea.Along = 0.499; // out on the open sea, round the peninsula
+                for (var i = 0; i < 1200 && sea.Boarders.Count == 0; i++) await Frames(1);
                 await Frames(30);
-                await From("sea-boarded", AtSea.Aboard + new Vector3(-7, 4, -14), AtSea.Aboard + new Vector3(0, 0.5f, 2));
+                await From("sea-boarded", sea.OnDeck(-7, -17, 4.8f), sea.OnDeck(0, -1, 1.3f));
             }
             GetTree().Quit();
             return;

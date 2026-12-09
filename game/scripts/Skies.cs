@@ -84,7 +84,7 @@ public partial class Skies(Main main) : Node3D
         }
         var p = main.PlayerNode.GlobalPosition;
         GlobalPosition = p;
-        var shut = City.Shut || main.AtSeaNode is not null;
+        var shut = City.Shut;
         if (_rain is not null) _rain.Emitting = !shut && Sky is Weather.Rain or Weather.Storm;
         if (_snow is not null) _snow.Emitting = !shut && Sky == Weather.Snow;
         if (shut) return;

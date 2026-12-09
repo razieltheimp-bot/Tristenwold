@@ -85,6 +85,7 @@ public partial class Main
         else options.Add(("Back to the start screen", () => _ = Leave("Leave", () => Restart(forget: false))));
         options.Add(("Feats", ShowFeats));
         options.Add(("Sound and music", SoundMenu));
+        options.Add((Hud.MiniMapWanted ? "Put the mini map away (N)" : "Bring the mini map back (N)", () => { _hud.ToggleMiniMap(); GameMenu(); }));
         if (RemotePlay.Current is null) options.Add(("Quit the game", () => _ = Leave("Quit", Quit))); // on a phone, the PC's game must stay open
         options.Add(("Back to the game", _hud.EndTalk));
         _hud.Talk("Tristinwold", $"{_player.Company}, {_player.Class.Name}, level {_player.Hero.Level}. " +
