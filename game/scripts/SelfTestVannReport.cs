@@ -61,6 +61,26 @@ public partial class SelfTest
             "Magnus Stoneshield walks the beat in Cinderhelm.", ["the town", "the roads"], "steady", "Keep it peaceful. Need something?", 0, 0);
         Check(Main.VannWhomForTest(guard) == guard.Name, $"a finished talk is kept under the person's own name (\"{Main.VannWhomForTest(guard)}\")");
         Check(Main.VannWhomForTest(guard with { Age = 0 }) == guard.Name, "and the same for someone whose age isn't told");
+
+        // Going round in circles: the same thing set about more than ten times in ten minutes with nothing to show for
+        // it is a loop, whatever set it off (he walked up to one guard and closed his window 664,747 times in a day).
+        var talk = Main.VannLoopSigForTest("talk", "Walk up to Magnus Stoneshield (town guard of Cinderhelm, 12 m) and press E to talk.", guard.Id, "")!;
+        var close = Main.VannLoopSigForTest("close", "Close the window (Esc).", "", "Magnus Stoneshield")!;
+        Check(talk == "talk|Magnus Stoneshield" && close == "close|Magnus Stoneshield", $"a talk and a closed window are counted by who they're with (\"{talk}\", \"{close}\")");
+        Check(Main.VannLoopSigForTest("click", "Click: What news?", "What news?", "Magnus Stoneshield") == "click|Magnus Stoneshield|What news?"
+            && Main.VannLoopSigForTest("click", "Click: Iron Bar, 12 crowns: a bar of iron", "Iron Bar, 12 crowns: a bar of iron", "Dagny Kettlewright") is null, "a line said is counted, a thing bought isn't");
+        Check(new[] { "attack", "flee", "heal", "drink", "gather", "smith", "bank", "keep", "rest" }.All(k => Main.VannLoopSigForTest(k, "x", "k", "") is null)
+            && Main.VannLoopSigForTest("door", "Walk to the door", "way out", "") is null, "fighting, healing, gathering, forging, banking and the way out are never loops");
+        var round = Enumerable.Range(0, 40).Select(i => (i % 2 == 0 ? talk : close, false, 8.0 * i, 10f + i % 3, 20f)).ToList();
+        Check(Main.VannLoopForTest(round) == 20, $"walking up to him and closing his window, over and over: the eleventh time is the loop (step {Main.VannLoopForTest(round)})");
+        var street = Enumerable.Range(0, 60).Select(i => ($"close|Person {i}", false, 8.0 * i, 0f, 0f));
+        Check(Main.VannLoopForTest(street) == -1, "a window closed on sixty different people is no loop");
+        var slow = Enumerable.Range(0, 30).Select(i => (talk, false, 70.0 * i, 0f, 0f));
+        Check(Main.VannLoopForTest(slow) == -1, "the same person now and then (ten times in ten minutes at most) is no loop");
+        var road = Enumerable.Range(0, 80).Select(i => ("head|s:4:-2", true, 20.0 * i, 45f * i, 0f));
+        Check(Main.VannLoopForTest(road) == -1, "setting off for the same place again and again while getting nearer is no loop");
+        var wall = Enumerable.Range(0, 80).Select(i => ("head|s:4:-2", true, 5.0 * i, 3f * (i % 4), 0f)).ToList();
+        Check(Main.VannLoopForTest(wall) == 24, $"setting off for it over and over and still where he began two minutes on is one (step {Main.VannLoopForTest(wall)})");
     }
 }
 #endif

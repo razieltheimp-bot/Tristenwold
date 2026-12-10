@@ -23,6 +23,21 @@ public partial class Main
     internal static List<string> VannFreshForTest(ref HashSet<string>? seen, IReadOnlyCollection<string> now, bool ready) =>
         ClaudePlayer.FreshHoldings(ref seen, now, ready);
 
+    /// <summary>The loop watch, fed what he sets about (what, whether it's a walk somewhere, when, where): the step it called a loop at, or -1. For the self-test (--vannreport-only).</summary>
+    internal static int VannLoopForTest(IEnumerable<(string What, bool Walk, double At, float X, float Z)> steps)
+    {
+        var (loops, i) = (new ClaudePlayer.Loops(), 0);
+        foreach (var s in steps)
+        {
+            if (loops.Saw(s.What, s.Walk, s.At, s.X, s.Z, out _, out _)) return i;
+            i++;
+        }
+        return -1;
+    }
+
+    /// <summary>What a choice counts as for the loop watch, for the self-test (--vannreport-only).</summary>
+    internal static string? VannLoopSigForTest(string kind, string label, string key, string talkingTo) => ClaudePlayer.LoopSigForTest(kind, label, key, talkingTo);
+
     /// <summary>The name he keeps a finished talk under, from the title of that person's window, for the self-test (--vannreport-only).</summary>
     internal static string VannWhomForTest(Npc npc) => ClaudePlayer.Whom(Who(npc));
 
@@ -156,7 +171,7 @@ public partial class Main
         /// <summary>Where it was headed when the game warned it off, and the level it was then: not again until it's grown.</summary>
         readonly Dictionary<string, int> _tooWild = [];
         bool _wildTested, _gatherTested, _smithTested, _climbTested, _wasClimbing;
-        bool _gearTested, _swimTested, _indoorTested, _tillTested, _kitTested, _seatTested;
+        bool _gearTested, _swimTested, _indoorTested, _tillTested, _kitTested, _seatTested, _loopTested;
         double? _seatHallAt, _seatHallOut;
         Bond? _kitPupil;
         string _kitWorn = "";
@@ -371,6 +386,48 @@ public partial class Main
                 _said.Remove("Dagny Kettlewright|What news?");
                 foreach (var r in results)
                     GD.PrintErr($"[claude] TEST till: {(r.Got == r.Wanted ? "PASS" : "FAIL")} {r.What} (got {r.Got ?? "nothing"}{(r.Got == r.Wanted ? "" : $", wanted {r.Wanted ?? "nothing"}")})");
+            }
+            // For a test: one town guard walked up to over and over with nothing to show for it, the choices faked.
+            if (!_loopTested && _clock > 8 && main._args.ContainsKey("claude-loop-test"))
+            {
+                _loopTested = true;
+                var (menu, did) = (_menu, 0);
+                var talk = new Choice("talk", "Walk up to Magnus Stoneshield (town guard of Cinderhelm, 12 m) and press E to talk.", () => did++, "town:cinderhelm/beat0", 12);
+                var fight = new Choice("attack", "Attack the Wolf (8 m north): close in and keep hitting.", () => did++, "foe 1", 8);
+                var other = new Choice("talk", "Walk up to Dagny Kettlewright (smith, 9 m) and press E to talk.", () => did++, "town:cinderhelm/smith", 9);
+                var wolf = new Choice("attack", "Attack the Boar (6 m east): close in and keep hitting.", () => did++, "foe 2", 6);
+                _menu = [talk, fight, other, wolf];
+                _doing = null;
+                Release();
+                _loops.Clear();
+                for (var i = 0; i < 10; i++) { Decide("1"); Decide("2"); }
+                var before = (did, LoopedOut(talk), _doing is null);
+                Decide("1");
+                var broke = (did, LoopedOut(talk), _doing is not null, _doingWhat, TalkedOutFor: _talkedOut.ContainsKey("Magnus Stoneshield"));
+                Decide("1");
+                var again = did;
+                Decide("3");
+                var held = did;
+                Decide("4");
+                var fought = did;
+                var offered = new List<Choice> { talk, other, fight };
+                offered.RemoveAll(LoopedOut);
+                var results = new (string What, bool Ok, string Saw)[]
+                {
+                    ("ten times round: still at it", before == (20, false, true), $"{before}"),
+                    ("the eleventh time he doesn't do it", broke.did == 20, $"{broke.did} done"),
+                    ("it's off his list for ten minutes, and that person left alone", broke.Item2 && broke.TalkedOutFor, $"off {broke.Item2}, talked out {broke.TalkedOutFor}"),
+                    ("and he walks away", broke.Item3 && broke._doingWhat.StartsWith("walking away from a loop", StringComparison.Ordinal), broke._doingWhat),
+                    ("asked for again, it's refused", again == 20, $"{again} done"),
+                    ("someone else waits while he walks off", held == 20, $"{held} done"),
+                    ("a fight cuts across the walk away", fought == 21, $"{fought} done"),
+                    ("the list he's shown leaves that person out, and nobody else", offered.Count == 2 && !offered.Contains(talk), $"{offered.Count} left"),
+                };
+                foreach (var r in results) GD.PrintErr($"[claude] TEST loop: {(r.Ok ? "PASS" : "FAIL")} {r.What} ({r.Saw})");
+                (_menu, _doing, _loopWalkUntil) = (menu, null, 0);
+                _loops.Clear();
+                _loopOff.Clear();
+                _talkedOut.Remove("Magnus Stoneshield");
             }
             // For a test: a greatsword, a shield and a one-handed sword in the pack; every change of hands, logged.
             if (main._args.ContainsKey("claude-gear-test"))
@@ -678,6 +735,18 @@ public partial class Main
 
         // ---- deviants, as the Deviants tab shows them -------------------------------------------------------------------
 
+        /// <summary>
+        /// Who'd fight beside him here: the Watch's guards within forty metres, and the townsfolk close by who go at
+        /// trouble with their hands (guards, smiths, miners, hunters and the like: see TownDefence). They run at a
+        /// deviant that comes after him; the rest of the street throws what it can.
+        /// </summary>
+        int HelpNear()
+        {
+            var p = P.GlobalPosition;
+            return main.WatchNode.GuardsNear(p, 40) + main._places.People.Count(x => !x.Captive && x.GlobalPosition.DistanceTo(p) < TownDefence.JoinRange + 5
+                && TownDefence.Role(x.Npc) is Defender.Guards or Defender.Fights);
+        }
+
         /// <summary>The roster entry behind a deviant in view: the rival, or one of the shared world's deviants.</summary>
         Tristinwold.Deviant.Deviant? DeviantOf(Enemy e)
         {
@@ -769,6 +838,10 @@ public partial class Main
             if (_heard.Count > 0) s.AppendLine("Messages on screen: " + string.Join(" | ", _heard.TakeLast(6)));
             var foes = Foes(45).Take(5).ToList();
             if (foes.Count > 0) s.AppendLine("Hostiles in view: " + string.Join("; ", foes.Select(e => $"{e.Stats.Name}{(e.DeviantId is null ? "" : DeviantOf(e) is { } d ? $" (DEVIANT: {Describe(d)})" : " (DEVIANT, one you don't know)")} (health bar {100 * e.Stats.Health / Math.Max(1, e.Stats.MaxHealth):0}%), {M(e.GlobalPosition.DistanceTo(p))} {Way(p, e.GlobalPosition)}{(e.FightingCompany ? ", coming at you" : "")}")));
+            if (foes.Any(e => e.DeviantId is not null))
+                s.AppendLine(HelpNear() is > 0 and var help
+                    ? $"Help at hand: {help} guards and fighting folk within reach. They go for a deviant that comes at you here, and the rest of the street throws what it can: stand with them and fight it."
+                    : "No help here. A town's guards and its people fight a deviant beside you: if you can't beat this one alone, fall back to the nearest town and fight it there, among them.");
             if (FoeNotesLine() is { Length: > 0 } notes) s.AppendLine(notes);
             if (SeenLine() is { Length: > 0 } seen) s.AppendLine(seen);
             if (DyingLine() is { Length: > 0 } dying) s.AppendLine(dying);
@@ -873,7 +946,7 @@ public partial class Main
             if (P.InFight) m.Add(new("limit", "Press R: limit break.", () => { Tap("limit"); _doingWhat = "called the limit break"; }));
             var town = main._world.SettlementsNear(p.X, p.Z, 2500).Where(t => !t.Hostile).OrderBy(t => t.DistanceTo(p.X, p.Z)).FirstOrDefault();
             if (Foes(40).Any() && town is not null && _clock >= _fleeBlockedUntil)
-                m.Add(new("flee", $"Sprint away toward {town.Name} ({M((float)town.DistanceTo(p.X, p.Z))} {Way(p, new Vector3((float)town.X, 0, (float)town.Z))}).", () => Walk(new Vector3((float)town.X, 0, (float)town.Z), $"running for {town.Name}", run: true), town.Id));
+                m.Add(new("flee", $"Sprint away toward {town.Name} ({M((float)town.DistanceTo(p.X, p.Z))} {Way(p, new Vector3((float)town.X, 0, (float)town.Z))}).{(Foes(40).Any(e => e.DeviantId is not null) ? " Its guards and its people fight a deviant that follows you there." : "")}", () => Walk(new Vector3((float)town.X, 0, (float)town.Z), $"running for {town.Name}", run: true), town.Id));
             // The pack: anything worn better than what's on.
             foreach (var (id, _) in P.Pack.Items.ToList())
                 if (Items.Get(id) is { Wearable: true } item && Better(item))
@@ -1019,6 +1092,7 @@ public partial class Main
                 m.Add(new("wander", $"Walk back to the way up and press E: climb up to daylight ({M(Flat(p, Cave.WayUp))}). Dagna Flint at the Greyhollow quarry has the mine's work.",
                     () => GoAndPress(Cave.WayUp, 3f, "climb up to daylight"), "way up", Flat(p, Cave.WayUp), Cave.WayUp));
             }
+            m.RemoveAll(LoopedOut);
             return m;
         }
 
@@ -1263,6 +1337,9 @@ public partial class Main
                 var gulp = Pick(m => m.Kind == "heal");
                 if (gulp < 0) gulp = Pick(m => m.Kind == "drink");
                 if (health < 0.6 && gulp >= 0) return Of(gulp);
+                // Among a town's guards and its fighting folk he stands: they go at it with him, and running only feeds
+                // it. (Nearly dead, he still runs.) Out in the wilds he runs for the nearest town, as before, and turns there.
+                if (!(HelpNear() >= 2 && health >= 0.35))
                 foreach (var kind in new[] { "hide", "flee" })
                     if (Pick(m => m.Kind == kind) is >= 0 and var i) return Of(i);
             }
@@ -1928,6 +2005,112 @@ public partial class Main
             if (list.Count == 3) GD.PrintErr($"[claude] Third time setting off for this in four minutes, never seen through: leaving it a while ({c.Label})");
         }
 
+        // ---- going round in circles ---------------------------------------------------------------------------------
+        // Vann-Dos walked up to one town guard and closed his window all of 2026-12-08: 664,747 moves, nothing gained.
+        // Whatever sets one off, a loop looks the same from here: one thing set about more than ten times in ten minutes
+        // with no crowns, experience or goods to show for it (for a walk somewhere: and still where he began, two
+        // minutes on). Then he drops it, leaves it alone for ten minutes, and walks away. Fighting, healing, gathering,
+        // forging, banking and buying are never loops: those are done over and over on purpose.
+
+        /// <summary>Counts what's set about, and says when one thing has been set about too often with nothing to show for it.</summary>
+        internal sealed class Loops
+        {
+            /// <summary>More than this many times, within this many seconds, is a loop.</summary>
+            public const int Most = 10;
+            public const double Within = 600;
+            /// <summary>A walk somewhere is one only if he's still within this many metres of where it began, this many seconds on.</summary>
+            public const float Still = 30;
+            public const double AtLeast = 120;
+            readonly Dictionary<string, (int Times, double Since, float X, float Z)> _seen = [];
+
+            /// <summary>Something came of what he's been doing: every count starts again.</summary>
+            public void Clear() => _seen.Clear();
+
+            /// <summary>One more of <paramref name="what"/>. True when that makes it a loop; its count then starts again.</summary>
+            public bool Saw(string what, bool walk, double now, float x, float z, out int times, out double over)
+            {
+                var e = _seen.GetValueOrDefault(what);
+                var moved = MathF.Sqrt((x - e.X) * (x - e.X) + (z - e.Z) * (z - e.Z)) > Still;
+                if (e.Times == 0 || now - e.Since > Within || walk && moved) e = (0, now, x, z);
+                e.Times++;
+                (times, over) = (e.Times, now - e.Since);
+                if (e.Times > Most && (!walk || over >= AtLeast)) { _seen.Remove(what); return true; }
+                _seen[what] = e;
+                return false;
+            }
+        }
+
+        readonly Loops _loops = new();
+        readonly Dictionary<string, double> _loopOff = [];
+        (int Crowns, int Level, double Xp, int Goods) _loopWorth;
+        (string What, double At) _loopLast = ("", -1e9);
+        double _loopWalkUntil;
+
+        /// <summary>Who a "walk up to ... and talk" choice is about, by name.</summary>
+        static string LoopPerson(string label) => System.Text.RegularExpressions.Regex.Match(label, @"^Walk up to (.+?) \(").Groups[1].Value;
+
+        /// <summary>
+        /// What a choice counts as for the loop watch (<paramref name="talkingTo"/>: whose window is open), or null for
+        /// what's done over and over on purpose: a fight, a wound seen to, gathering, forging, banking, buying and selling.
+        /// </summary>
+        static string? LoopSig(Choice c, string talkingTo) => c.Kind switch
+        {
+            "keep" or "attack" or "assault" or "pvp" or "flee" or "hide" or "heal" or "drink" or "limit" or "gather" or "smith" or "craft" or "bank" or "withdraw" or "rest" => null,
+            "door" when c.Key == "way out" => null,
+            "click" => Errand(c.Key) ? null : $"click|{talkingTo}|{c.Key}",
+            "close" => $"close|{talkingTo}",
+            "talk" => "talk|" + (LoopPerson(c.Label) is { Length: > 0 } name ? name : c.Key),
+            _ => c.Kind + "|" + (c.Key.Length > 0 ? c.Key : TryKey(c)),
+        };
+
+        internal static string? LoopSigForTest(string kind, string label, string key, string talkingTo) => LoopSig(new Choice(kind, label, () => { }, key), talkingTo);
+
+        /// <summary>Off the list for ten minutes: he went round in circles over it.</summary>
+        bool LoopedOut(Choice c) => c.Kind is not ("close" or "click" or "keep") && LoopSig(c, "") is { } what && _clock - _loopOff.GetValueOrDefault(what, -1e9) < Loops.Within;
+
+        /// <summary>
+        /// Counts this choice. True if it was the one too many: then he's dropped it, put it off the list for ten minutes
+        /// and set off walking away, instead of doing it again.
+        /// </summary>
+        bool Circling(Choice c)
+        {
+            var goods = 0;
+            foreach (var (_, n) in P.Pack.Items) goods += n;
+            var worth = (P.Crowns, P.Hero.Level, (double)P.Hero.Xp, goods);
+            if (worth != _loopWorth) { _loopWorth = worth; _loops.Clear(); }
+            var with = Hud.Talking ? Whom(Hud.TalkTitle) : "";
+            if (LoopSig(c, with) is not { } what) return false;
+            // Chosen again while he's still on his way to it: the same go at it, not another (unless it's dragging on).
+            if (_doing is not null && what == _loopLast.What && _clock - _loopLast.At < 20) return false;
+            _loopLast = (what, _clock);
+            var here = P.GlobalPosition;
+            if (!_loops.Saw(what, Trip(c) && c.Kind != "door", _clock, here.X, here.Z, out var times, out var over)) return false;
+
+            var person = c.Kind == "talk" ? LoopPerson(c.Label) : c.Kind is "close" or "click" ? with : "";
+            _loopOff[person.Length > 0 ? "talk|" + person : what] = _clock;
+            if (person.Length > 0) _talkedOut[person] = _clock;
+            else if (c.Key.Length > 0) _unreachable[c.Key] = _clock;
+            if (Hud.Talking && _myTalk) Hud.EndTalk();
+            Release();
+            (_doing, _heldChoice, _todoActive, _tripKey) = (null, null, null, "");
+            var about = person.Length > 0 ? $"talking to {person}" : System.Text.RegularExpressions.Regex.Replace(c.Label, @"\s*\([^)]*\)", "").TrimEnd('.', ':');
+            var told = $"{about}, {times} times in {Math.Max(1, Math.Round(over / 60)):0} min with nothing to show for it";
+            GD.PrintErr($"[claude] Going round in circles ({told}): dropping it for ten minutes and walking away.");
+            Event("loop", $"{Me} was going round in circles ({told}) and walked away from it.", false);
+            _doingWhat = $"broke out of a loop ({about})";
+            // Away from whatever it was, a stone's throw: far enough that what's on offer isn't the same list again.
+            if (main._indoors is null && main._cave is null && main._atSea is null && P.Seat is null)
+            {
+                var from = c.To ?? (person.Length > 0 ? main._places.People.FirstOrDefault(x => x.Npc.Name == person)?.GlobalPosition : null);
+                var dir = from is { } f && Flat(f, here) > 0.5f ? (here - f) with { Y = 0 } : Vector3.Forward.Rotated(Vector3.Up, (float)(_dice.NextDouble() * Math.Tau));
+                var to = here + dir.Normalized() * 40;
+                var until = _loopWalkUntil = _clock + 20;
+                _doingWhat = $"walking away from a loop ({about})";
+                _doing = () => _clock >= until || Steer(to, 3, false);
+            }
+            return true;
+        }
+
         // ---- the main job first: a to-do step left waiting too long --------------------------------------------------
         // Vann-Tres carried the letter for Hawkwake Mine all day, every fight and herb on the way coming first. A step that's
         // been at the top of the list for twenty minutes of play is overdue: the simple brain stops picking side fights and
@@ -1958,6 +2141,9 @@ public partial class Main
             if (!int.TryParse(digits, out var n) || n < 1 || n > _menu.Count) { GD.PrintErr($"[claude] couldn't read \"{lines.FirstOrDefault()}\""); return; }
             if (lines.FirstOrDefault(l => l.StartsWith("aim:", StringComparison.OrdinalIgnoreCase)) is { } aim) _aim = aim[4..].Trim();
             var picked = _menu[n - 1];
+            if (LoopedOut(picked)) { GD.PrintErr($"[claude] Not that again yet (he went round in circles over it): {picked.Label}"); return; }
+            // Walking away from a loop: only a fight, a wound or an open window cuts across that.
+            if (_clock < _loopWalkUntil && _doing is not null && !Urgent(picked.Kind, picked.Key) && picked.Kind != "attack") return;
             // The brains work together: once one of them sets off somewhere, the others keep to that trip for a few minutes
             // (a fight, a word, a herb on the way all still come first, and the trip is taken up again after), rather than
             // turning for somewhere else of their own. Vann-Magus swam back and forth between two places for minutes, the
@@ -1989,6 +2175,7 @@ public partial class Main
             if (picked.Kind == "flee" && _inTracked) _fightFled = true;
             var (label, act) = (picked.Label, picked.Act);
             if (picked.Kind == "keep" || _doing is not null && (picked.Kind == "head" || picked.Kind == "quest" || picked.Kind == "wander" || picked.Kind == "attack" || picked.Kind == "smith" || picked.Kind == "gather" || picked.Kind == "trip" || picked.Kind == "bank" || picked.Kind == "withdraw" || picked.Kind.StartsWith("court-", StringComparison.Ordinal) && picked.Kind != "court-found") && picked.Key == _lastKey) return; // already on the way there, or at it
+            if (Circling(picked)) return;
             _since = _clock;
             _lastKey = picked.Kind is "head" or "quest" or "wander" or "flee" or "talk" or "attack" or "assault" or "pvp" or "smith" or "gather" or "trip" || picked.Kind.StartsWith("court-", StringComparison.Ordinal) ? picked.Key : "";
             _choices.Add(label);
@@ -5515,6 +5702,17 @@ public partial class Main
               run from an ordinary monster mid-fight and it becomes a new deviant. Only killing one stops it growing, and
               whatever it carried off comes back to whoever brings it down. So never flee a fight you have a decent chance
               of winning: finish it. Run only from one far above your level, or one that has beaten you twice already.
+            - Deviants hunt you, and you in particular: one that knows you (it has beaten you, you have run from it, or you
+              have hurt it) comes looking for you by name, picks up your trail when it sees you, and waits for you to leave
+              a town or the road. They also roam the land at random, each on a path of its own, so meeting one says nothing
+              about the place: the same deviant can turn up anywhere, and keeping away from where you last met it does not
+              keep you away from it. Expect them wherever you go.
+            - A town fights them with you: when a deviant comes after you in a town, its guards run straight at it, the
+              smiths, miners, hunters and other strong hands go at it too, the rest of the street throws what it can, and
+              priests and healers patch you up. A deviant seldom follows you inside the walls unless you are badly hurt or
+              it has beaten you before, and every guard near you gives it pause. So with one on your trail that you can't
+              beat alone, don't run off into the wilds: fall back to the nearest town with your health up, stand among the
+              guards, and fight it there. Killed there, it is gone for good.
             """;
 
         string CourtAsk() => "\n" + (_rank switch
@@ -6703,6 +6901,12 @@ public partial class Main
             + "ordinary monster mid-fight makes a new deviant; only killing one stops it. So never raise flee_floor or flee_floor_risky to answer crowns "
             + "lost: a bot that flees fights it could win breeds deviants. When crowns are being lost, the fix is banking them in his shop tills sooner "
             + "(put that in code_ideas); keep the flee floors where they are or lower them. "
+            + "Deviants hunt him by name and roam the land at random, so where he met one says nothing about where it will be next: never answer "
+            + "deaths or apprentices lost to a deviant with bad_spot_minutes or bad_spot_radius. A town's guards and its people fight a deviant "
+            + "beside him, so a deviant he can't beat alone is to be fought in a town, among them. "
+            + "He breaks out of loops by himself: the same thing set about more than ten times in ten minutes with nothing gained is dropped for "
+            + "ten minutes and he walks away (a 'loop' event). Many loop events about one thing are worth a code idea that names it; "
+            + "brain_every_seconds does not fix loops and has nothing to do with the backup brains' quotas. "
             + "Reply with ONLY a JSON object: {\"summary\": \"two sentences\", \"went_wrong\": [{\"what\": \"...\", \"evidence\": \"...\"}], \"tuning\": {\"knob\": number}, "
             + "\"tuning_why\": \"...\", \"tradeoff\": \"what improves and what gets riskier\", \"code_ideas\": [{\"idea\": \"...\", \"tradeoff\": \"...\"}]}";
 
@@ -6734,7 +6938,7 @@ public partial class Main
                     : $"- {m.Name} ({m.Role}): no status yet");
             var ev = ReadEvents(DateTime.Now.AddHours(-24));
             sb.AppendLine($"\nEVENTS: {(ev.Count == 0 ? "none recorded" : string.Join(", ", ev.GroupBy(e => e.Kind.Split(':')[0]).Select(g => $"{g.Count()} {g.Key}")))}");
-            foreach (var e in ev.Where(e => e.Kind is "death" or "stuck" or "apprentices" || e.Kind.StartsWith("problem", StringComparison.Ordinal) || e.Kind.StartsWith("deviant", StringComparison.Ordinal)).TakeLast(30))
+            foreach (var e in ev.Where(e => e.Kind is "death" or "stuck" or "loop" or "apprentices" || e.Kind.StartsWith("problem", StringComparison.Ordinal) || e.Kind.StartsWith("deviant", StringComparison.Ordinal)).TakeLast(30))
                 sb.AppendLine($"- {e.T:MM-dd HH:mm} {e.Text}");
             sb.AppendLine("\nHOW MOVES PAID (score change per move: levels, xp, crowns, apprentices, deaths):");
             foreach (var m in _court.Members)
