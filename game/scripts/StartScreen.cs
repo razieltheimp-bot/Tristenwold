@@ -414,6 +414,7 @@ public partial class StartScreen : CanvasLayer
         _firstPerson.SetPressedNoSignal(Player.FirstPersonWanted = _settings.GetValueOrDefault("firstPerson") == "true");
         Main.HelmEyes = _settings.GetValueOrDefault("helmEyes") == "true";
         Hud.MiniMapWanted = _settings.GetValueOrDefault("miniMap") != "false";
+        MapView.AllNames = _settings.GetValueOrDefault("mapNames") == "true";
         MapView.Off.Clear();
         foreach (var mark in _settings.GetValueOrDefault("mapOff", "").Split(',', StringSplitOptions.RemoveEmptyEntries)) MapView.Off.Add(mark);
         Main.QuickClasses = [.. _settings.GetValueOrDefault("quickClasses", "").Split(',', StringSplitOptions.RemoveEmptyEntries)];

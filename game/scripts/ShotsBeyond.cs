@@ -502,6 +502,60 @@ public partial class Shots
         GetTree().Quit();
     }
 
+    /// <summary>
+    /// --shots dir --map-names: the full map of a company that's been everywhere (every place for six kilometres
+    /// found): bare of names, with the pointer on a town, on a camp, on a heap of marks, and with every name written out.
+    /// </summary>
+    async Task MapNamesTour()
+    {
+        var (hud, w) = (main.HudNode, main.World);
+        var was = MapView.AllNames;
+        MapView.AllNames = false; // not through the switch, which would be remembered on this machine
+        var places = w.SettlementsNear(0, 0, 6000).ToList();
+        foreach (var s in places) { main.Explored.Discovered.Add(s.Id); hud.MapRevealed(main.Explored.Reveal(s.X, s.Z, 260)); }
+        foreach (var s in w.SettlementsNear(0, 0, 9000).Where(s => !main.Explored.Discovered.Contains(s.Id)).Take(12)) main.Explored.Rumored.Add(s.Id);
+        hud.ToggleMap();
+        await Frames(10);
+        var map = hud.FullMapForTest!;
+        map.MetresPerPixel = 12;
+        var p = main.PlayerNode.GlobalPosition;
+        Vector2 On(Settlement s) => new Vector2((float)s.X - p.X, (float)s.Z - p.Z) / map.MetresPerPixel + map.Size / 2;
+        bool Seen(Settlement s) => On(s) is var at && at.X > 60 && at.Y > 60 && at.X < map.Size.X - 60 && at.Y < map.Size.Y - 120;
+        map.PointerForTest = new Vector2(30, 60);
+        await Frames(30);
+        await Shot("01-map-no-names");
+        if (places.Where(s => s.IsCity && Seen(s) && s.DistanceTo(p.X, p.Z) > 300).OrderBy(s => s.DistanceTo(p.X, p.Z)).FirstOrDefault() is { } town)
+        {
+            map.PointerForTest = On(town) + new Vector2(2, 1);
+            await Frames(20);
+            await Shot("02-map-pointing-at-a-town");
+        }
+        if (places.Where(s => s.Hostile && Seen(s)).OrderBy(s => s.DistanceTo(p.X, p.Z)).FirstOrDefault() is { } camp)
+        {
+            map.PointerForTest = On(camp);
+            await Frames(20);
+            await Shot("03-map-pointing-at-a-camp");
+        }
+        if (places.Where(s => !s.IsCity && !s.Hostile && Seen(s)).OrderByDescending(s => On(s).X).FirstOrDefault() is { } far)
+        {
+            map.PointerForTest = On(far); // by the right-hand edge: the note turns back onto the map
+            await Frames(20);
+            await Shot("04-map-pointing-by-the-edge");
+        }
+        map.MetresPerPixel = 40;
+        map.PointerForTest = map.Size / 2 + new Vector2(0, 4);
+        await Frames(30);
+        await Shot("05-map-far-out-marks-heaped");
+        map.MetresPerPixel = 12;
+        MapView.AllNames = true;
+        map.PointerForTest = new Vector2(30, 60);
+        await Frames(30);
+        await Shot("06-map-all-names-as-before");
+        (MapView.AllNames, map.PointerForTest) = (was, null);
+        hud.ToggleMap();
+        GetTree().Quit();
+    }
+
     /// <summary>--shots dir --party: the company screen (P) with a mixed company: apprentices, pets and a horse, some with the hero and some left behind.</summary>
     async Task PartyTour()
     {

@@ -3933,6 +3933,27 @@ public partial class SelfTest(Main main) : Node
         Check(MapView.Off.Contains("towns"), "a sort of marker can be turned off");
         hud.SetMark("towns", true);
         Check(MapView.Off.Count == 0, "and on again");
+        // The full map's names: off it until a mark is pointed at, unless the hero asks for them all.
+        var namesWere = MapView.AllNames;
+        hud.SetAllNames(false);
+        var marks = new List<(Vector2 At, float Reach)> { (new Vector2(100, 100), 6), (new Vector2(108, 100), 3.5f), (new Vector2(400, 300), 3.5f) };
+        Check(MapView.Pointed(marks, new Vector2(101, 101)) == 0 && MapView.Pointed(marks, new Vector2(107, 100)) == 1, "the pointer on a mark picks it, and of two close together the nearer");
+        Check(MapView.Pointed(marks, new Vector2(400 + 3.5f + MapView.PointSlack - 0.5f, 300)) == 2 && MapView.Pointed(marks, new Vector2(400 + 3.5f + MapView.PointSlack + 2, 300)) == -1,
+            "a finger's width off a mark still counts, further doesn't");
+        Check(MapView.Pointed(marks, new Vector2(250, 200)) == -1 && MapView.Pointed([], new Vector2(1, 1)) == -1, "on open map, nothing is pointed at");
+        Check(MapView.Far(Vector2.Zero, new Vector2(1000, -1000)).StartsWith("1.4 km north-east", StringComparison.Ordinal) && MapView.Far(Vector2.Zero, new Vector2(0, 300)) == "300 m south of you."
+            && MapView.Far(Vector2.Zero, new Vector2(3, 4)) == "You are here.", $"the note says how far and which way ({MapView.Far(Vector2.Zero, new Vector2(1000, -1000))})");
+        var home = main.World.SettlementsNear(0, 0, 400).OrderBy(t => t.DistanceTo(0, 0)).First();
+        var note = MapView.About(home, false, null, "You rule this place.", new Vector2(0, 5000));
+        Check(note.Length >= 3 && note[0].StartsWith("A ", StringComparison.Ordinal) && note.Contains("You rule this place.") && note[^1].Contains("km north of you") && note[^1].StartsWith("Level ", StringComparison.Ordinal),
+            $"a place's note: what it is, what the hero has to do with it, the country's level and how far ({string.Join(" / ", note)})");
+        var rumour = MapView.About(home, true, null, null, Vector2.Zero);
+        Check(rumour.Length == 2 && rumour[0].StartsWith("Only heard of", StringComparison.Ordinal), "a place only heard of says no more than that and where");
+        Check(MapView.Short(new string('a', 100) + ". " + new string('b', 300)).Length == 101 && MapView.Short("Short tale.") == "Short tale." && MapView.Short(new string('c', 400)).EndsWith("...", StringComparison.Ordinal),
+            "a long story is cut to its first sentence, or to a line or two");
+        hud.SetAllNames(true);
+        Check(MapView.AllNames, "the map's switch writes every name out again");
+        hud.SetAllNames(namesWere);
         // The quick-change key: round the ways the hero knows.
         var first = p.Class.Id;
         var other = Tristinwold.Gameplay.Classes.All.First(c => c.Id != first).Id;

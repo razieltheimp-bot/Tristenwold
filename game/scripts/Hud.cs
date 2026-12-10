@@ -349,7 +349,28 @@ public partial class Hud : CanvasLayer
         _miniBox = new CheckBox { Text = "Mini map (N)", ButtonPressed = MiniMapWanted };
         _miniBox.Toggled += on => { if (on != MiniMapWanted) ToggleMiniMap(); };
         marks.AddChild(_miniBox);
+        // Names stay off the map until a mark is pointed at; this writes them all out, as the map used to be.
+        _namesBox = new CheckBox { Text = "All names", ButtonPressed = MapView.AllNames, TooltipText = "Write every name beside its mark. Without it, point at a mark (or tap it) for its name and a few lines about it." };
+        _namesBox.Toggled += SetAllNames;
         _full.AddChild(marks);
+        // In the top corner, clear of the switches and the buttons along the bottom (which fill a small screen's width).
+        _namesBox.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        (_namesBox.OffsetLeft, _namesBox.OffsetTop, _namesBox.OffsetRight, _namesBox.OffsetBottom) = (-150, 8, -16, 44);
+        _full.AddChild(_namesBox);
+    }
+
+    CheckBox? _namesBox;
+
+    /// <summary>The full map, for a picture or a test.</summary>
+    public MapView? FullMapForTest => _full;
+
+    /// <summary>Every name written out on the full map, or only the one pointed at; remembered between games.</summary>
+    public void SetAllNames(bool on)
+    {
+        MapView.AllNames = on;
+        _namesBox?.SetPressedNoSignal(on);
+        StartScreen.Remember("mapNames", on ? "true" : "false");
+        _full?.QueueRedraw();
     }
 
     readonly Dictionary<string, CheckBox> _markBoxes = [];
