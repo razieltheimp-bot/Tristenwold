@@ -64,6 +64,10 @@ public partial class SelfTest
 
         // Going round in circles: the same thing set about more than ten times in ten minutes with nothing to show for
         // it is a loop, whatever set it off (he walked up to one guard and closed his window 664,747 times in a day).
+        // A visit that came to nothing (no line said, nothing bought): the third in ten minutes, and they're left alone.
+        Check(Main.VannEmptyVisitsForTest([0, 8, 16]) == 2, $"three visits to someone with nothing said or bought, and they're left alone (visit {Main.VannEmptyVisitsForTest([0, 8, 16]) + 1})");
+        Check(Main.VannEmptyVisitsForTest([0, 400, 800, 1200]) == -1, "a visit now and then that comes to nothing is no matter");
+        Check(Main.VannEmptyVisitsForTest([0, 8, 700, 708, 716]) == 4, "and old visits don't count toward the three");
         var talk = Main.VannLoopSigForTest("talk", "Walk up to Magnus Stoneshield (town guard of Cinderhelm, 12 m) and press E to talk.", guard.Id, "")!;
         var close = Main.VannLoopSigForTest("close", "Close the window (Esc).", "", "Magnus Stoneshield")!;
         Check(talk == "talk|Magnus Stoneshield" && close == "close|Magnus Stoneshield", $"a talk and a closed window are counted by who they're with (\"{talk}\", \"{close}\")");

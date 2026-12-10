@@ -35,6 +35,18 @@ public partial class Main
         return -1;
     }
 
+    /// <summary>Visits to one person that came to nothing, at these times: which of them (from 0) had him leave them alone, or -1. For the self-test (--vannreport-only).</summary>
+    internal static int VannEmptyVisitsForTest(IEnumerable<double> at)
+    {
+        var (visits, i) = (new Dictionary<string, List<double>>(), 0);
+        foreach (var t in at)
+        {
+            if (ClaudePlayer.CameToNothing(visits, "Jorunn Kettlehammer", t)) return i;
+            i++;
+        }
+        return -1;
+    }
+
     /// <summary>What a choice counts as for the loop watch, for the self-test (--vannreport-only).</summary>
     internal static string? VannLoopSigForTest(string kind, string label, string key, string talkingTo) => ClaudePlayer.LoopSigForTest(kind, label, key, talkingTo);
 
@@ -423,6 +435,24 @@ public partial class Main
                     ("a fight cuts across the walk away", fought == 21, $"{fought} done"),
                     ("the list he's shown leaves that person out, and nobody else", offered.Count == 2 && !offered.Contains(talk), $"{offered.Count} left"),
                 };
+                // Three visits to someone with nothing said or bought, and she's left alone, whoever asks for her.
+                (_doing, _loopWalkUntil) = (null, 0);
+                var smith = new Choice("talk", "Walk up to Jorunn Kettlehammer (smith, 9 m) and press E to talk.", () => did++, "town:cinderhelm/jorunn", 9);
+                _menu = [smith];
+                NothingCame("Jorunn Kettlehammer");
+                NothingCame("Jorunn Kettlehammer");
+                var twice = _talkedOut.ContainsKey("Jorunn Kettlehammer");
+                var start = did;
+                Decide("1");
+                var third = did - start;
+                NothingCame("Jorunn Kettlehammer");
+                Decide("1");
+                results = [.. results,
+                    ("two visits that came to nothing: she's still on his list", !twice && third == 1, $"left alone {twice}, {third} done"),
+                    ("the third, and she's left alone for ten minutes", _talkedOut.ContainsKey("Jorunn Kettlehammer"), $"{_talkedOut.ContainsKey("Jorunn Kettlehammer")}"),
+                    ("and a brain asking for her from an older list is refused", did - start == 1, $"{did - start} done")];
+                _talkedOut.Remove("Jorunn Kettlehammer");
+                _emptyVisits.Clear();
                 foreach (var r in results) GD.PrintErr($"[claude] TEST loop: {(r.Ok ? "PASS" : "FAIL")} {r.What} ({r.Saw})");
                 (_menu, _doing, _loopWalkUntil) = (menu, null, 0);
                 _loops.Clear();
@@ -664,7 +694,7 @@ public partial class Main
                 }
             }
             if (P.Downed) { Release(); _doing = null; return; }
-            if (!Hud.Talking) { _myTalk = false; _made = 0; (_talkAsked, _talkQuestions) = ("", 0); }
+            if (!Hud.Talking) { _myTalk = false; _talkGot = false; _made = 0; (_talkAsked, _talkQuestions) = ("", 0); }
             else if (Hud.TalkText != _lastTalk) { _lastTalk = Hud.TalkText; Learn(Hud.TalkText + " " + string.Join(" ", Hud.Options), Hud.TalkTitle); }
             if ((int)_clock != (int)(_clock - delta))
             {
@@ -874,10 +904,10 @@ public partial class Main
                 var title = Hud.TalkTitle;
                 var open = Hud.Options.Where(o => !Leaves(o)).ToList();
                 var fresh = open.Where(o => !SaidLately(title, o)).Take(14).ToList();
-                foreach (var o in fresh) m.Add(new("click", $"Click: {o}", () => { if (!Errand(o)) _said[$"{title}|{o}"] = _clock; Hud.Choose(o); _doingWhat = $"said \"{o}\""; }, o));
+                foreach (var o in fresh) m.Add(new("click", $"Click: {o}", () => { if (!Errand(o)) _said[$"{title}|{o}"] = _clock; _talkGot = true; _emptyVisits.Remove(Whom(title)); Hud.Choose(o); _doingWhat = $"said \"{o}\""; }, o));
                 // Everything worth saying to them said lately: not back to them for ten minutes (only to say it all again).
                 var spent = open.Any(o => !Errand(o)) && !fresh.Any(o => !Errand(o));
-                m.Add(new("close", "Close the window (Esc).", () => { if (spent) _talkedOut[Whom(title)] = _clock; Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
+                m.Add(new("close", "Close the window (Esc).", () => { if (spent) _talkedOut[Whom(title)] = _clock; else if (!_talkGot) NothingCame(Whom(title)); Hud.EndTalk(); _doingWhat = "ended the conversation"; }));
                 return m;
             }
             // Indoors: the people in the room, and the way out (walk to the door and press E).
@@ -2005,6 +2035,40 @@ public partial class Main
             if (list.Count == 3) GD.PrintErr($"[claude] Third time setting off for this in four minutes, never seen through: leaving it a while ({c.Label})");
         }
 
+        // ---- a visit that came to nothing ------------------------------------------------------------------------------
+        // The loop watch stops him at the eleventh go (Vann-Tres at Jorunn Kettlehammer, eleven times in a minute, on
+        // 2026-12-10), but he still set about it: he walked up, said and bought nothing, closed the window, and walked up
+        // again. "Talked out" only ever came of saying everything, and a window of nothing but wares, or one closed with
+        // lines unsaid, never did. So: three visits to one person in ten minutes with nothing said or bought (or no
+        // window at all), and they're left alone for ten minutes like anyone he's talked out. An errand still goes to
+        // them (banking, the forge, a thing to buy): those aren't on the list of people to chat to.
+
+        /// <summary>How many visits to one person with nothing said or bought, in ten minutes, before they're left alone.</summary>
+        internal const int EmptyVisits = 3;
+        readonly Dictionary<string, List<double>> _emptyVisits = [];
+        /// <summary>Something was said or bought in the window that's open.</summary>
+        bool _talkGot;
+
+        /// <summary>One more visit to <paramref name="who"/> that came to nothing. True on the third in ten minutes; the count then starts again.</summary>
+        internal static bool CameToNothing(Dictionary<string, List<double>> visits, string who, double now)
+        {
+            var at = visits.TryGetValue(who, out var was) ? was : visits[who] = [];
+            at.RemoveAll(t => now - t >= SayAgainAfter);
+            at.Add(now);
+            if (at.Count < EmptyVisits) return false;
+            visits.Remove(who);
+            return true;
+        }
+
+        /// <summary>A visit to someone with nothing said or bought: after three, they're left alone for ten minutes.</summary>
+        void NothingCame(string who)
+        {
+            if (who.Length == 0 || !CameToNothing(_emptyVisits, who, _clock)) return;
+            _talkedOut[who] = _clock;
+            if (_heldChoice is { Kind: "talk" } held && LoopPerson(held.Label) == who) _heldChoice = null;
+            GD.PrintErr($"[claude] Three visits to {who} with nothing said or bought: leaving them alone for ten minutes.");
+        }
+
         // ---- going round in circles ---------------------------------------------------------------------------------
         // Vann-Dos walked up to one town guard and closed his window all of 2026-12-08: 664,747 moves, nothing gained.
         // Whatever sets one off, a loop looks the same from here: one thing set about more than ten times in ten minutes
@@ -2142,6 +2206,10 @@ public partial class Main
             if (lines.FirstOrDefault(l => l.StartsWith("aim:", StringComparison.OrdinalIgnoreCase)) is { } aim) _aim = aim[4..].Trim();
             var picked = _menu[n - 1];
             if (LoopedOut(picked)) { GD.PrintErr($"[claude] Not that again yet (he went round in circles over it): {picked.Label}"); return; }
+            // Someone he's leaving alone stays left alone, whichever brain asks: the local brain's pick is taken from the
+            // list it was shown, and that list can be older than the ten minutes' peace.
+            if (picked.Kind == "talk" && LoopPerson(picked.Label) is { Length: > 0 } left && _clock - _talkedOut.GetValueOrDefault(left, -1e9) < SayAgainAfter)
+            { GD.PrintErr($"[claude] Leaving {left} alone for now: {picked.Label}"); return; }
             // Walking away from a loop: only a fight, a wound or an open window cuts across that.
             if (_clock < _loopWalkUntil && _doing is not null && !Urgent(picked.Kind, picked.Key) && picked.Kind != "attack") return;
             // The brains work together: once one of them sets off somewhere, the others keep to that trip for a few minutes
@@ -3096,6 +3164,7 @@ public partial class Main
                 main.Talk(who);
                 _myTalk = Hud.Talking;
                 _doingWhat = $"talking to {who.Npc.Name}";
+                if (!Hud.Talking) NothingCame(who.Npc.Name); // nothing to say to each other: no window
                 return true;
             };
         }
