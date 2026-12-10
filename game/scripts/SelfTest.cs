@@ -3951,6 +3951,17 @@ public partial class SelfTest(Main main) : Node
         Check(rumour.Length == 2 && rumour[0].StartsWith("Only heard of", StringComparison.Ordinal), "a place only heard of says no more than that and where");
         Check(MapView.Short(new string('a', 100) + ". " + new string('b', 300)).Length == 101 && MapView.Short("Short tale.") == "Short tale." && MapView.Short(new string('c', 400)).EndsWith("...", StringComparison.Ordinal),
             "a long story is cut to its first sentence, or to a line or two");
+        // Everyone's colonies are on everyone's map: another company's shows as theirs, the hero's own stays among their own things.
+        var theirs = new Hall { Owner = "The Far Riders", Hero = "Chadan", Kind = HallKind.Colony, Name = "Chadan's Rest", X = 1500, Z = -900 };
+        main.Economy.Halls[theirs.Key] = theirs;
+        var others = main.OtherColoniesForTest;
+        Check(others.Any(c => c.Name == "Chadan's Rest" && c.X == 1500 && c.Whose == "Chadan's colony (The Far Riders).") && !main.BelongingsForTest.Any(b => b.Name == "Chadan's Rest"),
+            $"another company's colony is on the map as theirs ({string.Join(", ", others.Select(c => c.Whose))})");
+        Check(!others.Any(c => main.Economy.ColoniesOf(p.Company).Any(h => h.Name == c.Name && h.X == c.X)) && MapView.Marks.Any(m => m.Id == "colonies"),
+            "the hero's own colonies aren't among them, and the map has a switch for them");
+        Check(Main.ColonyWhose("", "The Far Riders") == "A colony of The Far Riders." && Main.ColonyWhose("Chadan", "Chadan") == "Chadan's colony.", "whose it is reads right with only a company, or a hero alone");
+        main.Economy.Halls.Remove(theirs.Key);
+        Check(!main.OtherColoniesForTest.Any(c => c.Name == "Chadan's Rest"), "and it's off the map when it's gone");
         hud.SetAllNames(true);
         Check(MapView.AllNames, "the map's switch writes every name out again");
         hud.SetAllNames(namesWere);

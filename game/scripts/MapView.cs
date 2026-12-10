@@ -20,6 +20,8 @@ public partial class MapView : Control
     public Func<IEnumerable<(double X, double Z, string Name)>> Lairs { get; init; } = () => [];
     /// <summary>The hero's own things left about the world (a colony, a ship, a wagon, a skyboat), so they're never lost: kind is "colony", "ship", "wagon" or "skyboat".</summary>
     public Func<IEnumerable<(double X, double Z, string Name, string Kind)>> Belongings { get; init; } = () => [];
+    /// <summary>Every other company's colonies, with a line on whose each is: on everyone's map, been there or not.</summary>
+    public Func<IEnumerable<(double X, double Z, string Name, string Whose)>> Colonies { get; set; } = () => [];
     /// <summary>The places the hero's councils have to do with: one they rule ("rule", gold), sit on ("seat", green), or hold over another ("held", red).</summary>
     public Func<IEnumerable<(double X, double Z, string Kind)>> Holdings { get; set; } = () => [];
     public bool Mini { get; init; }
@@ -29,7 +31,7 @@ public partial class MapView : Control
     /// villages, the ways down into dungeons, lairs and camps, where their quests point, their own things, and the
     /// rings round the places their councils have to do with.
     /// </summary>
-    public static readonly (string Id, string Name)[] Marks = [("towns", "Towns"), ("dungeons", "Dungeons"), ("lairs", "Lairs and camps"), ("quests", "Quests"), ("mine", "Your things"), ("councils", "Councils")];
+    public static readonly (string Id, string Name)[] Marks = [("towns", "Towns"), ("dungeons", "Dungeons"), ("lairs", "Lairs and camps"), ("quests", "Quests"), ("mine", "Your things"), ("colonies", "Other colonies"), ("councils", "Councils")];
     public static readonly HashSet<string> Off = [];
     static bool Shows(string mark) => !Off.Contains(mark);
     /// <summary>The plan of whatever the hero is inside (the mine, a ship), drawn in place of the world while they are; null out of doors.</summary>
@@ -286,6 +288,20 @@ public partial class MapView : Control
             if (Mini) continue;
             if (AllNames) DrawString(font, p + new Vector2(7, 4), name, HorizontalAlignment.Left, -1, 11, lair);
             _pins.Add(new Pin(p, 6, name, lair, ["A lair or camp your company has found.", $"{Country(x, z)} {Far(you, new Vector2((float)x, (float)z))}"]));
+        }
+
+        // Everyone else's colonies: a house like your own, in another colour, whether you've been that way or not.
+        foreach (var (x, z, name, whose) in Shows("colonies") ? Colonies() : [])
+        {
+            var p = ToScreen(x, z);
+            if (p.X < -10 || p.Y < -10 || p.X > size.X + 10 || p.Y > size.Y + 10) continue;
+            var theirs = new Color("#8fe0e0");
+            DrawCircle(p, 8, new Color(0, 0, 0, 0.55f));
+            DrawRect(new Rect2(p + new Vector2(-4, -1), new Vector2(8, 5)), theirs);
+            DrawColoredPolygon([p + new Vector2(-5.5f, -1), p + new Vector2(0, -6), p + new Vector2(5.5f, -1)], theirs);
+            if (Mini) continue;
+            if (AllNames) DrawString(font, p + new Vector2(10, 4), name, HorizontalAlignment.Left, -1, 12, theirs);
+            _pins.Add(new Pin(p, 8, name, theirs, [whose, $"{Country(x, z)} {Far(you, new Vector2((float)x, (float)z))}"]));
         }
 
         // Your own things, wherever you left them: pinned to the edge, pointing the way, when they're off the map.

@@ -503,6 +503,50 @@ public partial class Shots
     }
 
     /// <summary>
+    /// --shots dir --dragon-neck: a dragon knight's young green dragon standing by the hero, bare and then in a helm and
+    /// barding, seen from each side with the hero in front of it, beside it and behind it.
+    /// </summary>
+    async Task DragonNeckTour()
+    {
+        var p = main.PlayerNode;
+        p.Frozen = true;
+        var cam = new Camera3D { Far = 2000, Fov = 40 };
+        main.AddChild(cam);
+        var hero = Poise.Hero;
+        var mark = new Node3D();
+        main.AddChild(mark);
+        // A green dragon facing north on the harbour stones, held clear of the crowd; what it looks at is a mark put where a hero would stand.
+        var at = City.PlayerStart + new Vector3(0, 0, 6);
+        at = at with { Y = City.FloorAt(at) };
+        var n = 0;
+        foreach (var (tag, where) in new (string, Vector3?)[] { ("1-nobody-near", null), ("2-hero-in-front", new Vector3(0, 0, -5.5f)), ("3-hero-at-its-right", new Vector3(5, 0, -1.5f)), ("4-hero-front-left", new Vector3(-4, 0, -4)), ("5-hero-close-under-its-chin", new Vector3(0.6f, 0, -2.6f)) })
+        {
+            var body = Body.For("dragon_green");
+            main.AddChild(body);
+            body.GlobalPosition = at;
+            Poise.Hero = where is null ? null : mark;
+            if (where is { } off) mark.GlobalPosition = at + off;
+            p.GlobalPosition = at + new Vector3(0, 0, 40);
+            await Frames(140);
+            var head = body.GlobalPosition + new Vector3(0, 3.0f, -1.6f);
+            foreach (var (view, eye) in new[] { ("from-its-right", new Vector3(8, 0.3f, -0.3f)), ("from-the-front", new Vector3(2, 0.2f, -8)), ("from-behind", new Vector3(-2.5f, 1.5f, 8)) })
+            {
+                cam.GlobalPosition = head + eye;
+                cam.LookAt(head - Vector3.Up * 0.5f, Vector3.Up);
+                cam.MakeCurrent();
+                await Frames(6);
+                await Shot($"neck-{tag}-{view}");
+                n++;
+            }
+            body.QueueFree();
+            await Frames(4);
+        }
+        Poise.Hero = hero;
+        GD.Print($"NECK {n} pictures");
+        GetTree().Quit();
+    }
+
+    /// <summary>
     /// --shots dir --map-names: the full map of a company that's been everywhere (every place for six kilometres
     /// found): bare of names, with the pointer on a town, on a camp, on a heap of marks, and with every name written out.
     /// </summary>
@@ -542,6 +586,14 @@ public partial class Shots
             await Frames(20);
             await Shot("04-map-pointing-by-the-edge");
         }
+        // Two other companies' colonies, one on country nobody here has seen.
+        var here = new Tristinwold.Gameplay.Hall { Owner = "The Far Riders", Hero = "Chadan", Kind = Tristinwold.Gameplay.HallKind.Colony, Name = "Chadan's Rest", X = p.X - 2600, Z = p.Z + 900 };
+        var there = new Tristinwold.Gameplay.Hall { Owner = "Vann-Uno", Hero = "Vann", Kind = Tristinwold.Gameplay.HallKind.Colony, Name = "Vann's Landing", X = p.X + 1700, Z = p.Z + 2300, Number = 2 };
+        main.Economy.Halls[here.Key] = here;
+        main.Economy.Halls[there.Key] = there;
+        map.PointerForTest = new Vector2((float)here.X - p.X, (float)here.Z - p.Z) / map.MetresPerPixel + map.Size / 2;
+        await Frames(20);
+        await Shot("04b-map-another-companys-colony");
         map.MetresPerPixel = 40;
         map.PointerForTest = map.Size / 2 + new Vector2(0, 4);
         await Frames(30);
@@ -552,6 +604,8 @@ public partial class Shots
         await Frames(30);
         await Shot("06-map-all-names-as-before");
         (MapView.AllNames, map.PointerForTest) = (was, null);
+        main.Economy.Halls.Remove(here.Key);
+        main.Economy.Halls.Remove(there.Key);
         hud.ToggleMap();
         GetTree().Quit();
     }

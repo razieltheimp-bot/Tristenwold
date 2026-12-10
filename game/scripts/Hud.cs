@@ -310,6 +310,13 @@ public partial class Hud : CanvasLayer
         if (_full is not null) _full.Holdings = holdings;
     }
 
+    /// <summary>Every other company's colonies, on both maps.</summary>
+    public void MapColonies(Func<IEnumerable<(double X, double Z, string Name, string Whose)>> colonies)
+    {
+        if (_mini is not null) _mini.Colonies = colonies;
+        if (_full is not null) _full.Colonies = colonies;
+    }
+
     public void AttachMap(WorldGen world, ExploredMap explored, Func<Vector3> player, Func<Vector3> facing, Func<IEnumerable<(double X, double Z)>> goals,
         Func<IEnumerable<(double X, double Z, string Name)>>? lairs = null, Func<StructureChart?>? structure = null, Func<IEnumerable<(double X, double Z, string Name, string Kind)>>? belongings = null)
     {
@@ -348,7 +355,6 @@ public partial class Hud : CanvasLayer
         }
         _miniBox = new CheckBox { Text = "Mini map (N)", ButtonPressed = MiniMapWanted };
         _miniBox.Toggled += on => { if (on != MiniMapWanted) ToggleMiniMap(); };
-        marks.AddChild(_miniBox);
         // Names stay off the map until a mark is pointed at; this writes them all out, as the map used to be.
         _namesBox = new CheckBox { Text = "All names", ButtonPressed = MapView.AllNames, TooltipText = "Write every name beside its mark. Without it, point at a mark (or tap it) for its name and a few lines about it." };
         _namesBox.Toggled += SetAllNames;
@@ -357,6 +363,10 @@ public partial class Hud : CanvasLayer
         _namesBox.SetAnchorsPreset(Control.LayoutPreset.TopRight);
         (_namesBox.OffsetLeft, _namesBox.OffsetTop, _namesBox.OffsetRight, _namesBox.OffsetBottom) = (-150, 8, -16, 44);
         _full.AddChild(_namesBox);
+        // The mini map's switch beside it: the row along the bottom is full of the sorts of marker.
+        _miniBox.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        (_miniBox.OffsetLeft, _miniBox.OffsetTop, _miniBox.OffsetRight, _miniBox.OffsetBottom) = (-320, 8, -160, 44);
+        _full.AddChild(_miniBox);
     }
 
     CheckBox? _namesBox;

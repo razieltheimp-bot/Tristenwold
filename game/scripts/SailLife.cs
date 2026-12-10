@@ -52,6 +52,18 @@ public partial class Main
     /// <summary>For the self-test.</summary>
     public IReadOnlyList<(double X, double Z, string Name, string Kind)> BelongingsForTest => [.. Belongings()];
 
+    /// <summary>Every colony that isn't the hero's own, for everyone's map: where it is, its name, and whose it is.</summary>
+    IEnumerable<(double X, double Z, string Name, string Whose)> OtherColonies() =>
+        _city.Halls.Values.Where(h => h.Kind == HallKind.Colony && h.Owner != _player.Company).OrderBy(h => h.Name, StringComparer.Ordinal)
+            .Select(h => (h.X, h.Z, h.Name, ColonyWhose(h.Hero, h.Owner)));
+
+    /// <summary>"Chadan's colony (the Far Riders)."</summary>
+    internal static string ColonyWhose(string hero, string company) =>
+        hero.Length == 0 ? $"A colony of {company}." : company.Length == 0 || company == hero ? $"{hero}'s colony." : $"{hero}'s colony ({company}).";
+
+    /// <summary>For the self-test.</summary>
+    public IReadOnlyList<(double X, double Z, string Name, string Whose)> OtherColoniesForTest => [.. OtherColonies()];
+
     /// <summary>The hero's ship drawn where they left her, when they're near.</summary>
     void TendVessel()
     {

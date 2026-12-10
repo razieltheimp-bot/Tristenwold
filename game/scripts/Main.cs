@@ -470,6 +470,7 @@ public partial class Main : Node3D
             () => _cave?.Chart(_player), // inside something, the map is its plan
             Belongings);
         _hud.MapHoldings(Holdings);
+        _hud.MapColonies(OtherColonies);
 
         _tracker = new EncounterTracker(
             (area, enemies) => _client?.Send(new EncounterStarted(area, enemies, _player.Hero.Level)),
