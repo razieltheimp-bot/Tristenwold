@@ -68,6 +68,28 @@ public partial class SelfTest
         Check(Main.VannEmptyVisitsForTest([0, 8, 16]) == 2, $"three visits to someone with nothing said or bought, and they're left alone (visit {Main.VannEmptyVisitsForTest([0, 8, 16]) + 1})");
         Check(Main.VannEmptyVisitsForTest([0, 400, 800, 1200]) == -1, "a visit now and then that comes to nothing is no matter");
         Check(Main.VannEmptyVisitsForTest([0, 8, 700, 708, 716]) == 4, "and old visits don't count toward the three");
+        // Brain use, a day at a time: what each game counted adds up, and the daily review prints it.
+        var caps = new Dictionary<string, int> { ["Groq"] = 100 };
+        var (use, kept) = Main.VannBrainUseForTest(
+        [
+            ("2026-12-10", "Vann-Magus", new() { ["top|Vann-Magus"] = 100, ["local|Vann-Magus"] = 300, ["local-used|Vann-Magus"] = 240, ["local-up|Vann-Magus"] = 30, ["backup|Groq"] = 30 }, 40, 60, "", ""),
+            ("2026-12-10", "Vann-Magus", new() { ["top|Vann-Magus"] = 20, ["top-busy|Vann-Magus"] = 3, ["backup|Cerebras"] = 4, ["backup-busy|Cerebras"] = 1 }, 58, 60, "11:02", ""),
+            ("2026-12-10", "Vann-Uno", new() { ["top|Vann-Uno"] = 292, ["top-failed|Vann-Uno"] = 1, ["backup|Groq"] = 7 }, 60, 60, "14:10", "14:05"),
+            ("2026-12-10", "Vann-Magus", new(), 58, 60, "15:30", "16:00"),
+        ], "2026-12-10", caps);
+        Check(use.Contains("Top brain: 412 calls (Vann-Uno 292, Vann-Magus 120); told to wait 3 times; failed once; its daily allowance was used up at 14:05."),
+            $"the top brain's calls add up across the court, with its waits, its failures and when its allowance ran out ({use.Split((char)10).ElementAtOrDefault(1)})");
+        Check(use.Contains("Thinking time: Vann-Magus 58 of 60 min (spent at 11:02); Vann-Uno 60 of 60 min (spent at 14:10)."),
+            $"each one's thinking minutes, and the first time they ran out ({use.Split((char)10).ElementAtOrDefault(2)})");
+        Check(use.Contains("Local brain: asked 300 times, 240 of its answers used; 30 questions sent up to a bigger brain."), $"the local brain's questions ({use.Split((char)10).ElementAtOrDefault(3)})");
+        Check(use.Contains("Backup brains: Groq 37 of 100; Cerebras 4 (told to wait once)."), $"the backup brains, most used first, against their allowance where it's known ({use.Split((char)10).LastOrDefault()})");
+        var (none, _) = Main.VannBrainUseForTest([], "2026-12-09", caps);
+        Check(none == "2026-12-09: no counts kept.", $"a day nothing was counted says so ({none})");
+        var (idle, _) = Main.VannBrainUseForTest([("2026-12-10", "Vann-Dos", new(), 12, 60, "", "")], "2026-12-10", caps);
+        Check(idle.Contains("Top brain: 0 calls; its daily allowance was not used up.") && idle.Contains("Local brain: not asked.") && idle.Contains("Backup brains: not called."),
+            "a day of the simple brain alone reads as that");
+        var (_, days) = Main.VannBrainUseForTest(Enumerable.Range(1, 14).Select(i => ($"2026-12-{i:00}", "Vann-Dos", new Dictionary<string, int> { ["top|Vann-Dos"] = i }, 1.0, 60.0, "", "")), "2026-12-14", caps);
+        Check(days == 9, $"nine days are kept, the newest ({days})");
         var talk = Main.VannLoopSigForTest("talk", "Walk up to Magnus Stoneshield (town guard of Cinderhelm, 12 m) and press E to talk.", guard.Id, "")!;
         var close = Main.VannLoopSigForTest("close", "Close the window (Esc).", "", "Magnus Stoneshield")!;
         Check(talk == "talk|Magnus Stoneshield" && close == "close|Magnus Stoneshield", $"a talk and a closed window are counted by who they're with (\"{talk}\", \"{close}\")");
