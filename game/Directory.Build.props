@@ -7,4 +7,8 @@
   <ItemGroup Condition="'$(TRISTINWOLD_CLAUDE)' == '1'">
     <PackageReference Include="Anthropic" Version="13.3.0" />
   </ItemGroup>
+  <!-- His guide rides inside his game: the server's court folder is set up by hand and only the game is ever updated. -->
+  <ItemGroup Condition="'$(TRISTINWOLD_CLAUDE)' == '1'">
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\tools\vann\court\brain\knowledge\VANNS_GUIDE.md" LogicalName="VannKnowledge.VANNS_GUIDE.md" />
+  </ItemGroup>
 </Project>

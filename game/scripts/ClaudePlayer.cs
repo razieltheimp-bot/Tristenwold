@@ -61,6 +61,9 @@ public partial class Main
     /// <summary>The notes that ride in a brain's prompt, whole files only, for the self-test (--vannreport-only).</summary>
     internal static string VannWholeNotesForTest(IEnumerable<string> files, int max) => ClaudePlayer.WholeNotes(files, max);
 
+    /// <summary>A notes folder's files with the notes that ride inside the game, for the self-test (--vannreport-only).</summary>
+    internal static string VannNotesWithShippedForTest(string folder, int max) => ClaudePlayer.WholeNotes(folder, max);
+
     /// <summary>What a choice counts as for the loop watch, for the self-test (--vannreport-only).</summary>
     internal static string? VannLoopSigForTest(string kind, string label, string key, string talkingTo) => ClaudePlayer.LoopSigForTest(kind, label, key, talkingTo);
 
@@ -1516,8 +1519,30 @@ public partial class Main
         /// that doesn't fit is left out, not cut off mid-sentence (the small local brain has room for the short notes
         /// and not for the guide; the bigger brains take them all). A first file too long by itself is cut to fit.
         /// </summary>
-        internal static string WholeNotes(string folder, int max) =>
-            WholeNotes(System.IO.Directory.GetFiles(folder, "*.md").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(System.IO.File.ReadAllText), max);
+        internal static string WholeNotes(string folder, int max) => WholeNotes(NoteTexts(folder), max);
+
+        const string ShippedNotes = "VannKnowledge.";
+
+        /// <summary>
+        /// The notes folder's files, in name order, with the notes that ride inside the game itself (his guide). The
+        /// server's court folder is set up by hand and only the game is ever updated, so what he must have travels in
+        /// the game; where the folder has a file of the same name, the game's is the newer and is the one read.
+        /// </summary>
+        static List<string> NoteTexts(string folder)
+        {
+            var notes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (System.IO.Directory.Exists(folder))
+                foreach (var f in System.IO.Directory.GetFiles(folder, "*.md")) notes[System.IO.Path.GetFileName(f)] = System.IO.File.ReadAllText(f);
+            var game = typeof(Main).Assembly;
+            foreach (var res in game.GetManifestResourceNames().Where(n => n.StartsWith(ShippedNotes, StringComparison.Ordinal)))
+            {
+                using var s = game.GetManifestResourceStream(res);
+                if (s is null) continue;
+                using var r = new System.IO.StreamReader(s);
+                notes[res[ShippedNotes.Length..]] = r.ReadToEnd();
+            }
+            return [.. notes.Values];
+        }
 
         internal static string WholeNotes(IEnumerable<string> files, int max)
         {
@@ -1537,7 +1562,7 @@ public partial class Main
         {
             var dir = Game._args.GetValueOrDefault("brain", "");
             var folder = System.IO.Path.Combine(dir, "knowledge");
-            if (dir.Length == 0 || !System.IO.Directory.Exists(folder)) return "";
+            if (dir.Length == 0) return "";
             try
             {
                 var text = WholeNotes(folder, 16000).Trim();
@@ -4704,7 +4729,7 @@ public partial class Main
                 var persona = System.IO.Path.Combine(dir, "persona.txt");
                 var sb = new StringBuilder(System.IO.File.Exists(persona) ? System.IO.File.ReadAllText(persona) : "Answer with the number of your choice.");
                 var knowledge = System.IO.Path.Combine(dir, "knowledge");
-                var text = System.IO.Directory.Exists(knowledge) ? WholeNotes(knowledge, cfg.KnowledgeMaxChars) : "";
+                var text = WholeNotes(knowledge, cfg.KnowledgeMaxChars);
                 // Outside Vann's court (Ashgrip): the brain knows everything his Gemini brain does (the newcomer's rules and
                 // controls, the game's site and story, his own character sheet), then anything added to knowledge\.
                 var known = Court is null ? Rules + (text.Trim().Length > 0 ? "\n\n" + text : "") : text;
@@ -5190,6 +5215,7 @@ public partial class Main
                     _court = keep;
                     TendSeat();
                     RaiseLieutenants();
+                    RaiseWhenGrown();
                 }
                 TendPosts();
             }
@@ -5379,6 +5405,33 @@ public partial class Main
             });
             _lastRaise = _clock;
             GD.PrintErr($"[vann] Vann raises {NameFor(n)}, a {LieutenantClasses[n - 1]}, his lieutenant.");
+            WriteCourt();
+        }
+
+        /// <summary>
+        /// Once every one of the court is above level 15 (Vann included), he raises another, and again when that one
+        /// has grown, until the court is full (most_pcs). By rule, not by his brain's asking: it could always ask for
+        /// an agent and didn't. The new one is a lieutenant of a class the court hasn't got. A level is what each one's
+        /// own game last wrote down; one never played has none, so the next waits for it to grow.
+        /// </summary>
+        void RaiseWhenGrown()
+        {
+            if (!MayRaise || _rank != CourtRank.Lord) return;
+            var raised = _court.Members.Count(m => m.Role != "lord");
+            if (raised < 3 || _clock - _lastRaise < RaiseGap) return;
+            var levels = _court.Members.Select(m => m.Name == Me ? P.Hero.Level : _statuses.GetValueOrDefault(m.Name)?.Level).ToList();
+            if (!Tristinwold.Shared.VannCourtGrowth.RaiseAnother(levels, MostPcs)) return;
+            var n = raised + 1;
+            var cls = Tristinwold.Shared.VannCourtGrowth.NextClass(_court.Members.Select(m => m.Class), [.. Classes.All.Select(c => c.Id)]);
+            var name = NameFor(n);
+            _court.Members.Add(new Member
+            {
+                Name = name, Class = cls, Role = "lieutenant", Raised = Today,
+                Purpose = "a lieutenant raised once the whole court had grown past level 15: grows strong, takes on apprentices, and widens what the court holds",
+            });
+            _lastRaise = _clock;
+            GD.PrintErr($"[vann] Every one of the court is above level {Tristinwold.Shared.VannCourtGrowth.GrownAbove}: Vann raises {name}, a {cls}, his lieutenant ({_court.Members.Count} of {MostPcs}).");
+            Event("court", $"Every one of Vann's court was above level {Tristinwold.Shared.VannCourtGrowth.GrownAbove}, so Vann raised another: {name}, a {cls} ({_court.Members.Count} of {MostPcs}).", true);
             WriteCourt();
         }
 

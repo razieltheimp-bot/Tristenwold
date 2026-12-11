@@ -103,6 +103,17 @@ public partial class SelfTest
         Check(small.Contains("# Controls") && small.Contains("# Court") && !small.Contains("# Guide") && big.Contains("# Guide") && big.TrimEnd().EndsWith(new string('g', 50)),
             $"a brain's notes are whole files: the small brain's leave the long guide out, the big brains' carry all of it ({small.Length} and {big.Length} characters)");
         Check(Main.VannWholeNotesForTest([guide], 3800).Length == 3800, "one file too long by itself is cut to fit, rather than nothing being known");
+        // His guide rides inside the game: a court folder that has never been given it (the server's) still reads it.
+        var bare = System.IO.Path.Combine(OS.GetUserDataDir(), "vann-notes-test");
+        System.IO.Directory.CreateDirectory(bare);
+        foreach (var old in System.IO.Directory.GetFiles(bare)) System.IO.File.Delete(old);
+        System.IO.File.WriteAllText(System.IO.Path.Combine(bare, "CONTROLS.md"), "# Controls\nWASD.");
+        System.IO.File.WriteAllText(System.IO.Path.Combine(bare, "VANNS_GUIDE.md"), "# An old guide left in the folder");
+        var carried = Main.VannNotesWithShippedForTest(bare, 16000);
+        var none2 = Main.VannNotesWithShippedForTest(System.IO.Path.Combine(bare, "not-there"), 16000);
+        Check(carried.Contains("# Controls") && carried.Contains("Turlin") && carried.Contains("skyboat", StringComparison.OrdinalIgnoreCase) && !carried.Contains("An old guide") && none2.Contains("Turlin"),
+            $"his guide comes inside the game, and is read over an older copy in the folder or with no folder at all ({carried.Length} and {none2.Length} characters)");
+        System.IO.Directory.Delete(bare, true);
         var (none, _) = Main.VannBrainUseForTest([], "2026-12-09", caps);
         Check(none == "2026-12-09: no counts kept.", $"a day nothing was counted says so ({none})");
         var (idle, _) = Main.VannBrainUseForTest([("2026-12-10", "Vann-Dos", new(), 12, 60, "", "")], "2026-12-10", caps);
