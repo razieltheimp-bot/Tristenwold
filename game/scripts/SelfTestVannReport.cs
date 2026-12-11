@@ -113,6 +113,21 @@ public partial class SelfTest
         var none2 = Main.VannNotesWithShippedForTest(System.IO.Path.Combine(bare, "not-there"), 16000);
         Check(carried.Contains("# Controls") && carried.Contains("Turlin") && carried.Contains("skyboat", StringComparison.OrdinalIgnoreCase) && !carried.Contains("An old guide") && none2.Contains("Turlin"),
             $"his guide comes inside the game, and is read over an older copy in the folder or with no folder at all ({carried.Length} and {none2.Length} characters)");
+        // A character Vann made himself wears the body and element he chose, over the look the launcher gives the whole
+        // court; the ones he never chose for keep the launcher's.
+        var chosen = Tristinwold.Shared.VannCourtGrowth.Design(new Dictionary<string, string> { ["class"] = "Scribe", ["people"] = "Elf", ["sex"] = "Female", ["hair"] = "White", ["element"] = "Frost" })!;
+        System.IO.File.WriteAllText(System.IO.Path.Combine(bare, "court.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Members = new object[]
+            {
+                new { Name = "Vann-Uno", Class = "Paladin", Role = "lieutenant" },
+                new { Name = "Vann-Cuatro", chosen.Class, Role = "lieutenant", chosen.Look, chosen.Element, Own = true },
+            },
+        }));
+        var (hisBody, hisElement) = Main.VannCourtLookForTest(bare, "Vann-Cuatro", "race=human;sex=Male");
+        var (oldBody, oldElement) = Main.VannCourtLookForTest(bare, "Vann-Uno", "race=human;sex=Male");
+        Check(Tristinwold.Gameplay.Avatar.Parse(hisBody, "Scribe") is { Race: "elf", Sex: "Female", Hair: "White" } && hisElement == "Frost" && oldBody == "race=human;sex=Male" && oldElement == "",
+            $"a character Vann made himself starts in the body and element he chose; the others keep the court's look ({Tristinwold.Shared.VannCourtGrowth.BodySaid(hisBody, "Scribe")}, {hisElement})");
         System.IO.Directory.Delete(bare, true);
         var (none, _) = Main.VannBrainUseForTest([], "2026-12-09", caps);
         Check(none == "2026-12-09: no counts kept.", $"a day nothing was counted says so ({none})");

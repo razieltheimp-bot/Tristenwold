@@ -1353,6 +1353,9 @@ public partial class Main : Node3D
         // Passwords can come in the environment instead, so they don't show in the list of running programs.
         foreach (var (key, name) in new[] { ("secret", "TRISTINWOLD_SECRET"), ("password", "TRISTINWOLD_SERVER_PASSWORD") })
             if (!_args.ContainsKey(key) && System.Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) _args[key] = value;
+#if CLAUDE_PLAYER
+        ClaudePlayer.CourtLook(_args); // a court character Vann made himself wears the body he chose
+#endif
         // A bot on the server's own machine (Vann's court) joins it there, not out through Cloudflare and back in: every
         // request through Cloudflare counts against the server's daily allowance, and a bot syncing all day spent it alone.
         if (_args.ContainsKey("claude") && _args.TryGetValue("server", out var server) && server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)

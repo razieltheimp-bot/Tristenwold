@@ -64,6 +64,14 @@ public partial class Main
     /// <summary>A notes folder's files with the notes that ride inside the game, for the self-test (--vannreport-only).</summary>
     internal static string VannNotesWithShippedForTest(string folder, int max) => ClaudePlayer.WholeNotes(folder, max);
 
+    /// <summary>The body and element a court character starts with, by the court's file, for the self-test (--vannreport-only).</summary>
+    internal static (string Avatar, string Element) VannCourtLookForTest(string court, string name, string launcherLook)
+    {
+        var args = new Dictionary<string, string> { ["vann"] = "lieutenant", ["court"] = court, ["company"] = name, ["avatar"] = launcherLook };
+        ClaudePlayer.CourtLook(args);
+        return (args["avatar"], args.GetValueOrDefault("element", ""));
+    }
+
     /// <summary>What a choice counts as for the loop watch, for the self-test (--vannreport-only).</summary>
     internal static string? VannLoopSigForTest(string kind, string label, string key, string talkingTo) => ClaudePlayer.LoopSigForTest(kind, label, key, talkingTo);
 
@@ -1845,13 +1853,13 @@ public partial class Main
             {
                 systemInstruction = new { parts = new[] { new { text = Rules } } },
                 contents = new[] { new { role = "user", parts = new[] { new { text = context.ToString() } } } },
-                generationConfig = new { maxOutputTokens = Court is null ? 1500 : 2200, temperature = 0.7, responseMimeType = "application/json", thinkingConfig = new { thinkingLevel = "low" } },
+                generationConfig = new { maxOutputTokens = Court is null ? 1500 : NewCharacterDue ? 3200 : 2200, temperature = 0.7, responseMimeType = "application/json", thinkingConfig = new { thinkingLevel = "low" } },
             });
             try
             {
                 var text = "";
                 if (backupOnly) { }
-                else if (TopUrl.Length > 0) text = await TopRaw(model, Rules, context.ToString(), Court is null ? 1500 : 2200) ?? "";
+                else if (TopUrl.Length > 0) text = await TopRaw(model, Rules, context.ToString(), Court is null ? 1500 : NewCharacterDue ? 3200 : 2200) ?? "";
                 else
                 {
                     using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
@@ -1873,7 +1881,7 @@ public partial class Main
                     }
                 }
                 // Gemini busy, failing or out of time: the backup brain (backup-brain.txt) writes them instead.
-                if (text.Trim().Length == 0 && await Backup(Rules + "\nReply with the JSON object only, no other text.", context.ToString(), Court is null ? 1500 : 2200) is { Length: > 0 } spare)
+                if (text.Trim().Length == 0 && await Backup(Rules + "\nReply with the JSON object only, no other text.", context.ToString(), Court is null ? 1500 : NewCharacterDue ? 3200 : 2200) is { Length: > 0 } spare)
                 {
                     text = spare;
                     GD.PrintErr($"[claude] The backup brain ({BackupName}) wrote the standing orders.");
@@ -3407,6 +3415,18 @@ public partial class Main
             public string Role { get; set; } = "agent";
             public string Purpose { get; set; } = "";
             public string Raised { get; set; } = "";
+            /// <summary>The body Vann chose for it ("race=elf;sex=Female;..."); empty for the court's own look (the launcher's).</summary>
+            public string Look { get; set; } = "";
+            /// <summary>The element Vann chose for it; empty for the game's own.</summary>
+            public string Element { get; set; } = "";
+            /// <summary>His reasons, in his words, for the class, the body and the element.</summary>
+            public string WhyClass { get; set; } = "";
+            public string WhyBody { get; set; } = "";
+            public string WhyElement { get; set; } = "";
+            /// <summary>Made by the rule because he gave no choice of his own.</summary>
+            public bool ByRule { get; set; }
+            /// <summary>A character of his own making (class, body and purpose his), not one of the first three or an agent sent to a task.</summary>
+            public bool Own { get; set; }
         }
 
         sealed class CourtFile
@@ -4661,6 +4681,12 @@ public partial class Main
             }
         }
 
+        /// <summary>This character in the court's file.</summary>
+        Member? Mine => _court.Members.FirstOrDefault(m => m.Name.Equals(Me, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>For a character Vann made himself: what he made it for, in his words.</summary>
+        string OwnLine => Mine is { Own: true, Purpose.Length: > 0 } m ? $"\nVann made you himself, as a player makes a character, and plays you himself. What he made you for, in his own words: {m.Purpose}\n" : "";
+
         void StartCourt()
         {
             var role = Game._args.GetValueOrDefault("vann", "");
@@ -4681,13 +4707,13 @@ public partial class Main
                 _aim = _rank switch
                 {
                     CourtRank.Lord => _court.Seat.Length > 0 ? LordHeldAim : LordFirstAim,
-                    CourtRank.Lieutenant => "Grow strong, take on apprentices, and join Vann at his colony.",
+                    CourtRank.Lieutenant => Mine is { Own: true, Purpose.Length: > 0 } own ? own.Purpose : "Grow strong, take on apprentices, and join Vann at his colony.",
                     _ => "Find the other players, win their trust, and keep them apart.",
                 };
             }
             _mischief = _rank == CourtRank.Agent ? 0.05 : 0.15;
             Game.Received += Overheard;
-            GD.PrintErr($"[vann] {Me} plays as {(_rank == CourtRank.Lord ? "Vann himself" : _rank == CourtRank.Lieutenant ? "one of Vann's three lieutenants" : "one of Vann's agents")}. Court: {_courtDir}");
+            GD.PrintErr($"[vann] {Me} plays as {(_rank == CourtRank.Lord ? "Vann himself" : _rank == CourtRank.Lieutenant ? Mine is { Own: true } ? "a character of Vann's own making" : "one of Vann's three lieutenants" : "one of Vann's agents")}. Court: {_courtDir}");
         }
 
         // ---- Vann's own brain: a small local model between Gemini and the simple brain -------------------------------
@@ -5215,7 +5241,6 @@ public partial class Main
                     _court = keep;
                     TendSeat();
                     RaiseLieutenants();
-                    RaiseWhenGrown();
                 }
                 TendPosts();
             }
@@ -5409,47 +5434,100 @@ public partial class Main
         }
 
         /// <summary>
-        /// Once every one of the court is above level 15 (Vann included), he raises another, and again when that one
-        /// has grown, until the court is full (most_pcs). By rule, not by his brain's asking: it could always ask for
-        /// an agent and didn't. The new one is a lieutenant of a class the court hasn't got. A level is what each one's
-        /// own game last wrote down; one never played has none, so the next waits for it to grow.
+        /// Another character is due: every one of the court is above level 15 (Vann included) and the court has room
+        /// (most_pcs). A level is what each one's own game last wrote down; one never played has none, so the next
+        /// waits for it to grow. While one is due, Vann is asked to make it himself (see <see cref="NewCharacterAsk"/>).
         /// </summary>
-        void RaiseWhenGrown()
-        {
-            if (!MayRaise || _rank != CourtRank.Lord) return;
-            var raised = _court.Members.Count(m => m.Role != "lord");
-            if (raised < 3 || _clock - _lastRaise < RaiseGap) return;
-            var levels = _court.Members.Select(m => m.Name == Me ? P.Hero.Level : _statuses.GetValueOrDefault(m.Name)?.Level).ToList();
-            if (!Tristinwold.Shared.VannCourtGrowth.RaiseAnother(levels, MostPcs)) return;
-            var n = raised + 1;
-            var cls = Tristinwold.Shared.VannCourtGrowth.NextClass(_court.Members.Select(m => m.Class), [.. Classes.All.Select(c => c.Id)]);
-            var name = NameFor(n);
-            _court.Members.Add(new Member
-            {
-                Name = name, Class = cls, Role = "lieutenant", Raised = Today,
-                Purpose = "a lieutenant raised once the whole court had grown past level 15: grows strong, takes on apprentices, and widens what the court holds",
-            });
-            _lastRaise = _clock;
-            GD.PrintErr($"[vann] Every one of the court is above level {Tristinwold.Shared.VannCourtGrowth.GrownAbove}: Vann raises {name}, a {cls}, his lieutenant ({_court.Members.Count} of {MostPcs}).");
-            Event("court", $"Every one of Vann's court was above level {Tristinwold.Shared.VannCourtGrowth.GrownAbove}, so Vann raised another: {name}, a {cls} ({_court.Members.Count} of {MostPcs}).", true);
-            WriteCourt();
-        }
+        bool NewCharacterDue =>
+            MayRaise && _rank == CourtRank.Lord && _court.Members.Count(m => m.Role != "lord") >= 3 && _clock - _lastRaise >= RaiseGap
+            && Tristinwold.Shared.VannCourtGrowth.RaiseAnother(_court.Members.Select(m => m.Name == Me ? P.Hero.Level : _statuses.GetValueOrDefault(m.Name)?.Level), MostPcs);
 
-        /// <summary>An agent, when Gemini asks for one and the launcher's settings allow it: never before all three lieutenants.</summary>
-        void RaiseAgent(string classId, string purpose)
+        /// <summary>How many of his answers, with a character due, have come back without one.</summary>
+        int _raiseAsks;
+
+        /// <summary>
+        /// What his mind is asked when a character is due: everything on the character-creation screen (every class,
+        /// every people, the body, the element), and his reasons. Empty when none is due.
+        /// </summary>
+        string NewCharacterAsk() => NewCharacterDue
+            ? Tristinwold.Shared.VannCourtGrowth.Ask(_court.Members.Count, MostPcs, _court.Members.Select(m => (m.Name, m.Class, m.Look)))
+            : "";
+
+        /// <summary>
+        /// The "raise" in his answer. With a character due it is that character: a player character of his own, the
+        /// class, people, body and element as he chose them and his reasons kept. With no answer worth the name he's
+        /// asked again, and after three askings the rule makes it (and says it was the rule). With none due it is an
+        /// agent he asked for by himself, as before: never before the first three, never past the court's size.
+        /// </summary>
+        void TakeRaise(System.Text.Json.JsonElement? raise)
         {
             if (_rank != CourtRank.Lord || !MayRaise) return;
+            Dictionary<string, string>? said = null;
+            if (raise is { ValueKind: System.Text.Json.JsonValueKind.Object } r)
+            {
+                said = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in r.EnumerateObject()) if (f.Value.ValueKind == System.Text.Json.JsonValueKind.String) said[f.Name] = f.Value.GetString() ?? "";
+            }
+            var design = said is null ? null : Tristinwold.Shared.VannCourtGrowth.Design(said);
+            if (NewCharacterDue)
+            {
+                if (design is null && ++_raiseAsks < Tristinwold.Shared.VannCourtGrowth.AsksBeforeTheRule)
+                {
+                    GD.PrintErr($"[vann] A new character is due and Vann named none (asked {_raiseAsks} of {Tristinwold.Shared.VannCourtGrowth.AsksBeforeTheRule} times).");
+                    return;
+                }
+                Make(design ?? Tristinwold.Shared.VannCourtGrowth.ByRule(_court.Members.Select(m => m.Class)), own: true);
+                return;
+            }
+            if (said is null) return;
             var raised = _court.Members.Count(m => m.Role != "lord");
             if (raised < 3) { GD.PrintErr("[vann] No agents yet: the three lieutenants come first."); return; }
             if (raised + 1 >= MostPcs) { GD.PrintErr($"[vann] The court is full ({MostPcs} in all, settings: most_pcs)."); return; }
             if (_clock - _lastRaise < RaiseGap) { GD.PrintErr("[vann] Too soon to raise another."); return; }
-            var cls = Classes.All.FirstOrDefault(c => c.Id.Equals(classId.Replace(" ", ""), StringComparison.OrdinalIgnoreCase) || c.Name.Equals(classId, StringComparison.OrdinalIgnoreCase))
-                ?? Classes.All[_dice.Next(Classes.All.Count)];
-            var n = raised + 1;
-            _court.Members.Add(new Member { Name = NameFor(n), Class = cls.Id, Role = "agent", Raised = Today, Purpose = purpose.Length > 0 ? purpose : "watch the other players and keep them apart" });
-            _lastRaise = _clock;
-            GD.PrintErr($"[vann] Vann raises {NameFor(n)}, a {cls.Name}, an agent: {purpose}");
+            var purpose = said.GetValueOrDefault("purpose", "").Trim();
+            design ??= new(Classes.All[_dice.Next(Classes.All.Count)].Id, "", "", purpose, "He named no class from character creation: this one was drawn by lot.", "", "");
+            Make(design with { Purpose = design.Purpose.Length > 0 ? design.Purpose : "watch the other players and keep them apart" }, own: false);
+        }
+
+        /// <summary>The character joins the court, and his choices and reasons go out word for word (the report, and the court's file).</summary>
+        void Make(Tristinwold.Shared.VannDesign d, bool own)
+        {
+            var name = NameFor(_court.Members.Count(m => m.Role != "lord") + 1);
+            _court.Members.Add(new Member
+            {
+                Name = name, Class = d.Class, Role = own ? "lieutenant" : "agent", Raised = Today, Purpose = d.Purpose, Own = own,
+                Look = d.Look, Element = d.Element, WhyClass = d.WhyClass, WhyBody = d.WhyBody, WhyElement = d.WhyElement, ByRule = d.ByRule,
+            });
+            (_lastRaise, _raiseAsks) = (_clock, 0);
+            var said = Tristinwold.Shared.VannCourtGrowth.Said(name, d, _court.Members.Count, MostPcs) + (own ? "" : "\n(An agent he asked for by himself, sent among the other players.)");
+            GD.PrintErr("[vann] " + said.Replace("\n", " | "));
+            Event("court", said, true);
             WriteCourt();
+        }
+
+        /// <summary>
+        /// A court character's own body and element, where Vann chose them: read from the court's file as the game
+        /// starts, and put in place of the launcher's (which gives every one of the court his look). Nothing chosen,
+        /// nothing changed.
+        /// </summary>
+        internal static void CourtLook(Dictionary<string, string> args)
+        {
+            if (!args.ContainsKey("vann") || !args.TryGetValue("court", out var dir) || !args.TryGetValue("company", out var name)) return;
+            try
+            {
+                var file = System.IO.Path.Combine(dir, "court.json");
+                if (!System.IO.File.Exists(file)) return;
+                var mine = System.Text.Json.JsonSerializer.Deserialize<CourtFile>(System.IO.File.ReadAllText(file), CourtJson)?.Members
+                    .FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (mine is null) return;
+                if (mine.Look.Length > 0) args["avatar"] = mine.Look;
+                if (mine.Element.Length > 0) args["element"] = mine.Element;
+                if (mine.Look.Length > 0) GD.PrintErr($"[vann] {mine.Name} wears the body Vann chose: {Tristinwold.Shared.VannCourtGrowth.BodySaid(mine.Look, mine.Class)}.");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                GD.PrintErr($"[vann] Couldn't read the court's file for {name}'s look: {ex.Message}");
+            }
         }
 
         // ---- what it can do, beyond any player's menu ------------------------------------------------------------------
@@ -5858,7 +5936,7 @@ public partial class Main
                 with Vann and the other two lieutenants run the colony and every town you take. Raise raiders from councils you
                 sit on or rule, buy or build ships and put apprentices in command of them, and be a menace to the other companies
                 on the server: attack other players whenever it serves you. Vann's decree is your order. Never attack another of the court (anyone named Vann...).
-
+                {OwnLine}
                 {CourtFooter}
                 """,
             _ => $"""
@@ -5950,7 +6028,7 @@ public partial class Main
                     reaches next (where the next colony goes);
                   "raise": null, or {"class": one of MartialArtist, Barbarian, Paladin, Ranger, Thief, Assassin, Wizard,
                     Warlock, Sorcerer, Poet, Scribe, Musician, Alchemist, EtherAeronaut, Stormdruid, Shapeshifter,
-                    Spiritcaller, Saboteur, "purpose": what this new agent is for, in a sentence}: to raise another agent
+                    Spiritcaller, Saboteur, "purpose": what this new agent is for, in a sentence, "why_class": why this class}: to raise another agent
                     (your three lieutenants come by themselves; raise an agent only when one would serve you);
                   "say": a list of up to 2 lines to say in the shared chat that every player reads (your name goes on them),
                     or [];
@@ -5975,7 +6053,7 @@ public partial class Main
                   "switch": "" to keep playing this character, or the name of another of Vann's court to log this one out and
                     play that one now (Vann plays one of his characters at a time, and moves between them as it serves him).
                 """,
-        });
+        }) + NewCharacterAsk();
 
         /// <summary>What the court looks like now, for Gemini's check-in.</summary>
         string CourtBrief()
@@ -5989,7 +6067,7 @@ public partial class Main
             foreach (var m in _court.Members)
             {
                 var st = _statuses.GetValueOrDefault(m.Name);
-                s.AppendLine($"- {m.Name} ({m.Role}, {m.Class}{(m.Purpose.Length > 0 && m.Role == "agent" ? $": {m.Purpose}" : "")}): "
+                s.AppendLine($"- {m.Name} ({m.Role}, {m.Class}{(m.Purpose.Length > 0 && (m.Role == "agent" || m.Own) ? $": {m.Purpose}" : "")}): "
                     + (st is null ? "not yet in the world." : (m.Name == Me ? "playing now; " : "logged out; ") + $"{UsedOf(m.Name) / 60:0} of {AllotOf(m.Name):0} Gemini minutes used today; " + $"level {st.Level}, {st.Purse()}, {st.Apprentices} apprentices, in {Or(st.Where, "the wilds")} ({st.X:0}, {st.Z:0}), {st.Doing}"
                         + (st.Colonies.Count > 0 ? $"; colonies: {string.Join(", ", st.Colonies)}" : "") + (st.Rules.Count > 0 ? $"; rules {string.Join(", ", st.Rules)}" : "")));
             }
@@ -6056,8 +6134,7 @@ public partial class Main
                             _court.Time = split.ToDictionary(t => t.Name!, t => (int)Math.Max(10, Math.Floor(t.Minutes * scale)));
                         }
                     }
-                    if (root.TryGetProperty("raise", out var raise) && raise.ValueKind == System.Text.Json.JsonValueKind.Object)
-                        RaiseAgent(raise.TryGetProperty("class", out var c) ? c.GetString() ?? "" : "", raise.TryGetProperty("purpose", out var p) ? p.GetString() ?? "" : "");
+                    TakeRaise(root.TryGetProperty("raise", out var raise) ? raise : null);
                     WriteCourt();
                     GD.PrintErr($"[vann] Decree: {_court.Decree} Frontier: {_court.Frontier}.");
                 }
