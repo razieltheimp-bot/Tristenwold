@@ -784,12 +784,14 @@ public partial class Forest(Main main) : Node3D
         var first = !t.Met;
         t.Met = true;
         if (t.Returned()) { Reckon(t); return; }
+        // How well the hero talks (Charisma, and a bard's trade) against how much of a man is left to hear it.
+        var odds = t.TalkChanceFor(hero.Hero.Over(AbilityScore.Charisma), hero.Class.Calling == Calling.Bard);
         main.HudNode.Talk("Turlin", t.Form.Hail,
             ("Fight.", () => { main.HudNode.EndTalk(); Fight(); }),
-            ("\"There's no need for this.\"", () =>
+            ($"\"There's no need for this.\" ({TurlinBook.TalkOdds(odds)})", () =>
             {
                 main.HudNode.EndTalk();
-                if (GD.Randf() < (hero.Class.Calling == Calling.Bard ? TurlinBook.BardTalkChance : TurlinBook.TalkChance))
+                if (GD.Randf() < odds)
                 {
                     main.HudNode.Toast(first ? "He looks at you for a moment, and laughs. \"Not bad. You've talked your way out of more than you know. Another day.\" He's gone between one tree and the next." : "He weighs it, and something decides him. He backs into the trees without turning round. Not today.", 8);
                     t.NextAt = main.GuildBook.PlaySeconds + TurlinBook.TalkedOut;

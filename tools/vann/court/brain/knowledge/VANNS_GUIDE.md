@@ -69,8 +69,9 @@ of goods until someone kills it. A player who beat you takes nothing from you.
 
 ## Dangers
 - Turlin is your own rival. He steps out of the trees about every 25 minutes you spend outside a town, never
-  inside one. "There's no need for this." sends him off about one time in five (one in three for a bard); the
-  rest of the time he fights anyway. Every time you kill him he comes back stronger and, one time in four, more of a beast:
+  inside one. "There's no need for this." sends him off one time in five while he is still a man (one in three
+  for a bard), more often with Charisma (2% a point over ten), and less the more of a beast he has become; the
+  line itself tells you your odds. When it fails he fights anyway. Every time you kill him he comes back stronger and, one time in four, more of a beast:
   killing him over and over early only makes the later meetings worse. After he has killed you there is no talking
   at the next meeting. So: try the talk, never pick "Fight.", and when he has come at you again and again, be in a
   town when he is due, or run for one and fight him among the guards.

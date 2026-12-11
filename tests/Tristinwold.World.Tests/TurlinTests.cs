@@ -7,6 +7,47 @@ namespace Tristinwold.World.Tests;
 public class TurlinTests
 {
     [Fact]
+    public void Talking_him_down_turns_on_charisma_and_on_how_far_he_has_fallen()
+    {
+        var t = new TurlinBook();
+        // Still a man, and a hero who talks no better than most: one time in five, as it always was; a bard, one in three.
+        Assert.Equal(TurlinBook.TalkChance, t.TalkChanceFor(0, false), 6);
+        Assert.Equal(TurlinBook.BardTalkChance, t.TalkChanceFor(0, true), 6);
+        // Charisma tells: ten points over, and it's twice as likely.
+        Assert.Equal(0.4, t.TalkChanceFor(10, false), 6);
+        Assert.True(t.TalkChanceFor(-4, false) < TurlinBook.TalkChance);
+        // Every step he falls it's harder, whoever is talking.
+        var silver = new List<double>();
+        var plain = new List<double>();
+        for (var fall = 0; fall < TurlinBook.Forms.Count; fall++)
+        {
+            t.Fall = fall;
+            silver.Add(t.TalkChanceFor(20, true));
+            plain.Add(t.TalkChanceFor(0, false));
+        }
+        for (var fall = 1; fall < silver.Count; fall++)
+        {
+            Assert.True(silver[fall] < silver[fall - 1], $"a silver tongue at step {fall}: {silver[fall]:0.00} after {silver[fall - 1]:0.00}");
+            Assert.True(plain[fall] <= plain[fall - 1]);
+            Assert.True(silver[fall] > plain[fall] || plain[fall] <= TurlinBook.LeastTalk);
+        }
+        // Killed often early by a hero who never learned to talk: half a beast, and there's next to nothing to say to him.
+        t.Fall = 2;
+        Assert.Equal(TurlinBook.LeastTalk, t.TalkChanceFor(0, false), 6);
+        Assert.True(t.TalkChanceFor(20, false) > 0.3);
+        // All demon: even the best talker has only a slim chance, and it's never quite none or quite sure.
+        t.Fall = TurlinBook.Forms.Count - 1;
+        Assert.InRange(t.TalkChanceFor(20, true), TurlinBook.LeastTalk, 0.2);
+        Assert.Equal(TurlinBook.LeastTalk, t.TalkChanceFor(0, false), 6);
+        t.Fall = 0;
+        Assert.Equal(TurlinBook.MostTalk, t.TalkChanceFor(60, true), 6);
+        Assert.Equal("good odds", TurlinBook.TalkOdds(0.6));
+        Assert.Equal("a fair chance", TurlinBook.TalkOdds(0.3));
+        Assert.Equal("a slim chance", TurlinBook.TalkOdds(0.12));
+        Assert.Equal("next to no chance", TurlinBook.TalkOdds(0.02));
+    }
+
+    [Fact]
     public void A_clue_taken_to_a_druid_turns_the_trail_round()
     {
         var t = new TurlinBook();

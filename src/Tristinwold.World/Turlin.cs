@@ -96,6 +96,19 @@ public sealed class TurlinBook
     public const double Between = 25 * 60, TalkedOut = 12 * 60;
     /// <summary>Talking him out of a fight: it can be done, but not often. Bards have the better of it.</summary>
     public const double TalkChance = 0.2, BardTalkChance = 0.35;
+    /// <summary>
+    /// And it turns on two more things: how well the hero talks (each point of Charisma over ten), and how much of a
+    /// man is left to talk to (the further he's fallen, the less he listens; what's all demon hardly hears it). A
+    /// hero who kills him over and over early, and never learned to talk, has nothing to say to him later.
+    /// </summary>
+    public const double TalkPerCharisma = 0.02, TalkLostToTheDemon = 0.6, LeastTalk = 0.02, MostTalk = 0.85;
+
+    /// <summary>The chance "There's no need for this." sends him off, for a hero with this much Charisma over ten, as he is now.</summary>
+    public double TalkChanceFor(int charismaOver, bool bard) =>
+        Math.Clamp((bard ? BardTalkChance : TalkChance) + TalkPerCharisma * charismaOver - TalkLostToTheDemon * Form.Demon, LeastTalk, MostTalk);
+
+    /// <summary>That chance in words, for the line the hero can pick.</summary>
+    public static string TalkOdds(double chance) => chance switch { >= 0.5 => "good odds", >= 0.25 => "a fair chance", >= 0.1 => "a slim chance", _ => "next to no chance" };
     /// <summary>He isn't reckless: at this share of his blood he takes wing, and you've this long to bring him down before he's gone.</summary>
     public const double FleeAt = 0.25, FlightSeconds = 7;
     /// <summary>How far ahead of the hero he can get, how far behind he'll fall, and how much each win teaches the hero.</summary>

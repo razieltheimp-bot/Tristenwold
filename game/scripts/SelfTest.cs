@@ -7872,6 +7872,10 @@ public partial class SelfTest(Main main) : Node
         await Until(() => t.Met && hud.Talking, 6);
         Check(t.Met && hud.Talking && hud.TalkTitle == "Turlin" && !Northwood.NearVillage(p.GlobalPosition.X, p.GlobalPosition.Z), "at the edge of the wood, before the village, Turlin steps out");
         Check(f.RivalBody is { } first && first.Stats.Name == "Turlin" && first.Stats.MaxHealth < 400, $"and he isn't too much for a hero starting out: {f.RivalBody?.Stats.MaxHealth:0} health");
+        // The line that might send him off says what chance it has: the hero's Charisma against how far he's fallen.
+        var talkOdds = TurlinBook.TalkOdds(t.TalkChanceFor(p.Hero.Over(AbilityScore.Charisma), p.Class.Calling == Calling.Bard));
+        var talkLine = hud.Options.FirstOrDefault(o => o.Contains("no need", StringComparison.OrdinalIgnoreCase)) ?? "";
+        Check(talkLine.Contains($"({talkOdds})"), $"talking him out of it tells you your chance, by your Charisma and what's left of him: {talkLine}");
         Check(hud.Choose("Fight."), "you can refuse to talk");
         await Frames(10);
         var e = f.RivalBody!;
