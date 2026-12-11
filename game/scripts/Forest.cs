@@ -784,33 +784,47 @@ public partial class Forest(Main main) : Node3D
         var first = !t.Met;
         t.Met = true;
         if (t.Returned()) { Reckon(t); return; }
-        // How well the hero talks (Charisma, and a bard's trade) against how much of a man is left to hear it.
-        var odds = t.TalkChanceFor(hero.Hero.Over(AbilityScore.Charisma), hero.Class.Calling == Calling.Bard);
         main.HudNode.Talk("Turlin", t.Form.Hail,
             ("Fight.", () => { main.HudNode.EndTalk(); Fight(); }),
-            ($"\"There's no need for this.\" ({TurlinBook.TalkOdds(odds)})", () =>
+            TalkHimDown(t, first ? "He looks at you for a moment, and laughs. \"Not bad. You've talked your way out of more than you know. Another day.\" He's gone between one tree and the next." : "He weighs it, and something decides him. He backs into the trees without turning round. Not today."));
+    }
+
+    /// <summary>
+    /// The line that might send him off, at every meeting there is: how well the hero talks (Charisma, and a bard's
+    /// trade) against how much of a man is left to hear it. The line says its odds; when it fails, he fights.
+    /// </summary>
+    (string, Action) TalkHimDown(TurlinBook t, string won)
+    {
+        var hero = main.PlayerNode;
+        var odds = t.TalkChanceFor(hero.Hero.Over(AbilityScore.Charisma), hero.Class.Calling == Calling.Bard);
+        return ($"\"There's no need for this.\" ({TurlinBook.TalkOdds(odds)})", () =>
+        {
+            main.HudNode.EndTalk();
+            if (GD.Randf() < odds)
             {
-                main.HudNode.EndTalk();
-                if (GD.Randf() < odds)
-                {
-                    main.HudNode.Toast(first ? "He looks at you for a moment, and laughs. \"Not bad. You've talked your way out of more than you know. Another day.\" He's gone between one tree and the next." : "He weighs it, and something decides him. He backs into the trees without turning round. Not today.", 8);
-                    t.NextAt = main.GuildBook.PlaySeconds + TurlinBook.TalkedOut;
-                    _ape?.QueueFree();
-                    Gone();
-                    main.Save();
-                }
-                else
-                {
-                    main.HudNode.Toast("\"Good try,\" says Turlin, and he's already moving.", 5);
-                    Fight();
-                }
-            }));
+                main.HudNode.Toast(won, 8);
+                t.NextAt = main.GuildBook.PlaySeconds + TurlinBook.TalkedOut;
+                _ape?.QueueFree();
+                Gone();
+                main.Save();
+            }
+            else
+            {
+                main.HudNode.Toast("\"Good try,\" says Turlin, and he's already moving.", 5);
+                Fight();
+            }
+        });
     }
 
     /// <summary>The hero he killed walks up to him, whole, and he works out what that means. It doesn't occur to him to wonder about himself.</summary>
     void Reckon(TurlinBook t)
     {
-        var opts = new List<(string, Action)> { ("\"Let's see who gets up this time.\"", () => { main.HudNode.EndTalk(); Fight(); }) };
+        // Even now there's a word to try: he has just watched a dead hero walk back, and is in two minds himself.
+        var opts = new List<(string, Action)>
+        {
+            ("\"Let's see who gets up this time.\"", () => { main.HudNode.EndTalk(); Fight(); }),
+            TalkHimDown(t, "He doesn't take his eyes off your ring. \"No. Not yet. Something that can't be killed is worth more thought than this.\" He backs into the trees, still looking."),
+        };
         if (t.Current is not null && t.Stage is TurlinStage.None or TurlinStage.Hunting)
             opts.Add(("\"Name your price.\"", () =>
             {

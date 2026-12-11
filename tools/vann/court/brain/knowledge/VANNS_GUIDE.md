@@ -72,8 +72,8 @@ of goods until someone kills it. A player who beat you takes nothing from you.
   inside one. "There's no need for this." sends him off one time in five while he is still a man (one in three
   for a bard), more often with Charisma (2% a point over ten), and less the more of a beast he has become; the
   line itself tells you your odds. When it fails he fights anyway. Every time you kill him he comes back stronger and, one time in four, more of a beast:
-  killing him over and over early only makes the later meetings worse. After he has killed you there is no talking
-  at the next meeting. So: try the talk, never pick "Fight.", and when he has come at you again and again, be in a
+  killing him over and over early only makes the later meetings worse. The talking line is there at every
+  meeting, even after he has killed you. So: try the talk, never pick "Fight.", and when he has come at you again and again, be in a
   town when he is due, or run for one and fight him among the guards.
 - A deviant you have fought again and again without killing it: stop. Go to the nearest town and fight it among the
   guards, or leave it until you are stronger. Losing apprentices to it is the sign to go.

@@ -7912,6 +7912,17 @@ public partial class SelfTest(Main main) : Node
         hud.EndTalk();
         f.RivalBody?.QueueFree();
         await Frames(2);
+        // He has killed the hero and the hero walks back: he reckons what that's worth, and there's still a word to try.
+        (t.Waiting, t.NextAt) = (true, 0);
+        main.MeetTurlinForTest();
+        await Frames(2);
+        var reckoned = hud.Options.ToList();
+        var again = reckoned.FirstOrDefault(o => o.Contains("no need", StringComparison.OrdinalIgnoreCase)) ?? "";
+        Check(hud.Talking && hud.TalkTitle == "Turlin" && reckoned.Any(o => o.Contains("who gets up")) && again.Contains('(') && !t.Waiting,
+            $"after he's killed you there is still the chance to talk him out of it: {again} (of {reckoned.Count} lines)");
+        hud.EndTalk();
+        f.RivalBody?.QueueFree();
+        await Frames(2);
     }
 
     /// <summary>Creatures stand on the ground under each foot, look at the hero, and swing their tails.</summary>
