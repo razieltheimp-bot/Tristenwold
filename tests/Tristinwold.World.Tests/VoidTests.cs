@@ -90,6 +90,30 @@ public class VoidTests
     }
 
     [Fact]
+    public void A_crew_of_the_company_raises_a_colony_s_takings_from_the_day_they_arrive()
+    {
+        var income = TheVoid.Income(StarWorldKind.Barren);
+        var c = new StarColony { Kind = StarWorldKind.Barren, Founded = 10, Collected = 10 };
+        // Ten days with nobody there, then two of the company go out to it: what was earned stays as it was.
+        TheVoid.Crewed(c, 20, 2);
+        Assert.Equal((2, income * 10), (c.Crew, TheVoid.Takings(c, 20)));
+        // Ten more days, each worth a day and three tenths now.
+        Assert.Equal(income * 10 + (int)Math.Round(income * 10 * (1 + 2 * TheVoid.CrewShare)), TheVoid.Takings(c, 30));
+        // No more of them than it has work for, and the strongbox still has a top to it.
+        TheVoid.Crewed(c, 30, 99);
+        Assert.Equal(TheVoid.MostColonyCrew, c.Crew);
+        Assert.Equal((int)Math.Round(income * TheVoid.MostDays * (1 + TheVoid.MostColonyCrew * TheVoid.CrewShare)), TheVoid.Takings(c, 5000));
+        TheVoid.Emptied(c, 40);
+        Assert.Equal(0, TheVoid.Takings(c, 40));
+        // The ring the same way, with room for more of them.
+        var book = new VoidBook { Orbital = true, OrbitalCounted = 0 };
+        TheVoid.OrbitalCrewed(book, 4, TheVoid.MostOrbitalCrew);
+        Assert.Equal(TheVoid.OrbitalIncome * 4, TheVoid.OrbitalTakings(book, 4));
+        Assert.Equal(TheVoid.OrbitalIncome * 4 + (int)Math.Round(TheVoid.OrbitalIncome * 2 * (1 + TheVoid.MostOrbitalCrew * TheVoid.CrewShare)), TheVoid.OrbitalTakings(book, 6));
+        Assert.True(TheVoid.IsCrewPost(TheVoid.OrbitalPost) && TheVoid.IsCrewPost(TheVoid.ColonyPost("w1")) && !TheVoid.IsCrewPost("hall:x") && !TheVoid.IsCrewPost(null));
+    }
+
+    [Fact]
     public void Caches_are_the_same_for_everyone_and_hold_things_from_the_dark()
     {
         var w = TheVoid.Neighbours[0];

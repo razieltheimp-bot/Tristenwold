@@ -525,6 +525,70 @@ public static partial class Effects
         n.AddChild(puffs);
     }
 
+    // ---- water ---------------------------------------------------------------------------------------------------
+
+    /// <summary>A ring, soft inside and out: what spreads on water round anything that moves in it.</summary>
+    static readonly GradientTexture2D WaterRing = new()
+    {
+        Width = 128, Height = 128, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0),
+        Gradient = new Gradient { Offsets = [0, 0.6f, 0.8f, 0.92f, 1], Colors = [new Color(1, 1, 1, 0), new Color(1, 1, 1, 0), Colors.White, new Color(1, 1, 1, 0.3f), new Color(1, 1, 1, 0)] },
+    };
+    static readonly PlaneMesh Flat = new() { Size = Vector2.One };
+
+    /// <summary>How many rings are on the water just now, so a crowd in a river doesn't cover it in them.</summary>
+    static int _rings;
+    const int MostRings = 40;
+    /// <summary>For the self-test: how many rings have been set spreading.</summary>
+    public static int RingsMadeForTest;
+
+    /// <summary>
+    /// A ring spreading on the water from a point and fading as it goes: round a swimmer's stroke, a wader's legs, where
+    /// something went in. It lies on the surface there (riding the swell where the water has one).
+    /// </summary>
+    public static void Ripple(Node world, Vector3 at, float size = 1.6f, double seconds = 1.1, float strength = 0.55f)
+    {
+        if (_rings >= MostRings || !world.IsInsideTree()) return;
+        _rings++;
+        RingsMadeForTest++;
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.9f, 0.96f, 1, strength), AlbedoTexture = WaterRing, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, RenderPriority = 1,
+        };
+        var ring = new MeshInstance3D { Mesh = Flat, MaterialOverride = mat, Scale = new Vector3(size * 0.25f, 1, size * 0.25f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        world.AddChild(ring);
+        ring.GlobalPosition = new Vector3(at.X, (float)Tristinwold.World.WorldGen.WaterLevel + Terrain.SwellAt(at.X, at.Z) + 0.06f, at.Z);
+        var tw = ring.CreateTween().SetParallel();
+        tw.TweenProperty(ring, "scale", new Vector3(size, 1, size), seconds).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+        tw.TweenProperty(mat, "albedo_color", new Color(0.9f, 0.96f, 1, 0), seconds).SetEase(Tween.EaseType.In).SetTrans(Tween.TransitionType.Quad);
+        ring.TreeExiting += () => _rings--;
+        ring.GetTree().CreateTimer(seconds).Timeout += ring.QueueFree;
+    }
+
+    /// <summary>Something going into the water: drops thrown up, and rings spreading from where it went in.</summary>
+    public static void Splash(Node world, Vector3 at, float size = 1)
+    {
+        if (!world.IsInsideTree()) return;
+        Ripple(world, at, 1.8f * size, 0.8, 0.7f);
+        Ripple(world, at, 3.4f * size, 1.5, 0.5f);
+        var n = Holder(world, new Vector3(at.X, (float)Tristinwold.World.WorldGen.WaterLevel + Terrain.SwellAt(at.X, at.Z) + 0.05f, at.Z), 1.2);
+        var c = new Color(0.9f, 0.96f, 1, 0.85f);
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = c, AlbedoTexture = Dot, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, VertexColorUseAsAlbedo = true,
+        };
+        var fade = new Gradient();
+        fade.SetColor(0, Colors.White);
+        fade.SetColor(1, new Color(1, 1, 1, 0));
+        n.AddChild(new CpuParticles3D
+        {
+            Mesh = new QuadMesh { Size = Vector2.One * 0.16f * size, Material = mat }, Amount = (int)(22 * Mathf.Clamp(size, 0.6f, 2)), Lifetime = 0.75, OneShot = true, Explosiveness = 0.95f, Emitting = true,
+            LocalCoords = false, ColorRamp = fade, Direction = Vector3.Up, Spread = 55, InitialVelocityMin = 1.6f * size, InitialVelocityMax = 4.2f * size,
+            Gravity = new Vector3(0, -9.8f, 0), EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, EmissionSphereRadius = 0.3f * size,
+        });
+    }
+
     // ---- the bards ---------------------------------------------------------------------------------------------
 
     /// <summary>A glowing note of music: a round head and a stem with a flag, made of light.</summary>

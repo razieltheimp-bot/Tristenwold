@@ -111,7 +111,9 @@ public partial class Main
     {
         var options = _sea.Fleet.Select(f => ($"{f.Name}, a {SeaBook.Hulls[f.Size].Name}: {(f.RunTo is not null ? $"away to {Seas.Ports.FirstOrDefault(p => p.Id == f.RunTo)?.Name}, home in {FleetDue(f)}" : f.Mastered ? $"{f.MasterName} in command, {f.Whereabouts(_guilds.PlaySeconds)}" : f.Away ? f.Whereabouts(_guilds.PlaySeconds) : $"{f.Hands}/{f.Crew} hands, hull {f.Hull:0}%")}", (Action)(() => FleetShipMenu(person, f)))).ToList();
         options.Add(("Done.", _hud.EndTalk));
-        _hud.Talk("Your fleet", $"Your own ship, {_sea.ShipName}, and {_sea.Fleet.Count} more of your own. A ship with a full crew can be sent trading while you're about your business.", [.. options]);
+        var dark = _sea.Fleet.Count(f => f.Voids) + (_sea.Voids ? 1 : 0);
+        _hud.Talk("Your fleet", $"Your own ship, {_sea.ShipName} ({SeaBook.Fittings(_sea.Steam, _sea.Flies, _sea.Voids, _sea.Dives)}), and {_sea.Fleet.Count} more of your own. A ship with a full crew can be sent trading while you're about your business."
+            + (dark > 1 ? $" {dark} of your ships are sealed for the dark: you sail one at a time, and the rest lie here." : ""), [.. options]);
     }
 
     string FleetDue(FleetShip f)
@@ -154,9 +156,10 @@ public partial class Main
                 FleetShipMenu(person, f);
             }));
         }
-        options.Add(($"Make her the ship I sail. ({_sea.ShipName} ties up here with her crew)", () => MakeFlagship(person, f)));
+        options.Add(($"Make her the ship I sail. ({SeaBook.Fittings(f)}; {_sea.ShipName} ties up here with her crew)", () => MakeFlagship(person, f)));
         options.Add(("Back", () => FleetList(person)));
-        _hud.Talk(f.Name, $"A {hull.Name} of your fleet, with a hold for {hull.Hold + (f.Upgrades.Contains("deep_hold") ? 20 : 0)} loads. {f.Hands} of the {f.Crew} hands she wants are aboard; the hull's at {f.Hull:0}%.", [.. options]);
+        _hud.Talk(f.Name, $"A {hull.Name} of your fleet, with a hold for {hull.Hold + (f.Upgrades.Contains("deep_hold") ? 20 : 0)} loads. {f.Hands} of the {f.Crew} hands she wants are aboard; the hull's at {f.Hull:0}%. Fitted: {SeaBook.Fittings(f)}. "
+            + "The yard fits whichever ship you sail: to give her engines, a lift or a hull sealed for the dark, make her the ship you sail and see the shipwright; any number of your ships can be fitted so.", [.. options]);
     }
 
     /// <summary>Hands signed on, as many as she wants and the hero can pay for. Ordinary sailors: not the hero's company.</summary>
@@ -179,6 +182,11 @@ public partial class Main
         if (AboardShip || _sea.Voyage is not null) { _hud.Toast("Not while you're sailing her.", 4); return; }
         if (_sea.ShipShopOpen) { _hud.Toast($"Bring your shopkeeper off {_sea.ShipName} first.", 5); return; }
         if (f.Mastered) { _hud.Toast($"Bring {f.MasterName} ashore from {f.Name} first.", 5); return; }
+        if (f.Away) { _hud.Toast($"{f.Name} is away. Wait till she's home.", 5); return; }
+        // The guards, the lockbox's keys and anyone who's made off with her all go by "the ship you sail": none of that may be in the air when she changes.
+        if (GuardsOf(SeaBook.ShipKind).Any()) { _hud.Toast($"Bring your guards off {_sea.ShipName} first (P, Party).", 6); return; }
+        if (OwnHidden(SeaBook.ShipKind) || _borrowed is not null || _sea.PutBy is not null) { _hud.Toast($"Not while a ship's been taken: yours, or one you're holding. Settle that first.", 6); return; }
+        if (InVoid || Inside) { _hud.Toast("Come home first.", 4); return; }
         var was = _sea.ShipName;
         _sea.Flagship(f);
         var old = f; // they swap places as well as roles: she lies where the old one did, and the old one takes her berth in the line
@@ -190,6 +198,18 @@ public partial class Main
         Sound.Ui("quest", -6);
         _hud.Toast($"You'll sail {_sea.ShipName} now. {was} ties up in the fleet with her crew.", 7);
         Save();
+    }
+
+    /// <summary>
+    /// The yard fits whichever ship lies on its slip, and that's the one the hero sails. So a ship of the fleet is brought
+    /// onto the slip to be given engines, a lift, a hull sealed for the dark or made over for the deep; the other ties up
+    /// in her place. That way a company keeps as many space ships as it has hulls (owner, 2026-12-11).
+    /// </summary>
+    IEnumerable<(string, Action)> SlipTalk(Person master)
+    {
+        if (!_sea.OwnShip) yield break;
+        foreach (var f in _sea.Fleet.Where(f => !f.Away && !f.Mastered).ToList())
+            yield return ($"Bring {f.Name} of my fleet onto the slip, to be fitted out. ({SeaBook.Fittings(f)}; you'll sail her, and {_sea.ShipName} ties up in her place)", () => MakeFlagship(master, f));
     }
 
     /// <summary>Osric's hulls for the fleet: the ship the hero sails stays theirs, and this one ties up beside her.</summary>

@@ -36,6 +36,13 @@ public partial class MapView : Control
     static bool Shows(string mark) => !Off.Contains(mark);
     /// <summary>The plan of whatever the hero is inside (the mine, a ship), drawn in place of the world while they are; null out of doors.</summary>
     public Func<StructureChart?>? Structure { get; init; }
+    /// <summary>What the land on the map is called, written over it: the world is Tristinwold, as its first city is.</summary>
+    public Func<string>? Title { get; set; }
+    /// <summary>
+    /// Whether the map shows the place the hero is in (a town's streets, a dungeon's tunnels, a Hell, a world out in the
+    /// dark, the dark itself) or the world it lies in: the map's own switch, "This place".
+    /// </summary>
+    public static bool AreaWanted { get; set; } = true;
 
     /// <summary>
     /// Every name written out beside its mark, as the map used to be: only if the hero asks for it (the map's own
@@ -177,12 +184,30 @@ public partial class MapView : Control
         var floor = new Color("#8a7458");
         var faint = new Color(0.55f, 0.5f, 0.42f, 0.55f);
         var at = chart.Rooms.ToDictionary(r => r.Id, r => r.At);
+        if (chart.Paper is { } paper) DrawRect(new Rect2(Vector2.Zero, size), new Color(paper));
+        var dark = chart.Paper is not null; // a dark sheet (the Hells, the dark between the worlds) is written on in a pale ink
+        var ink = dark ? new Color("#e8e0d0") : Ink;
         if (chart.Outline is { Count: > 2 } hull)
         {
             var points = hull.Select(ToScreen).ToArray();
-            DrawColoredPolygon(points, new Color("#6a5236"));
-            DrawPolyline([.. points, points[0]], Ink, 2);
+            DrawColoredPolygon(points, new Color(chart.Ground ?? "#6a5236"));
+            DrawPolyline([.. points, points[0]], ink, 2);
         }
+        foreach (var ring in chart.Rings ?? [])
+        {
+            var (p, r) = (ToScreen(ring.At), Mathf.Max(1.5f, ring.Radius / mpp));
+            if (ring.Filled) DrawCircle(p, r, new Color(ring.Colour));
+            else DrawArc(p, r, 0, Mathf.Tau, 72, new Color(ring.Colour), ring.Width);
+            if (!Mini && ring.Name.Length > 0) DrawString(font, p + new Vector2(-r * 0.7f, -r * 0.72f - 4), ring.Name, HorizontalAlignment.Left, -1, 13, ink);
+        }
+        foreach (var box in chart.Boxes ?? [])
+        {
+            var rect = new Rect2(ToScreen(box.At - box.Size / 2), box.Size / mpp);
+            DrawRect(rect, new Color(box.Colour));
+            if (box.Edged) DrawRect(rect, rock, false, 1.5f);
+            if (!Mini && box.Name.Length > 0) DrawString(font, rect.Position + new Vector2(3, 13), box.Name, HorizontalAlignment.Left, -1, 12, ink);
+        }
+        foreach (var (a, b) in chart.Walls ?? []) DrawLine(ToScreen(a), ToScreen(b), dark ? new Color("#b0a090") : rock, 2);
         foreach (var (from, to) in chart.Links)
         {
             var seen = chart.Rooms.First(r => r.Id == from).Seen && chart.Rooms.First(r => r.Id == to).Seen;
@@ -200,14 +225,29 @@ public partial class MapView : Control
         {
             var p = ToScreen(spot);
             DrawCircle(p, 3, new Color("#ffd27a"));
-            if (!Mini) DrawString(font, p + new Vector2(6, 4), name, HorizontalAlignment.Left, -1, 12, Ink);
+            if (!Mini) DrawString(font, p + new Vector2(6, 4), name, HorizontalAlignment.Left, -1, 12, ink);
+        }
+        foreach (var dot in chart.Dots ?? [])
+        {
+            var p = ToScreen(dot.At);
+            if (p.X < -20 || p.Y < -20 || p.X > size.X + 20 || p.Y > size.Y + 20) continue;
+            DrawCircle(p, dot.Pixels + 1.2f, dark ? new Color("#0a0a12") : rock);
+            DrawCircle(p, dot.Pixels, new Color(dot.Colour));
+            if (dot.Ringed) DrawArc(p, dot.Pixels + 4, 0, Mathf.Tau, 24, new Color("#ffe0a0"), 1.5f);
+            if (!Mini && dot.Name.Length > 0)
+            {
+                DrawString(font, p + new Vector2(dot.Pixels + 5, 5) + Vector2.One, dot.Name, HorizontalAlignment.Left, -1, 13, dark ? new Color("#0a0a12") : new Color(1, 1, 1, 0.6f));
+                DrawString(font, p + new Vector2(dot.Pixels + 5, 5), dot.Name, HorizontalAlignment.Left, -1, 13, ink);
+            }
         }
         var me = ToScreen(chart.Player);
         var dir = chart.Facing.Normalized();
         if (dir == Vector2.Zero) dir = Vector2.Up;
         var side = new Vector2(-dir.Y, dir.X);
         DrawColoredPolygon([me + dir * 9, me - dir * 6 + side * 6, me - dir * 6 - side * 6], new Color("#ffd27a"));
-        if (!Mini) DrawString(font, new Vector2(12, 24), chart.Title, HorizontalAlignment.Left, -1, 18, Ink);
+        if (Mini) { DrawRect(new Rect2(Vector2.Zero, size), new Color(ink, 0.5f), false, 2); return; }
+        DrawString(font, new Vector2(16, 30), chart.Title, HorizontalAlignment.Left, -1, 22, ink);
+        DrawString(font, new Vector2(16, 52), chart.Note ?? "This place's own map. Scroll or pinch to zoom, drag to pan, M to close. Untick \"This place\" for the world it lies in.", HorizontalAlignment.Left, -1, 14, ink);
     }
 
     public override void _Draw()
@@ -370,7 +410,8 @@ public partial class MapView : Control
         DrawColoredPolygon([me + dir * 9, me - dir * 6 + side * 6, me - dir * 3, me - dir * 6 - side * 6], Colors.White);
 
         if (Mini) { DrawRect(new Rect2(Vector2.Zero, size), new Color(Ink, 0.5f), false, 2); return; }
-        DrawString(font, new Vector2(16, 28), $"North is up. {MetresPerPixel:0.#} m per pixel. Scroll or pinch to zoom, drag to pan, M to close. Point at a mark (or tap it) for its name.", HorizontalAlignment.Left, -1, 14, Ink);
+        if (Title?.Invoke() is { Length: > 0 } title) DrawString(font, new Vector2(16, 30), title, HorizontalAlignment.Left, -1, 22, Ink);
+        DrawString(font, new Vector2(16, 52), $"North is up. {MetresPerPixel:0.#} m per pixel. Scroll or pinch to zoom, drag to pan, M to close. Point at a mark (or tap it) for its name.", HorizontalAlignment.Left, -1, 14, Ink);
 
         // The mark the pointer is on: ringed, and its name and a few lines about it in a note beside the pointer.
         if (_dragging && PointerForTest is null) return;

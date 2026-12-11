@@ -166,6 +166,40 @@ public abstract partial class Fighter : CharacterBody3D
             Velocity = Vector3.Zero;
             ResetPhysicsInterpolation();
         }
+        Wake(delta);
+    }
+
+    /// <summary>How far they've come through the water and how long they've been in it since their last ring, whether
+    /// they were out of their depth a moment ago, and how fast they were falling then (see <see cref="Wake"/>).</summary>
+    float _wakeRun, _fellAt;
+    double _wakeWait;
+    bool _wasAfloat;
+
+    /// <summary>
+    /// What a body does to the water it's in: a splash where it goes in out of its depth, a ring at each stroke
+    /// swimming or every stride or so wading, and slow rings round one treading water. Only where it's near enough to
+    /// be seen, and only at the surface.
+    /// </summary>
+    void Wake(double delta)
+    {
+        var depth = Depth;
+        var fell = _fellAt;
+        _fellAt = Velocity.Y;
+        if (depth < 0.2f || depth > 4 || OnADeck || City.Below?.Invoke(GlobalPosition) is not null) { (_wasAfloat, _wakeRun, _wakeWait) = (false, 0, 0); return; }
+        var afloat = depth > SwimDepth - 0.15f;
+        var went = afloat && !_wasAfloat;
+        _wasAfloat = afloat;
+        if (GetViewport()?.GetCamera3D() is not { } eye || eye.GlobalPosition.DistanceSquaredTo(GlobalPosition) > 70 * 70) return;
+        var size = Mathf.Clamp(Figure.Scale.X, 0.6f, 3);
+        if (went && fell < -3) Effects.Splash(GetParent(), GlobalPosition, size);
+        _wakeRun += GroundSpeed * (float)delta;
+        _wakeWait += delta;
+        if (afloat ? _wakeRun > 1.5f || _wakeWait > 1.4 : _wakeRun > 1.1f)
+        {
+            var moving = _wakeRun > 0.6f;
+            (_wakeRun, _wakeWait) = (0, 0);
+            Effects.Ripple(GetParent(), GlobalPosition, (afloat ? moving ? 2.0f : 1.5f : 1.1f) * size, afloat ? 1.2 : 0.8, moving ? 0.55f : 0.35f);
+        }
     }
 }
 
@@ -433,7 +467,7 @@ public partial class Enemy : Fighter
     /// <param name="look">How it looks, if not as its kind (a dragon with a knight on it).</param>
     /// <param name="bond">A companion: its numbers come from its level and growth.</param>
     public static Enemy Create(EnemyKind kind, Vector3 at, double danger = 1, string? siteId = null, DragonSize size = DragonSize.Normal,
-        bool young = false, string? look = null, Bond? bond = null)
+        bool young = false, string? look = null, Bond? bond = null, Func<Body>? make = null)
     {
         var (toughness, might, _) = Dragons.Scale(size);
         if (bond is not null) (toughness, might) = (bond.Strength * (bond.Size > 1 ? bond.Size * bond.Size : 1), bond.Strength * Math.Max(1, bond.Size));
@@ -456,7 +490,7 @@ public partial class Enemy : Fighter
         }
         e.LookId = look ?? kind.Id;
         e.Dress(look ?? kind.Id, (float)Math.Max(kind.Height, 0.6) * (kind.Id == "frost_troll" ? 1.2f : 1),
-            kind.Height < 1 ? 0.3f : kind.Id is "bear" or "frost_troll" ? 0.6f : kind.Height > 2.3 ? (float)kind.Height * 0.22f : 0.4f);
+            kind.Height < 1 ? 0.3f : kind.Id is "bear" or "frost_troll" ? 0.6f : kind.Height > 2.3 ? (float)kind.Height * 0.22f : 0.4f, make);
         e.Shape();
         if (size > DragonSize.Normal && bond is null) e.Stats.Name = $"{size} {kind.Name}";
         e.RefreshPlate();

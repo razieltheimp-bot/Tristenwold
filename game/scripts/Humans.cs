@@ -393,6 +393,9 @@ public partial class Figure
     /// clothes are metal.</summary>
     sealed record Garb(Humans.Outfit Outfit, Humans.Skin Who, Color? Plain, string? Hair, bool Metal = false, float Width = 1);
 
+    /// <summary>One of another world's beast-headed peoples ("hybrid:kind:hide:cloth", see StarPeoples): they wear no person's hair.</summary>
+    static bool StarPeople(string look) => look.StartsWith("hybrid:") && look.Split(':').Length >= 3;
+
     bool _human;
     ArrayMesh? _source;
     MeshInstance3D? _mesh;
@@ -427,7 +430,7 @@ public partial class Figure
     {
         var l = Looks.GetValueOrDefault(look) ?? Looks["townsfolk"];
         var size = l.Scale > 0.8f ? l.Scale / 0.74f : 1; // a chief or a captain stands bigger than his men, as his figure did
-        return Build(look, Humans.BodyFor(race, sex, stage), sex, stage, new Garb(Humans.OutfitFor(look), Humans.SkinFor(race, sex, stage, seed), skin, null), size, look == "giant_ape" ? size * 1.12f : 1, null); // the ape's broad with it
+        return Build(look, Humans.BodyFor(race, sex, stage), sex, stage, new Garb(Humans.OutfitFor(look), Humans.SkinFor(race, sex, stage, seed), skin, StarPeople(look) ? "None" : null), size, look == "giant_ape" ? size * 1.12f : 1, null); // the ape's broad with it
     }
 
     /// <summary>

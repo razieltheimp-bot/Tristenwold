@@ -77,9 +77,8 @@ public partial class Terrain(WorldGen world) : Node3D
     {
         var reach = ChunkSize * (2 * ViewChunks + 1); // no further than the land, or it reads as an endless sea
         _water.Mesh = new PlaneMesh { Size = new Vector2(reach, reach), SubdivideWidth = Fancy ? reach / 8 : 0, SubdivideDepth = Fancy ? reach / 8 : 0 };
-        _water.MaterialOverride = Fancy
-            ? Graphics.Water(MirrorSky)
-            : new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.25f, 0.33f, 0.85f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.1f, Metallic = 0.3f };
+        _water.MaterialOverride = Fancy ? Graphics.Water(MirrorSky) : Graphics.WaterLow();
+        _swells = Fancy;
         _water.GIMode = GeometryInstance3D.GIModeEnum.Disabled; // see-through: global illumination would take it for a bright solid floor
         AddChild(_water);
         // The open sea to the horizon: only when there's sea to be seen, or it'd show through the land that hasn't streamed in.
@@ -133,6 +132,22 @@ public partial class Terrain(WorldGen world) : Node3D
 
     public bool HasGround(Vector3 p) => _chunks.ContainsKey(ChunkOf(p));
 
+    /// <summary>The water's surface is a mesh that rolls (above Low), not a flat sheet; and the clock its waves run by.</summary>
+    static bool _swells;
+    static float _clock;
+
+    /// <summary>
+    /// How far the water's surface stands above or below its level at a point just now: the swell the water's own
+    /// drawing gives it (see <see cref="Graphics.Water"/>, the same three waves), so what lies on the water can ride it.
+    /// Nothing on Low, where the water's flat.
+    /// </summary>
+    public static float SwellAt(float x, float z)
+    {
+        if (!_swells) return 0;
+        var t = _clock;
+        return Mathf.Sin(x * 0.11f + t * 1.1f) * 0.16f + Mathf.Sin(z * 0.083f - t * 0.8f) * 0.12f + Mathf.Sin((x + z) * 0.23f + t * 1.9f) * 0.05f;
+    }
+
     /// <summary>Builds the chunks right around a point at once (after a teleport, or at the start).</summary>
     public void EnsureAround(Vector3 p, int radius = 1)
     {
@@ -146,6 +161,8 @@ public partial class Terrain(WorldGen world) : Node3D
     public void Update(Vector3 player, int budget)
     {
         DriftClouds(player, GetProcessDeltaTime());
+        _clock = (_clock + (float)GetProcessDeltaTime()) % 3600;
+        if (_swells) (_water.MaterialOverride as ShaderMaterial)?.SetShaderParameter("clock", _clock);
         var (pcx, pcz) = ChunkOf(player);
         _water.Position = new Vector3(Mathf.Round(player.X / ChunkSize) * ChunkSize, (float)WorldGen.WaterLevel, Mathf.Round(player.Z / ChunkSize) * ChunkSize);
         _ocean.Position = _water.Position + Vector3.Down * 0.12f;

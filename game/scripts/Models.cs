@@ -996,6 +996,35 @@ public partial class Figure : Body
             Play(stance, 0.3f);
             if (Standing(_loop)) _loop = stance;
         }
+        Float(delta);
+    }
+
+    /// <summary>Stroking through deep water, not treading it (see <see cref="Float"/>).</summary>
+    bool _stroking;
+    /// <summary>How far over it's lying, from upright (0) to along the water (1), and its parts as they stood before.</summary>
+    float _lie;
+    (Node3D Part, Transform3D Was)[]? _lain;
+    /// <summary>For the self-test: how far over it's lying (0 upright, 1 along the water).</summary>
+    public float LieForTest => _lie;
+
+    /// <summary>
+    /// Swimming, a body lies forward along the water with its head up and its legs trailing under, and comes upright
+    /// again to tread water or to stand: its parts are tipped over about its feet, lifted so its hips ride the
+    /// surface, and brought back so it's still over where it is.
+    /// </summary>
+    void Float(double delta)
+    {
+        var to = _stroking && !_dead && !_seated ? 1f : 0f;
+        if (_lie == 0 && to == 0) return;
+        _lie = Mathf.MoveToward(_lie, to, (float)delta * 2.5f);
+        _lain ??= [.. GetChildren().OfType<Node3D>().Where(c => (Node)c != _guard).Select(c => (c, c.Transform))];
+        var depth = (float)Tristinwold.World.WorldGen.WaterLevel + Terrain.SwellAt(GlobalPosition.X, GlobalPosition.Z) - GlobalPosition.Y; // riding the swell
+        var k = Mathf.SmoothStep(0, 1, _lie);
+        var scale = Math.Max(0.01f, GlobalBasis.Scale.Y);
+        var tip = new Transform3D(new Basis(Vector3.Right, -k * 1.13f), new Vector3(0, k * Mathf.Clamp(depth - 0.43f, 0, 1.2f), k * 0.75f) / scale);
+        foreach (var (part, was) in _lain)
+            if (IsInstanceValid(part)) part.Transform = tip * was;
+        if (_lie == 0) _lain = null;
     }
 
     void Play(string name, float blend = 0.18f, float speed = 1)
@@ -1039,6 +1068,7 @@ public partial class Figure : Body
 
     public override void Move(float speed, bool grounded, bool swimming)
     {
+        _stroking = swimming && speed > 0.6f;
         // How long it's been off the ground: a step down a stair isn't a jump; a real fall lands with a bend of the knees.
         var now = Time.GetTicksMsec() / 1000.0;
         if (!grounded && !swimming) { if (_airborneSince < 0) _airborneSince = now; }
@@ -1051,7 +1081,9 @@ public partial class Figure : Body
         if (_dead || _busy > 0 || _seated) return;
         var idle = Stance(); // (a real body keeps to its own idle: the unarmed stance crouches, which its long legs turn into a lunge)
         var inAir = !grounded && _airborneSince >= 0 && now - _airborneSince > 0.18;
-        var (name, rate) = swimming ? ("Walking_C", 0.8f)
+        // In the water: arms and legs working along the body while it lies forward to swim (see Float), and hanging
+        // out to the sides, barely moving, while it treads water.
+        var (name, rate) = swimming ? _stroking ? ("Running_A", 0.7f) : ("Jump_Idle", 0.5f)
             : inAir ? ("Jump_Idle", 1f)
             : speed > 6.5f ? ("Running_A", speed / 7.5f)
             : speed > 0.4f ? ("Walking_A", Mathf.Max(0.6f, speed / 3.8f))

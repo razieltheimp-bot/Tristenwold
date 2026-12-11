@@ -140,6 +140,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--pupils-only")) { await PupilTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--refuge-only")) { await GrowthTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--spread-only")) { await SpreadTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--areamaps-only")) { await AreaMapsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--skyride-only")) { await SkyRideTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--docks-only")) { await DocksTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--kit-only")) { await KitTest(); Finish(0); return; }
@@ -4113,6 +4114,15 @@ public partial class SelfTest(Main main) : Node
         await Teleport(new Vector3((float)lake.X, 0, (float)lake.Z));
         await Frames(120);
         Check(p.Swimming, "swimming in deep water");
+        // Swimming on, the body lies along the water and leaves rings spreading behind it; stopping, it comes upright to tread water.
+        Effects.RingsMadeForTest = 0;
+        Input.ActionPress("move_forward");
+        await Frames(150);
+        var (lying, rings, heldUp) = ((p.Figure as Figure)?.LieForTest ?? -1, Effects.RingsMadeForTest, p.Swimming);
+        Input.ActionRelease("move_forward");
+        await Frames(120);
+        var upright = (p.Figure as Figure)?.LieForTest ?? -1;
+        Check(lying > 0.95f && rings >= 2 && heldUp && upright < 0.05f, $"swimming, the hero lies along the water ({lying:0.00}) and leaves rings on it ({rings}); stopped, they tread water upright ({upright:0.00})");
         var start = p.GlobalPosition.Y;
         var top = start;
         var fastest = 0f;

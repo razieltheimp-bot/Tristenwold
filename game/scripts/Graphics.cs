@@ -393,6 +393,45 @@ public static class Graphics
             """,
     };
 
+    /// <summary>
+    /// Water on the Low setting: no waves in the mesh and no look behind it (those cost too much there), but it still
+    /// reads as water: small ripples run across it and catch the light, pale lines ride the swells, it's see-through
+    /// straight down and closes over towards the horizon, and it's there from underneath as well.
+    /// </summary>
+    public static ShaderMaterial WaterLow() => new() { Shader = new Shader { Code = WaterLowCode } };
+
+    const string WaterLowCode = """
+                shader_type spatial;
+                render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
+                uniform vec4 tint : source_color = vec4(0.09, 0.26, 0.33, 1.0);
+                uniform vec4 crest : source_color = vec4(0.62, 0.80, 0.84, 1.0);
+                varying vec3 world;
+                void vertex() {
+                    world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                }
+                void fragment() {
+                    vec2 p = world.xz;
+                    float t = TIME;
+                    // Three trains of ripples, each its own way: their slopes tilt the surface, their sum marks the crests.
+                    float a = p.x * 0.55 + p.y * 0.21 + t * 1.25;
+                    float b = p.y * 0.83 - p.x * 0.34 - t * 1.6;
+                    float c = (p.x + p.y) * 1.9 + t * 2.4;
+                    vec2 slope = vec2(0.55, 0.21) * cos(a) * 0.10 + vec2(-0.34, 0.83) * cos(b) * 0.08 + vec2(1.9, 1.9) * cos(c) * 0.014;
+                    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+                    if (!FRONT_FACING) n.y = -n.y;
+                    NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+                    float swell = sin(a) * 0.5 + sin(b) * 0.4 + sin(c) * 0.1;
+                    float streak = smoothstep(0.62, 0.95, swell);
+                    float away = clamp(length(VERTEX) / 90.0, 0.0, 1.0); // the lines blur into the water a way off
+                    float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+                    ALBEDO = mix(tint.rgb, crest.rgb, streak * 0.35 * (1.0 - away));
+                    ROUGHNESS = 0.22;
+                    METALLIC = 0.0;
+                    SPECULAR = 0.55;
+                    ALPHA = clamp(0.78 + fresnel * 0.2 + streak * 0.06, 0.0, 1.0);
+                }
+                """;
+
     /// <summary>Water: rolling waves, darker where it's deep, foam where it meets the shore, and a fresnel sheen.</summary>
     /// <param name="sky">
     /// The sky's photo, for the water to mirror itself. Under global illumination the water would otherwise take its
@@ -415,16 +454,18 @@ public static class Graphics
                 uniform vec4 shallow : source_color = vec4(0.22, 0.40, 0.42, 1.0);
                 uniform vec4 deep : source_color = vec4(0.05, 0.14, 0.20, 1.0);
                 uniform sampler2D depth_tex : hint_depth_texture, filter_linear;
+                // The game's own clock for the waves (see Terrain.SwellAt), so what floats can ride the same swell.
+                uniform float clock = 0.0;
                 varying vec3 world;
                 float wave(vec2 p, float t) {
                     return sin(p.x * 0.11 + t * 1.1) * 0.16 + sin(p.y * 0.083 - t * 0.8) * 0.12 + sin((p.x + p.y) * 0.23 + t * 1.9) * 0.05;
                 }
                 void vertex() {
                     world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-                    VERTEX.y += wave(world.xz, TIME);
+                    VERTEX.y += wave(world.xz, clock);
                     float e = 0.6;
-                    float hx = wave(world.xz + vec2(e, 0.0), TIME) - wave(world.xz - vec2(e, 0.0), TIME);
-                    float hz = wave(world.xz + vec2(0.0, e), TIME) - wave(world.xz - vec2(0.0, e), TIME);
+                    float hx = wave(world.xz + vec2(e, 0.0), clock) - wave(world.xz - vec2(e, 0.0), clock);
+                    float hz = wave(world.xz + vec2(0.0, e), clock) - wave(world.xz - vec2(0.0, e), clock);
                     NORMAL = normalize(vec3(-hx / (2.0 * e), 1.0, -hz / (2.0 * e)));
                 }
                 void fragment() {
@@ -439,7 +480,7 @@ public static class Graphics
                     float thickness = max(VERTEX.z - behind.z, 0.0);
                     float deepness = clamp(thickness / 5.0, 0.0, 1.0);
                     float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-                    float foam = (1.0 - smoothstep(0.0, 0.3, thickness)) * (0.5 + 0.3 * sin(TIME * 2.3 + world.x * 0.9 + world.z * 0.7));
+                    float foam = (1.0 - smoothstep(0.0, 0.3, thickness)) * (0.5 + 0.3 * sin(clock * 2.3 + world.x * 0.9 + world.z * 0.7));
                     vec3 colour = mix(shallow.rgb, deep.rgb, deepness);
                     ALBEDO = mix(colour, vec3(0.85, 0.9, 0.9), foam * 0.7);
                     ROUGHNESS = mix(0.04, 0.6, foam);

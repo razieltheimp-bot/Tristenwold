@@ -122,7 +122,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         Main.SeaTrenchKind => (Main.SeaTrenchWide, Main.SeaTrenchDeep, Main.SeaTrenchHigh),
         Main.VoidKind => (40, 40, 40),
         Main.FarWorldKind => (Main.StarWorldWide, Main.StarWorldWide, 80),
-        Main.OrbitalKind => (22, 30, 6),
+        Main.OrbitalKind => (Main.OrbitalWide, Main.OrbitalDeep, Main.OrbitalHigh),
         Main.ShipInsideKind => (16, 30, 3),
         Main.GangCellarKind => (Main.GangCellarWide, Main.GangCellarDeep, Main.GangCellarHigh),
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d && Tristinwold.World.Dungeons.Plan(d) is var p => (p.Wide, p.Deep, p.High),
@@ -135,6 +135,9 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         "tavern" => "tavern", "cottage" => "cottage", "store" => "shop", "hollow" => "living hollow", "mineshaft" => "mine", "crypt" => "Drowned Chapel's crypt", "trench" => "Deep Trenches", "depths" => "Dark Depths", Main.HellsKind => "Nine Hells", Main.VoidKind => "dark between the worlds", Main.FarWorldKind => "far world", Main.OrbitalKind => "orbital colony", Main.ShipInsideKind => "ship", Main.SeaTrenchKind => "sea trench", "council" => "council chamber", Main.GangCellarKind => "cellars",
         _ when Tristinwold.World.Dungeons.FromIndoor(kind) is { } d => Tristinwold.World.Dungeons.Called(d), _ => "house",
     };
+
+    /// <summary>How wide, deep and high this place is (for its map).</summary>
+    public (float Wide, float Deep, float High) Size => Plan(kind);
 
     public Vector3 WayIn => Stage + new Vector3(0, 0.6f, Plan(kind).Deep / 2 - 1.6f);
     public Vector3 WayOut => Stage + new Vector3(0, 0, Plan(kind).Deep / 2 - 0.6f);
@@ -149,6 +152,7 @@ public partial class Indoors(Main main, string kind, int seed) : Node3D
         if (kind == Main.VoidKind) { main.FurnishVoid(this); return; }
         if (kind == Main.FarWorldKind) { main.FurnishStarWorld(this, seed); return; }
         if (kind == Main.ShipInsideKind) { main.FurnishShipInside(this); return; } // below decks is all built by the ship (see ShipInside)
+        if (kind == Main.OrbitalKind) { main.FurnishOrbital(this); return; } // plate and ribs, not a cellar's stone: the ring builds its own hull and rooms (see VoidLife)
         var shaft = kind is "mineshaft" or "crypt" or "trench" or "depths" or Main.HellsKind or Main.SeaTrenchKind or Main.OrbitalKind or Main.GangCellarKind || Tristinwold.World.Dungeons.FromIndoor(kind) is not null;
         var stone = kind is "church" or "keep" or "tower" or "smithy" or "warehouse" or "storehouse" or "council";
         Slab(Vector3.Down * 0.1f, new Vector3(wide, 0.2f, deep), shaft ? Surface.DarkStone : stone ? Surface.Stone : Surface.Planks);

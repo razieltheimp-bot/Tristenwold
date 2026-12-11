@@ -39,6 +39,9 @@ public sealed class StarColony
     public int Founded { get; set; }
     /// <summary>The day its takings were last brought away.</summary>
     public int Collected { get; set; }
+    /// <summary>How many of the founder's company crew it now, and what was in the strongbox the last time that number changed.</summary>
+    public int Crew { get; set; }
+    public int Banked { get; set; }
 }
 
 /// <summary>A hero's own dealings with the dark between the worlds.</summary>
@@ -64,6 +67,9 @@ public sealed class VoidBook
     /// <summary>Whether they've raised an orbital colony over the home world, and the day its takings were last counted.</summary>
     public bool Orbital { get; set; }
     public int OrbitalCounted { get; set; }
+    /// <summary>How many of the company crew the orbital colony, and what its books held the last time that number changed.</summary>
+    public int OrbitalCrew { get; set; }
+    public int OrbitalBanked { get; set; }
     /// <summary>The reavers' hulks this hero has beaten, and the day each was.</summary>
     public Dictionary<string, int> Reaved { get; set; } = [];
 }
@@ -253,9 +259,45 @@ public static class TheVoid
     public static int ColonyCost(StarWorldKind kind) => kind switch { StarWorldKind.Barren => 5_000, StarWorldKind.Inhabited => 8_000, StarWorldKind.Colonised => 20_000, _ => 0 };
 
     /// <summary>What's waiting in a colony's strongbox: a day's takings for every day since it was last emptied, up to a month.</summary>
-    public static int Takings(StarColony c, int day) => Income(c.Kind) * Math.Clamp(day - c.Collected, 0, MostDays);
+    public static int Takings(StarColony c, int day) => Math.Min(Most(Income(c.Kind), MostColonyCrew), c.Banked + Earned(Income(c.Kind), day - c.Collected, Math.Min(c.Crew, MostColonyCrew)));
 
-    public static int OrbitalTakings(VoidBook book, int day) => book.Orbital ? OrbitalIncome * Math.Clamp(day - book.OrbitalCounted, 0, MostDays) : 0;
+    public static int OrbitalTakings(VoidBook book, int day) => book.Orbital
+        ? Math.Min(Most(OrbitalIncome, MostOrbitalCrew), book.OrbitalBanked + Earned(OrbitalIncome, day - book.OrbitalCounted, Math.Min(book.OrbitalCrew, MostOrbitalCrew))) : 0;
+
+    // ---- the company's people crewing what the hero holds out here ----
+
+    /// <summary>How a place past the sky is told from a town or a hall, as somewhere one of the company is posted (see Bond.Posted).</summary>
+    public const string CrewMark = "star:";
+    /// <summary>The orbital colony as a place to be posted to, and a colony on a world.</summary>
+    public const string OrbitalPost = CrewMark + "orbital";
+    public static string ColonyPost(string world) => CrewMark + world;
+    public static bool IsCrewPost(string? place) => place is not null && place.StartsWith(CrewMark, StringComparison.Ordinal);
+    /// <summary>How many of the company a colony on a world has work for, and how many the ring has.</summary>
+    public const int MostColonyCrew = 4, MostOrbitalCrew = 6;
+    /// <summary>What each of the company crewing a place adds to its day's takings.</summary>
+    public const double CrewShare = 0.15;
+
+    static int Earned(int income, int days, int crew) => (int)Math.Round(income * Math.Clamp(days, 0, MostDays) * (1 + CrewShare * Math.Max(0, crew)));
+    /// <summary>The most a strongbox holds: a month's takings with a full crew.</summary>
+    static int Most(int income, int crew) => Earned(income, MostDays, crew);
+
+    /// <summary>The crew of a colony changed: what it had earned is banked at the old rate, and it earns at the new one from today.</summary>
+    public static void Crewed(StarColony c, int day, int crew)
+    {
+        (c.Banked, c.Collected) = (Takings(c, day), day);
+        c.Crew = Math.Clamp(crew, 0, MostColonyCrew);
+    }
+
+    public static void OrbitalCrewed(VoidBook book, int day, int crew)
+    {
+        if (!book.Orbital) return;
+        (book.OrbitalBanked, book.OrbitalCounted) = (OrbitalTakings(book, day), day);
+        book.OrbitalCrew = Math.Clamp(crew, 0, MostOrbitalCrew);
+    }
+
+    /// <summary>A strongbox emptied: nothing banked, and it fills from today.</summary>
+    public static void Emptied(StarColony c, int day) => (c.Banked, c.Collected) = (0, day);
+    public static void OrbitalEmptied(VoidBook book, int day) => (book.OrbitalBanked, book.OrbitalCounted) = (0, day);
 
     /// <summary>What's in the caches left on a world (three to each).</summary>
     public static (int Crowns, (string Id, int N)[] Items) Cache(StarWorld w, int n)

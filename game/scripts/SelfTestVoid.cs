@@ -241,12 +241,31 @@ public partial class SelfTest
         main.VoidActionForTest(main.ColonyBoxForTest)?.Act();
         await Frames(3);
         Check(hud.Options.Any(o => o.StartsWith("Leave it to fill")), "and then it's empty");
+        // One of the company left to crew it, and the colony's stores fill the ship's fire.
+        hud.EndTalk();
+        var settler = new Bond { Name = "Kessa", KindId = "apprentice", Role = BondRole.Apprentice, Trains = p.Class.Id, Level = 2 };
+        main.AddBondForTest(settler);
+        Check(main.CrewPostsForTest().Contains(TheVoid.ColonyPost(cinder.Id)) && main.PostToCrew(settler, TheVoid.ColonyPost(cinder.Id)) && book.Colonies[cinder.Id].Crew == 1
+            && main.StarCrewForTest(settler) is { } standing && standing.GlobalPosition.DistanceTo(main.ColonyBoxForTest) < 9,
+            $"one of the company can be left to crew the colony, and stands by its strongbox (posted {settler.Posted})");
+        Check(TheVoid.Takings(book.Colonies[cinder.Id], city.Day + 10) == (int)Math.Round(TheVoid.Income(cinder.Kind) * 10 * (1 + TheVoid.CrewShare)), "and it takes more by the day for it");
+        sea.Fuel = 5;
+        main.VoidActionForTest(main.ColonyBoxForTest)?.Act();
+        await Frames(3);
+        Check(hud.Choose("Have them fill") && sea.Fuel == SteamWorks.MostFuel, $"the colony fills the ship's fire from its stores ({sea.Fuel:0} seconds of steam)");
+        main.BringFromWatch(settler);
+        Check(settler.Posted is null && book.Colonies[cinder.Id].Crew == 0 && main.StarCrewForTest(settler) is null, "sent for, they come away and it's as it was");
+        main.ForgetForTest(settler);
+        await Frames(2);
         hud.Choose("Not yet");
         var ownShip = main.VoidActionForTest(main.StarShipForTest + new Vector3(8, 0, 0));
         Check(ownShip?.Verb.StartsWith("go aboard") == true, $"at the ship: {ownShip?.Verb}");
         await Up();
         var off = new Vector3((float)(book.X - over.X), (float)(book.Y - over.Y), (float)(book.Z - over.Z)).Length();
         Check(main.InVoid && main.AboardShip && off < 60, $"back aboard and up, she's in the dark where she came down out of it ({main.IndoorsNode?.Kind}, aboard {main.AboardShip}, {off:0} off)");
+        var chart = main.AreaChartForTest();
+        Check(chart is { Title: "The dark between the worlds" } && chart.Dots!.Any(d => d.Name.StartsWith("Home")) && chart.Dots!.Any(d => d.Name.StartsWith("Cinder")) && chart.Rings is { Count: 3 },
+            $"out there the map is the chart of the dark: home, the worlds found and those in sight ({chart?.Dots?.Count} on it)");
         main.TendVoidForTest();
 
         // ---- an empire's seat ----
@@ -254,6 +273,7 @@ public partial class SelfTest
         Check(main.VoidSetDown(), "down onto the Lumen Seat");
         await Hold(20);
         Check(main.StarWorldForTest == lumen && main.StarFoesForTest.Count == 0 && main.LegateForTest is null, "soldiers drawn up in ranks, and not one of them lifts a hand");
+        Check(Main.StarFolkUnder(main.IndoorsNode!, StarPeoples.Of(lumen).Name) >= 10, $"the ranks, the Legate and the herald are all of the world's own people ({Main.StarFolkUnder(main.IndoorsNode!, StarPeoples.Of(lumen).Name)} of {StarPeoples.Of(lumen).Name})");
         p.Crowns = 1000;
         p.Pack.Add("star_metal", 1);
         var herald = main.VoidActionForTest(main.StarHeartForTest + new Vector3(2, 0, 2));
@@ -269,6 +289,9 @@ public partial class SelfTest
         Check(hud.Choose("\"I've come for the seat") && main.StarFoesForTest.Count == 9 && main.LegateForTest is { } l0 && l0.Stats.MaxHealth > 10_000 && hud.BannerShowing == "THE SEAT",
             $"ask for the seat, and the legions close and the Legate stands up ({main.StarFoesForTest.Count} of them, {main.LegateForTest?.Stats.MaxHealth:0} health)");
         Check(main.StarFoesForTest.All(e => e.Figure.GetChildCount() > 0), "every one of them has a body");
+        var lumenFolk = StarPeoples.Of(lumen).Name;
+        Check(main.StarFoesForTest.All(e => e.Figure.HasMeta("people") && e.Figure.GetMeta("people").AsString() == lumenFolk),
+            $"and every one, the Legate with them, is of the people the Empire rules here ({lumenFolk}), not Tristinwold's");
         await Up();
         Check(main.IndoorsNode?.Kind == Main.FarWorldKind, "there's no running for the ship while he stands");
         news = city.News.Count;
@@ -295,6 +318,9 @@ public partial class SelfTest
         Check(main.StarWorldForTest == verdance && beasts.Count >= 5 && beasts.Any(e => e.Kind.Id == "void_stalker") && elder?.Verb == "speak to the elder" && hud.Options.Any(o => o.StartsWith("Give the gift")),
             $"a living world has beasts ({string.Join(", ", beasts.GroupBy(e => e.Kind.Name).Select(g => $"{g.Count()} {g.Key}"))}) and people of its own, who'll take a gift for land ({string.Join(" / ", hud.Options)})");
         var folk = StarPeoples.Of(verdance);
+        var vmap = main.AreaChartForTest();
+        Check(vmap is { } vm && vm.Title.StartsWith("Verdance") && vm.Dots!.Any(d => d.Name.Contains("elder")) && vm.Dots!.Any(d => d.Name == sea.ShipName) && main.MapSpot().Y < Indoors.Threshold,
+            $"another world has a map of its own: its ground, the ship and its people's elder ({vmap?.Title})");
         Check(Main.StarFolkUnder(main.IndoorsNode!, folk.Name) >= 7, $"its people are its own, not Tristinwold's: {folk.Name}, with a {folk.Beast}'s head and a hide of #{folk.Hide} ({Main.StarFolkUnder(main.IndoorsNode!, folk.Name)} of them)");
         hud.Choose("Not yet");
         await Up();
@@ -330,6 +356,28 @@ public partial class SelfTest
         await Frames(3);
         Check(due > TheVoid.OrbitalIncome * 5 && hud.Choose("Take all of it") && p.Crowns == crowns + due && book.Colonies.Values.All(c => TheVoid.Takings(c, city.Day) == 0),
             $"its steward counts out the ring's takings and every colony's ({due:N0} crowns)");
+        // The ring's inside: bigger than any ship, with rooms off its walk; its boiler fills the ship's fire; the company crews it.
+        var (ringWide, ringDeep, _) = main.IndoorsNode!.Size;
+        Check(ringWide >= 16 * 2 && ringDeep >= 30 * 2 && main.OrbitalRoomsForTest.Count >= 7,
+            $"the ring's a good deal bigger inside than any ship, with rooms off its walk ({ringWide:0} by {ringDeep:0} m; {string.Join(", ", main.OrbitalRoomsForTest.Select(r => r.Name))})");
+        var ringMap = main.AreaChartForTest();
+        Check(ringMap is { Title: "Your colony above the world" } && ringMap.Boxes!.Any(r => r.Name == "The charging hall") && ringMap.Dots!.Any(m => m.Name == "The ether-boiler"), "and its map shows them");
+        sea.Fuel = 40;
+        var charge = main.VoidActionForTest(main.OrbitalChargeForTest);
+        charge?.Act();
+        Check(charge?.Verb.Contains("ether-boiler") == true && sea.Fuel == SteamWorks.MostFuel, $"its ether-boiler fills the ship's fire ({sea.Fuel:0} seconds of steam)");
+        var hand = new Bond { Name = "Orla", KindId = "apprentice", Role = BondRole.Apprentice, Trains = p.Class.Id, Level = 3 };
+        main.AddBondForTest(hand);
+        Check(main.CrewPostsForTest().Contains(TheVoid.OrbitalPost) && main.PostToCrew(hand, TheVoid.OrbitalPost) && hand.Posted == TheVoid.OrbitalPost && !hand.Following && book.OrbitalCrew == 1,
+            "one of the company can be left to crew the ring");
+        Check(main.StarCrewForTest(hand) is { } atPost && atPost.GlobalPosition.Y > Indoors.StageAt.Y - 1, "and stands at a station aboard it");
+        var tenDays = TheVoid.OrbitalTakings(book, city.Day + 10);
+        Check(tenDays == (int)Math.Round(TheVoid.OrbitalIncome * 10 * (1 + TheVoid.CrewShare)), $"with them aboard it takes more by the day ({tenDays:N0} crowns in ten days)");
+        main.VoidActionForTest(main.OrbitalDeskForTest + new Vector3(0, 0, 2))?.Act();
+        await Frames(3);
+        Check(hud.Choose("Send Orla back to my side") && hand.Posted is null && book.OrbitalCrew == 0 && main.StarCrewForTest(hand) is null, $"the steward sends them back to the hero's side ({string.Join(" / ", hud.Options)})");
+        main.ForgetForTest(hand);
+        await Frames(2);
         var theLock = main.VoidActionForTest(main.IndoorsNode!.WayOut + new Vector3(0, 0, -1));
         theLock?.Act();
         await Hold(15);

@@ -358,6 +358,23 @@ public sealed partial class SeaBook
         (SteamLevel, f.SteamLevel) = (f.SteamLevel, SteamLevel);
         (Dives, f.Dives) = (f.Dives, Dives);
         (Voids, f.Voids) = (f.Voids, Voids);
+        (Hold, f.Cargo) = (f.Cargo, Hold); // what's in a hold stays in that hull
+    }
+
+    /// <summary>
+    /// What a ship of the fleet has been fitted for, in a few words ("steam, flies, sealed for the dark"), or "sail only":
+    /// a company can keep several ships made over for the dark or the deep, and sail whichever it wants today.
+    /// </summary>
+    public static string Fittings(FleetShip f) => Fittings(f.Steam, f.Flies, f.Voids, f.Dives);
+
+    public static string Fittings(bool steam, bool flies, bool voids, bool dives)
+    {
+        var words = new List<string>();
+        if (steam) words.Add("steam");
+        if (flies) words.Add("flies");
+        if (voids) words.Add("sealed for the dark");
+        if (dives) words.Add("made over for the deep");
+        return words.Count == 0 ? "sail only" : string.Join(", ", words);
     }
 
     /// <summary>

@@ -27,6 +27,9 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         if (OS.GetCmdlineUserArgs().Contains("--hands")) { await HandsTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--party")) { await PartyTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--map-names")) { await MapNamesTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--area-maps")) { await AreaMapsTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--orbital")) { await OrbitalTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--in-water")) { await InWaterTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--dragon-neck")) { await DragonNeckTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--sky-pirates")) { await SkyPirateTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--star-folk")) { await StarFolkTour(); return; }

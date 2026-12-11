@@ -71,6 +71,20 @@ public static class Buildings
     /// <summary>A door that isn't on a building made here: its node's +Z points out of it.</summary>
     public static void Door(Node3D at, string kind, int seed) => Doors.Add((at, kind, seed, 0));
 
+    /// <summary>Every door standing within reach of a spot, and what it's the door of: a town's plan is drawn from them.</summary>
+    public static List<(Vector3 At, string Kind)> DoorsNear(Vector3 mid, float reach)
+    {
+        Doors.RemoveAll(d => !GodotObject.IsInstanceValid(d.Body));
+        var found = new List<(Vector3, string)>();
+        foreach (var (body, kind, _, _) in Doors)
+        {
+            if (!body.IsInsideTree()) continue;
+            var at = body.GlobalPosition;
+            if (new Vector2(at.X - mid.X, at.Z - mid.Z).Length() < reach) found.Add((at, kind));
+        }
+        return found;
+    }
+
     /// <summary>The nearest door within reach, and the spot outside it to come back to.</summary>
     public static (string Kind, int Seed, Vector3 Step)? DoorNear(Vector3 pos)
     {

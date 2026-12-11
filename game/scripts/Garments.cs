@@ -1065,6 +1065,27 @@ public static class Garments
             Blob(head, face + new Vector3(0, -0.055f - drop, 0.03f * snout), 0.05f, pale, new Vector3(0.85f, 0.35f, snout));
             Blob(head, face + new Vector3(0, -0.005f - drop, 0.06f * snout + 0.03f), 0.016f, dark, Vector3.One);
         }
+        else if (spec.Contains(':'))
+        {
+            // Another world's shell-folk (a shapeshifter's Shell-Blooded half-form keeps its own face): nothing of a person's
+            // head is left to see. A ridged shell over the whole skull and down over the face, eyes out on stalks, mandibles
+            // where the mouth was, a spike at each cheek, and the carapace down the back.
+            var shell = Armoury.Leather("#" + Hybrids.Fur(spec).Darkened(0.4f).ToHtml(false));
+            Blob(head, new Vector3(0, m.Top - 0.045f, -0.03f), 0.15f, shell, new Vector3(1.22f, 0.6f, 1.2f));
+            Blob(head, face + new Vector3(0, -0.015f, 0.035f), 0.075f, shell, new Vector3(1.05f, 0.8f, 0.72f));
+            foreach (var side in new[] { -1f, 1f })
+            {
+                var (root, up) = (new Vector3(side * 0.055f, m.Top - 0.02f, 0.07f), new Vector3(side * 0.3f, 1, 0.3f).Normalized());
+                head.AddChild(Limb(root, up, 0.11f, 0.012f, 0.009f, fur));
+                Blob(head, root + up * 0.12f, 0.021f, dark, Vector3.One);
+                head.AddChild(Limb(face + new Vector3(side * 0.05f, -0.045f, 0.075f), new Vector3(-side * 0.45f, -1, 0.3f), 0.08f, 0.017f, 0.003f, pale));
+                head.AddChild(Limb(new Vector3(side * 0.14f, m.Top - 0.085f, -0.02f), new Vector3(side, 0.3f, -0.2f), 0.08f, 0.022f, 0.002f, shell));
+            }
+            var back = Hang(sk, "Chest", made);
+            var mid = (m.Chest.Y + m.Neck.Y) / 2;
+            Blob(back, new Vector3(0, mid - 0.06f, -0.1f), 0.2f, shell, new Vector3(m.ShoulderHalf * 5.4f, 1.35f, 0.55f));
+            for (var i = 0; i < 3; i++) back.AddChild(Limb(new Vector3(0, mid + 0.1f - i * 0.12f, -0.19f), new Vector3(0, 0.35f, -1), 0.07f, 0.024f, 0.002f, pale));
+        }
         // Ears: pointed for the hunters, round for the bear, the rat and the ape; a crest for the crested; tusks for the boar.
         foreach (var side in new[] { -1f, 1f })
         {

@@ -13,6 +13,31 @@ public class SeafaringTests
     static SeaPort Port(string id) => Seas.Get(id)!;
 
     [Fact]
+    public void A_company_keeps_several_ships_sealed_for_the_dark_and_sails_one_at_a_time()
+    {
+        var sea = new SeaBook { OwnShip = true, ShipName = "Wren", Size = ShipSize.Small, Steam = true, Flies = true, Voids = true };
+        sea.Hold[Good.Fish] = 3;
+        var second = new FleetShip { Name = "Heron", Size = ShipSize.Large, Steam = true, Flies = true, Voids = true };
+        second.Cargo[Good.Iron] = 5;
+        var third = new FleetShip { Name = "Gull", Size = ShipSize.Medium };
+        sea.Fleet.Add(second);
+        sea.Fleet.Add(third);
+        Assert.Equal("steam, flies, sealed for the dark", SeaBook.Fittings(second));
+        Assert.Equal("sail only", SeaBook.Fittings(third));
+        sea.Flagship(second);
+        // She's the ship the hero sails now, still sealed; the first lies in the fleet, still sealed too; and each hold stayed in its own hull.
+        Assert.Equal(("Heron", ShipSize.Large, true), (sea.ShipName, sea.Size, sea.Voids));
+        Assert.Equal(("Wren", ShipSize.Small, true), (second.Name, second.Size, second.Voids));
+        Assert.Equal(5, sea.Hold[Good.Iron]);
+        Assert.False(sea.Hold.ContainsKey(Good.Fish));
+        Assert.Equal(3, second.Cargo[Good.Fish]);
+        // An unfitted hull brought onto the slip is the one the yard would fit next.
+        sea.Flagship(third);
+        Assert.Equal(("Gull", false), (sea.ShipName, sea.Voids));
+        Assert.Equal(2, sea.Fleet.Count(f => f.Voids));
+    }
+
+    [Fact]
     public void The_ports_lie_further_and_further_out_through_worse_and_worse_water()
     {
         Assert.True(Seas.Ports.Count >= 5);

@@ -32,7 +32,7 @@ public partial class Main
         return null;
     }
 
-    public string WatchCalled(string key) => WatchPlace(key)?.Called ?? "a place of yours";
+    public string WatchCalled(string key) => TheVoid.IsCrewPost(key) ? CrewCalled(key) : WatchPlace(key)?.Called ?? "a place of yours";
 
     /// <summary>The hall a watch place stands for, if it's one of the hero's halls and not a town or a colony.</summary>
     Hall? WatchHall(string key) => key.StartsWith(Watch.HallMark, StringComparison.Ordinal) && _city.Halls.TryGetValue(key[Watch.HallMark.Length..], out var h) ? h : null;
@@ -81,11 +81,14 @@ public partial class Main
         if (bond.Posted is not { } place) return;
         bond.Posted = null;
         if (_watchers.Remove(bond.Id, out var p) && IsInstanceValid(p)) Dismiss(p);
+        var crew = TheVoid.IsCrewPost(place);
+        if (crew) LeftTheCrew(bond, place);
         TellHallWatch(force: true);
         KeepHalls(); // off a hall's gate
         bond.Following = MayFollow(bond);
         if (bond.Following) BringCompanion(bond);
-        _hud.Toast(bond.Following ? $"{bond.Name} comes back from the watch at {WatchCalled(place)}." : $"{bond.Name} comes off the watch at {WatchCalled(place)}, and waits at {WaitsAt}: no room at your side.", 6);
+        var from = crew ? $"the crew of {CrewCalled(place)}" : $"the watch at {WatchCalled(place)}";
+        _hud.Toast(bond.Following ? $"{bond.Name} comes back from {from}." : $"{bond.Name} comes off {from}, and waits at {WaitsAt}: no room at your side.", 6);
         Save();
     }
 
@@ -105,18 +108,20 @@ public partial class Main
         if (bond.Posted is { } place)
         {
             if (VesselGuards.IsPlace(place)) yield break;
-            yield return ($"Bring {bond.Name} back from the watch at {WatchCalled(place)}", () => { BringFromWatch(bond); ShowParty(); });
+            yield return (TheVoid.IsCrewPost(place) ? $"Bring {bond.Name} back from the crew of {CrewCalled(place)}" : $"Bring {bond.Name} back from the watch at {WatchCalled(place)}", () => { BringFromWatch(bond); ShowParty(); });
             yield break;
         }
         if (!Watch.CanPost(bond)) yield break;
         foreach (var (key, called, _) in WatchPlaces().ToList())
             yield return ($"Post {bond.Name} on watch at {called}", () => { PostOnWatch(bond, key); ShowParty(); });
+        foreach (var o in CrewOptions(bond)) yield return o; // or sent up to crew the ring, or a colony on another world
     }
 
     /// <summary>The watch drawn where they stand when the hero's near, and sent home from a place that isn't the hero's any more.</summary>
     void TendWatchers()
     {
         var ours = Watch.Posts(_city, _player.Company).ToHashSet();
+        foreach (var post in CrewPosts()) ours.Add(post.Place); // the ring and the colonies past the sky are the hero's too (see StarCrewLife)
         foreach (var b in _bonds.Where(b => b.Posted is { } at && !VesselGuards.IsPlace(at) && !ours.Contains(at)).ToList())
         {
             _hud.Log($"{b.Name} comes home from the watch: {WatchCalled(b.Posted!)} isn't yours any more.");
@@ -154,6 +159,9 @@ public partial class Main
     IEnumerable<(string, Action)> WatchTalk(Person person)
     {
         if (_bonds.FirstOrDefault(b => Watch.NpcMark + b.Id == person.Npc.Id) is not { Posted: { } place } bond) yield break;
+        if (TheVoid.IsCrewPost(place))
+            yield return ("How is it out here?", () => Say(person, $"A long way from a tavern. But {CrewCalled(place)} runs better for having hands on it: {CrewAt(place)} of us here, and the books show it. Level {bond.Level}, if you're asking: send for me when you want me."));
+        else
         yield return ("How's the watch?", () => Say(person, $"Quiet enough. I walk the place morning and night, and nobody gets in that {WatchCalled(place)} doesn't want in. Level {bond.Level}, if you're asking: send for me when you want me."));
         yield return ("Come back with me.", () =>
         {

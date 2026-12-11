@@ -465,10 +465,11 @@ public partial class Main : Node3D
         SetUpCompany();
         SetUpHeroFights();
         // On the map you're where you are, on a voyage as anywhere: a ship sails the real sea, and the map shows it.
-        _hud.AttachMap(_world, _explored, () => _player.GlobalPosition, () => -_player.GlobalTransform.Basis.Z, QuestGoals,
+        // Inside something the map is that place's own (see AreaMaps.cs); asked for the world instead, the hero's marked at the door they came in by.
+        _hud.AttachMap(_world, _explored, MapSpot, () => -_player.GlobalTransform.Basis.Z, QuestGoals,
             () => _raids.Seen.Select(Raids.Get).OfType<Raid>().Select(r => (r.X, r.Z, r.Name)).Concat(CoveMarks()),
-            () => _cave?.Chart(_player), // inside something, the map is its plan
-            Belongings);
+            AreaChart,
+            Belongings, MapTitle);
         _hud.MapHoldings(Holdings);
         _hud.MapColonies(OtherColonies);
 
@@ -843,7 +844,12 @@ public partial class Main : Node3D
 
         _terrain.Update(pos, 2);
         if (_clock - _lastPlaces > 0.5) { _lastPlaces = _clock; _places.Update(pos); _wilds.Update(pos, _clock); }
-        if (_clock - _lastReveal > 0.2) { _lastReveal = _clock; Explore(pos); } // a voyage charts the sea it crosses
+        if (_clock - _lastReveal > 0.2)
+        {
+            _lastReveal = _clock;
+            if (Inside) NoteArea(pos); // down a dungeon it's the dungeon's own map that grows, not the land far above the room
+            else Explore(pos); // a voyage charts the sea it crosses
+        }
 
         _area = City.AreaAt(pos);
         TendRepute();

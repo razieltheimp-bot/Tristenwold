@@ -318,7 +318,7 @@ public partial class Hud : CanvasLayer
     }
 
     public void AttachMap(WorldGen world, ExploredMap explored, Func<Vector3> player, Func<Vector3> facing, Func<IEnumerable<(double X, double Z)>> goals,
-        Func<IEnumerable<(double X, double Z, string Name)>>? lairs = null, Func<StructureChart?>? structure = null, Func<IEnumerable<(double X, double Z, string Name, string Kind)>>? belongings = null)
+        Func<IEnumerable<(double X, double Z, string Name)>>? lairs = null, Func<StructureChart?>? structure = null, Func<IEnumerable<(double X, double Z, string Name, string Kind)>>? belongings = null, Func<string>? title = null)
     {
         lairs ??= () => [];
         belongings ??= () => [];
@@ -327,6 +327,7 @@ public partial class Hud : CanvasLayer
         (_mini.OffsetLeft, _mini.OffsetTop, _mini.OffsetRight, _mini.OffsetBottom) = (-224, 24, -24, 224);
         _root.AddChild(_mini);
         _full = new MapView { World = world, Explored = explored, Player = player, Facing = facing, Goals = goals, Lairs = lairs, Structure = structure, Belongings = belongings, Visible = false, MetresPerPixel = 6 };
+        _full.Title = title;
         _full.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _root.AddChild(_full);
         // Buttons for zooming and closing with a finger.
@@ -367,6 +368,24 @@ public partial class Hud : CanvasLayer
         _miniBox.SetAnchorsPreset(Control.LayoutPreset.TopRight);
         (_miniBox.OffsetLeft, _miniBox.OffsetTop, _miniBox.OffsetRight, _miniBox.OffsetBottom) = (-320, 8, -160, 44);
         _full.AddChild(_miniBox);
+        // Every place has its own map; this turns back to the world it lies in, and on again.
+        _areaBox = new CheckBox { Text = "This place", ButtonPressed = MapView.AreaWanted, TooltipText = "The map of the place you're in: a town's streets, a dungeon's tunnels, a Hell, another world, the dark between them. Unticked, the world it lies in." };
+        _areaBox.Toggled += SetAreaMap;
+        _areaBox.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        (_areaBox.OffsetLeft, _areaBox.OffsetTop, _areaBox.OffsetRight, _areaBox.OffsetBottom) = (-460, 8, -330, 44);
+        _full.AddChild(_areaBox);
+    }
+
+    CheckBox? _areaBox;
+
+    /// <summary>The map of the place the hero's in, or of the world it lies in: both maps follow the switch.</summary>
+    public void SetAreaMap(bool on)
+    {
+        MapView.AreaWanted = on;
+        if (_areaBox is not null && _areaBox.ButtonPressed != on) _areaBox.SetPressedNoSignal(on);
+        _full?.Recentre();
+        _full?.QueueRedraw();
+        _mini?.QueueRedraw();
     }
 
     CheckBox? _namesBox;

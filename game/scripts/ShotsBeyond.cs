@@ -607,7 +607,7 @@ public partial class Shots
             for (var j = 0; j < 3; j++)
             {
                 var spot = at + new Vector3((i - (worlds.Count - 1) / 2f) * 3.4f + (j - 1) * 0.9f, 0, -j * 1.5f);
-                Main.StarFolk(room, people, j, spot with { Y = City.FloorAt(spot) }, Mathf.Pi);
+                Main.StarFolk(room, people, j, spot with { Y = City.FloorAt(spot) }, Mathf.Pi, 1, j == 2 && worlds[i].Kind == Tristinwold.World.StarWorldKind.Imperial ? new Color("#c8a040") : null);
             }
         }
         await Frames(20);
@@ -650,6 +650,177 @@ public partial class Shots
     /// --shots dir --map-names: the full map of a company that's been everywhere (every place for six kilometres
     /// found): bare of names, with the pointer on a town, on a camp, on a heap of marks, and with every name written out.
     /// </summary>
+    /// <summary>The orbital colony's inside (--orbital): its walk, each of its rooms with the crew at their stations, and its map.</summary>
+    async Task OrbitalTour()
+    {
+        var (p, hud) = (main.PlayerNode, main.HudNode);
+        main.RoversRoam = false;
+        await Frames(60);
+        main.VoidBookForTest.Orbital = true;
+        foreach (var name in new[] { "Orla", "Tobin", "Kessa", "Bram", "Sefa", "Odd" })
+        {
+            var b = new Tristinwold.Gameplay.Bond { Name = name, KindId = "apprentice", Role = Tristinwold.Gameplay.BondRole.Apprentice, Trains = p.Class.Id, Level = 3 };
+            main.AddBondForTest(b);
+            main.PostToCrew(b, Tristinwold.World.TheVoid.OrbitalPost);
+        }
+        main.DockOrbitalForTest();
+        await Frames(60);
+        hud.Visible = false;
+        p.Frozen = true;
+        var cam = new Camera3D { Far = 400, Fov = 64 };
+        main.AddChild(cam);
+        var stage = Indoors.StageAt;
+        async Task Look(string name, Vector3 eye, Vector3 at)
+        {
+            cam.GlobalPosition = stage + eye;
+            cam.LookAt(stage + at, Vector3.Up);
+            cam.MakeCurrent();
+            await Frames(10);
+            await Shot(name);
+        }
+        await Look("ring-1-the-walk-from-the-lock", new Vector3(1.2f, 2.8f, 33), new Vector3(0, 2.4f, 0));
+        await Look("ring-2-the-charging-hall", new Vector3(8.5f, 2.6f, 32), new Vector3(18, 2.6f, 21));
+        await Look("ring-3-the-crews-quarters", new Vector3(-8.5f, 2.6f, 11.5f), new Vector3(-24, 1.4f, 24));
+        await Look("ring-4-the-counting-room", new Vector3(-8.5f, 2.6f, 8), new Vector3(-18, 1.2f, -2));
+        await Look("ring-5-the-mess", new Vector3(8.5f, 2.8f, 8.5f), new Vector3(19, 1, -4));
+        await Look("ring-6-the-chart-room", new Vector3(8.5f, 2.8f, -13.5f), new Vector3(16.5f, 1.2f, -23));
+        await Look("ring-7-the-stores", new Vector3(-8.5f, 2.8f, -13.5f), new Vector3(-22, 1.2f, -26));
+        await Look("ring-8-the-gallery", new Vector3(0.8f, 2.6f, -20), new Vector3(0, 2.9f, -34));
+        cam.Current = false;
+        hud.Visible = true;
+        hud.ToggleMap();
+        await Frames(20);
+        await Shot("ring-9-its-map");
+        GetTree().Quit();
+    }
+
+    /// <summary>
+    /// The hero in the water by Mirewatch (--in-water; run it with --graphics Low for what a small machine draws):
+    /// wading in the shallows and then swimming out of their depth, seen as the player sees it, and a run of frames one
+    /// after another while they push on through it, to show anything that comes and goes.
+    /// </summary>
+    async Task InWaterTour()
+    {
+        var p = main.PlayerNode;
+        main.RoversRoam = false;
+        var gen = Tristinwold.World.WorldGen.Default;
+        var water = (float)Tristinwold.World.WorldGen.WaterLevel;
+        // The nearest water to Mirewatch: somewhere to wade (knee deep), and somewhere out of the hero's depth.
+        Vector3? Find(float least, float most)
+        {
+            for (var r = 40f; r < 1600; r += 20)
+                for (var a = 0f; a < Mathf.Tau; a += 0.15f)
+                {
+                    var (x, z) = (-1450 + Mathf.Cos(a) * r, -2450 + Mathf.Sin(a) * r);
+                    var deep = water - (float)gen.Height(x, z);
+                    if (deep > least && deep < most) return new Vector3(x, (float)gen.Height(x, z), z);
+                }
+            return null;
+        }
+        var (shallow, deepWater) = (Find(0.5f, 1.0f), Find(2.5f, 30));
+        if (OS.GetCmdlineUserArgs().Contains("--deep")) { await DeepWaterLog(Find(OS.GetCmdlineUserArgs().Contains("--deeper") ? 36 : 12, 400)); GetTree().Quit(); return; }
+        GD.Print($"INWATER shallow {shallow} deep {deepWater} biome {main.World.BiomeAt(-1450, -2450)}");
+        var n = 0;
+        foreach (var (name, at) in new[] { ("wading", shallow), ("swimming", deepWater) })
+        {
+            if (at is not { } spot) continue;
+            p.GlobalPosition = spot + Vector3.Up * 0.4f;
+            p.Velocity = Vector3.Zero;
+            main.TerrainNode.EnsureAround(spot, 2);
+            if (GetViewport().GetCamera3D()?.GetParent()?.GetParent() is Node3D pivot) pivot.Rotation = pivot.Rotation with { X = -0.45f };
+            await Frames(240);
+            GD.Print($"INWATER {name}: hero at {p.GlobalPosition}, depth {p.Depth:0.00}, swimming {p.Swimming}");
+            await Shot($"water-{++n}-{name}-standing");
+            Input.ActionPress("move_forward");
+            await Frames(40);
+            await Shot($"water-{++n}-{name}-moving");
+            if (GetViewport().GetCamera3D()?.GetParent()?.GetParent() is Node3D side)
+            {
+                // And from the side, to see how they lie in it.
+                var was = side.Rotation;
+                side.Rotation = new Vector3(-0.3f, was.Y + 1.2f, 0);
+                await Frames(20);
+                await Shot($"water-{++n}-{name}-moving-from-the-side");
+                side.Rotation = was;
+            }
+            GD.Print($"INWATER {name} after: hero at {p.GlobalPosition}, depth {p.Depth:0.00}, swimming {p.Swimming}, fps {Engine.GetFramesPerSecond():0}");
+            Input.ActionRelease("move_forward");
+            await Frames(10);
+        }
+        GetTree().Quit();
+    }
+
+    /// <summary>The hero swimming on over really deep water at the game's own pace, every frame's numbers written
+    /// down (where they are, where the camera is, the fog and the light), and the picture kept every third frame.</summary>
+    async Task DeepWaterLog(Vector3? where)
+    {
+        var p = main.PlayerNode;
+        if (where is not { } spot) { GD.Print("DEEP none found"); return; }
+        p.GlobalPosition = spot with { Y = (float)Tristinwold.World.WorldGen.WaterLevel - 1.9f };
+        p.Velocity = Vector3.Zero;
+        main.TerrainNode.EnsureAround(spot, 2);
+        await Frames(300);
+        GD.Print($"DEEP at {p.GlobalPosition} bed {Tristinwold.World.WorldGen.Default.Height(spot.X, spot.Z):0.0} sea {Tristinwold.World.Northwood.Sea(spot.X, spot.Z):0.00} fps {Engine.GetFramesPerSecond():0}");
+        // Looking down on them from above and behind, the way a player holds the view when swimming.
+        if (GetViewport().GetCamera3D()?.GetParent()?.GetParent() is Node3D pivot) pivot.Rotation = pivot.Rotation with { X = -0.85f };
+        Input.ActionPress("move_forward");
+        await Frames(90);
+        var kept = new List<(int, Image)>();
+        var every = OS.GetCmdlineUserArgs().Contains("--every") ? 1 : 3;
+        for (var i = 0; i < 150; i++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var cam = GetViewport().GetCamera3D();
+            GD.Print($"DEEPF {i} t {Time.GetTicksMsec()} y {p.GlobalPosition.Y:0.000} x {p.GlobalPosition.X:0.00} z {p.GlobalPosition.Z:0.00} vy {p.Velocity.Y:0.00} swim {p.Swimming} floor {p.IsOnFloor()} camy {cam.GlobalPosition.Y:0.000} camd {cam.GlobalPosition.DistanceTo(p.GlobalPosition):0.000} pitch {cam.GlobalRotation.X:0.000} fog {City.Sky.FogDensity:0.00000} amb {City.Sky.AmbientLightEnergy:0.000} sun {City.Sun.LightEnergy:0.000} shut {City.Shut} chunks {main.TerrainNode.Count} built {main.TerrainNode.HasGround(p.GlobalPosition)}");
+            if (i % every == 0) kept.Add((i, GetViewport().GetTexture().GetImage()));
+        }
+        Input.ActionRelease("move_forward");
+        foreach (var (i, image) in kept) image.SavePng($"{dir}/deep-{i:000}.png");
+        GD.Print($"DEEP done fps {Engine.GetFramesPerSecond():0}");
+    }
+
+    async Task AreaMapsTour()
+    {
+        var (hud, p) = (main.HudNode, main.PlayerNode);
+        MapView.AreaWanted = true;
+        main.RoversRoam = false;
+        await Frames(120);
+        hud.ToggleMap();
+        await Frames(20);
+        await Shot("area-1-the-city");
+        hud.SetAreaMap(false);
+        await Frames(10);
+        await Shot("area-2-the-world-tristinwold");
+        hud.SetAreaMap(true);
+        hud.ToggleMap();
+        // A dungeon, walked from the door to the far end and into a side way or two.
+        main.GoInsideForTest("catacombs", 4242, p.GlobalPosition);
+        await Frames(30);
+        var room = main.IndoorsNode!;
+        var maze = room.Maze!;
+        for (var r = maze.Rows - 1; r >= 2; r--)
+            for (var c = 1; c < maze.Cols - 1; c += 2)
+            {
+                p.GlobalPosition = room.CellMiddle((c + r) % maze.Cols, r) + Vector3.Up * 0.6f;
+                p.Velocity = Vector3.Zero;
+                await Frames(14);
+            }
+        hud.ToggleMap();
+        await Frames(20);
+        await Shot("area-3-a-dungeon-half-walked");
+        hud.ToggleMap();
+        await Frames(5);
+        await Shot("area-4-dungeon-mini-map");
+        main.GoOutsideForTest();
+        await Frames(20);
+        main.GoHellsForTest(1);
+        await Frames(60);
+        hud.ToggleMap();
+        await Frames(20);
+        await Shot("area-5-a-hell");
+        GetTree().Quit();
+    }
+
     async Task MapNamesTour()
     {
         var (hud, w) = (main.HudNode, main.World);

@@ -538,6 +538,7 @@ public partial class Main
         }
         foreach (var o in HullWork(master, null)) yield return o; // the yard's hulls, for anyone with the crowns, and what he'll fit to one
         foreach (var o in FleetYard(master)) yield return o;
+        foreach (var o in SlipTalk(master)) yield return o;
         if (s.MayLayKeel) yield return ($"Lay down a keel for a ship of my own. ({SeaBook.KeelPrice} crowns of timber)", () => LayKeel(master));
         foreach (var o in MendWork(master)) yield return o;
         foreach (var o in SkyMends(master)) yield return o;

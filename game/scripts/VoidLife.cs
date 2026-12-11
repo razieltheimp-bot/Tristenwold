@@ -38,6 +38,7 @@ public partial class Main
     StarWorld? _starWorld;
     readonly List<Enemy> _starFoes = [];
     readonly List<Node3D> _starGuards = [];
+    static readonly Color LegionGilt = new("#c8a040"), LegateGilt = new("#f0d870");
     readonly List<(Vector3 At, int N)> _starCaches = [];
     Enemy? _legate;
     Vector3 _starShipAt, _starHeartAt, _orbitalDeskAt;
@@ -619,8 +620,9 @@ public partial class Main
                 _starHeartAt = stage + new Vector3(0, 0, 36);
                 if (owner is null)
                 {
-                    for (var i = 0; i < 8; i++) _starGuards.Add(StandIn(room, "star_legionary", stage + new Vector3(-17.5f + i * 5, 0, -34), 0));
-                    _starGuards.Add(StandIn(room, "star_legate", dais + new Vector3(0, 1.2f, -1), 0));
+                    // The Empire's soldiers are of the people it rules here, in its gilt: nobody on another world is of Tristinwold's peoples.
+                    for (var i = 0; i < 8; i++) _starGuards.Add(StarFolk(room, people, 10 + i, stage + new Vector3(-17.5f + i * 5, 0, -34), 0, 1.1f, LegionGilt));
+                    _starGuards.Add(StarFolk(room, people, 20, dais + new Vector3(0, 1.2f, -1), 0, 1.6f, LegateGilt));
                     _starGuards.Add(StarFolk(room, people, 0, _starHeartAt + new Vector3(0, 0, -2.5f), 0)); // the herald's of the people the Empire rules here
                     Sign3D(room, _starHeartAt + Vector3.Up * 6, "The Legate's herald\n(E: state your business)", "#ffb0a0", 34);
                 }
@@ -670,6 +672,7 @@ public partial class Main
         if (_indoors is { Kind: OrbitalKind } ring)
         {
             if (Flat2(pos, _orbitalDeskAt) < 4.5f) return ("speak to your steward", OrbitalTalk);
+            if (Flat2(pos, _orbitalChargeAt) < 4) return ($"fill {_sea.ShipName}'s fire at the ether-boiler", () => ChargeSteam("The ring's ether-boiler roars, and"));
             if (Flat2(pos, ring.WayOut) < 3.5f) return ($"go aboard {_sea.ShipName} and cast off", () => { EnterVoid(null); Save(); });
             return null;
         }
@@ -793,10 +796,21 @@ public partial class Main
     {
         var book = _standing.Void;
         if (!book.Colonies.TryGetValue(w.Id, out var c)) return;
-        var due = TheVoid.Takings(c, _city.Day);
-        _hud.Talk($"Your colony on {w.Name}", due > 0 ? $"Founded on day {c.Founded}. There's {due:N0} crowns in the strongbox ({TheVoid.Income(c.Kind)} a day; it holds a month's)." : $"Founded on day {c.Founded}. The strongbox is empty: it fills by {TheVoid.Income(c.Kind)} crowns a day.",
-            due > 0 ? ($"Take the takings. ({due:N0} crowns)", () => { c.Collected = _city.Day; _player.Crowns += due; Sound.Ui("coin"); _hud.EndTalk(); _hud.Toast($"{due:N0} crowns out of the strongbox.", 5); Save(); }) : ("Leave it to fill.", _hud.EndTalk),
-            ("Not yet.", _hud.EndTalk));
+        var (day, place) = (_city.Day, TheVoid.ColonyPost(w.Id));
+        var due = TheVoid.Takings(c, day);
+        var crew = CrewAt(place);
+        var rate = $"{TheVoid.Income(c.Kind) * (1 + TheVoid.CrewShare * crew):0} a day";
+        var hands = crew == 0 ? $"Nobody of your company crews it: each one left here adds {CrewGain(1)} to what it takes, up to {TheVoid.MostColonyCrew} of them."
+            : $"{crew} of your company crew it, and it takes {CrewGain(crew)} more for it.";
+        var options = new List<(string, Action)>
+        {
+            due > 0 ? ($"Take the takings. ({due:N0} crowns)", () => { TheVoid.Emptied(c, day); _player.Crowns += due; Sound.Ui("coin"); _hud.EndTalk(); _hud.Toast($"{due:N0} crowns out of the strongbox.", 5); Save(); }) : ("Leave it to fill.", _hud.EndTalk),
+        };
+        options.AddRange(CrewTalk(place));
+        if (SteamToCharge) options.Add(($"Have them fill {_sea.ShipName}'s fire from the colony's stores.", () => ChargeSteam($"Your people on {w.Name} bring up coal by the barrow, and")));
+        options.Add(("Not yet.", _hud.EndTalk));
+        _hud.Talk($"Your colony on {w.Name}", (due > 0 ? $"Founded on day {c.Founded}. There's {due:N0} crowns in the strongbox ({rate}; it holds a month's)." : $"Founded on day {c.Founded}. The strongbox is empty: it fills by {rate}.") + " " + hands,
+            [.. options]);
     }
 
     /// <summary>"I've come for the seat." The herald runs, the ranks close, and the Legate gets up out of his chair.</summary>
@@ -810,17 +824,18 @@ public partial class Main
         _starGuards.Clear();
         var stage = Indoors.StageAt;
         var danger = Northwood.DangerFor(w.Level);
-        Enemy Foe(string kind, Vector3 at)
+        var people = StarPeoples.Of(w); // the same soldiers who stood guard, now fighting
+        Enemy Foe(string kind, int n, Vector3 at)
         {
-            var e = Enemy.Create(Bestiary.Get(kind), at, danger);
+            var e = Enemy.Create(Bestiary.Get(kind), at, danger, make: () => StarBody(people, n, kind == TheVoid.Legate ? 1.6f : 1.1f, kind == TheVoid.Legate ? LegateGilt : LegionGilt));
             (e.Faction, e.Roam) = (Outlander, 6);
             AddEnemy(e);
             _starFoes.Add(e);
             e.Provoke(_player);
             return e;
         }
-        for (var i = 0; i < 8; i++) Foe("star_legionary", stage + new Vector3(-17.5f + i * 5, 0.6f, -34));
-        _legate = Foe(TheVoid.Legate, stage + new Vector3(0, 1.9f, -63));
+        for (var i = 0; i < 8; i++) Foe("star_legionary", 10 + i, stage + new Vector3(-17.5f + i * 5, 0.6f, -34));
+        _legate = Foe(TheVoid.Legate, 20, stage + new Vector3(0, 1.9f, -63));
         Sound.Ui("quest");
         _hud.Banner("THE SEAT", "The herald drops his staff and runs. Eight shields come down as one, and behind them the Legate stands up out of his chair, and he is not small.", 8);
     }
@@ -843,8 +858,9 @@ public partial class Main
     {
         if ((_starTick -= delta) > 0) return;
         _starTick = 0.5;
-        if (_indoors is { Kind: OrbitalKind }) { _hud.HellsLine("Your orbital colony, over the world"); return; }
+        if (_indoors is { Kind: OrbitalKind }) { TendStarCrew(); _hud.HellsLine("Your orbital colony, over the world"); return; }
         if (_indoors is not { Kind: FarWorldKind } || _starWorld is not { } w) return;
+        TendStarCrew(); // whoever of the company crews the hero's colony here, by its strongbox
         var pos = _player.GlobalPosition;
         if (pos.Y < Indoors.StageAt.Y - 20) { _player.GlobalPosition = _starShipAt + new Vector3(11, 0.6f, 0); _player.Velocity = Vector3.Zero; }
         // The Legate down by anyone's hand (a companion's, a summons'): the seat's fallen all the same.
@@ -859,31 +875,194 @@ public partial class Main
 
     // ---- the orbital colony --------------------------------------------------------------------------------------------
 
+    public const float OrbitalWide = 52, OrbitalDeep = 68, OrbitalHigh = 7;
+    /// <summary>The ring's rooms, for its map and the self-test: what each is called, its middle and its size (metres from the ring's own middle).</summary>
+    readonly List<(string Name, Vector2 At, Vector2 Size)> _orbitalRooms = [];
+    /// <summary>Where the ring's crew stand, one to a station (see StarCrewLife).</summary>
+    readonly List<Vector3> _orbitalPosts = [];
+    Vector3 _orbitalChargeAt;
+
+    /// <summary>
+    /// The ring's inside: a hull of plate and ribs a good deal bigger than any ship that ties up to it. A walk runs its
+    /// whole length from the lock to the gallery over the world, and three rooms open off each side of it: the charging
+    /// hall (the ether-boiler that fills a ship's fire) and the crew's quarters by the lock, the mess and the counting
+    /// room amidships, the chart room and the stores forward.
+    /// </summary>
     public void FurnishOrbital(Indoors room)
     {
         var stage = Indoors.StageAt;
-        City.ShutOutSky(new Color("#c8b89a"), 0.55f, 0);
-        var brass = new StandardMaterial3D { AlbedoColor = new Color("#b08a3a"), Roughness = 0.35f, Metallic = 0.9f };
+        const float W = OrbitalWide, D = OrbitalDeep, H = OrbitalHigh, Walk = 7, DoorWide = 3.2f, DoorHigh = 3.4f, Gallery = 6;
+        City.ShutOutSky(new Color("#aab4c6"), 0.62f, 0);
+        var ship = _sea.ShipName is { Length: > 0 } named ? named : "your ship";
+        _orbitalRooms.Clear();
+        _orbitalPosts.Clear();
+        static StandardMaterial3D Metal(string hex, float rough, float metal) => new() { AlbedoColor = new Color(hex), Roughness = rough, Metallic = metal };
+        var plate = Metal("#7f8993", 0.45f, 0.35f);
+        var deck = Metal("#474e57", 0.62f, 0.3f);
+        var rib = Metal("#59626d", 0.5f, 0.45f);
+        var grate = Metal("#8d969e", 0.4f, 0.4f);
+        var iron = Metal("#2e3238", 0.55f, 0.5f);
+        var brass = Metal("#b08a3a", 0.35f, 0.6f);
+        var copper = Metal("#b0683a", 0.4f, 0.55f);
         var wood = new StandardMaterial3D { AlbedoColor = new Color("#6a4a30"), Roughness = 0.8f };
+        var cloth = new StandardMaterial3D { AlbedoColor = new Color("#7a3030"), Roughness = 0.9f };
         var night = new StandardMaterial3D { AlbedoColor = new Color("#04060e"), Roughness = 0.1f, Metallic = 0.4f };
         var world = new StandardMaterial3D { AlbedoColor = new Color("#3a6aa8"), EmissionEnabled = true, Emission = new Color("#2a5a9a"), EmissionEnergyMultiplier = 1.2f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-        // Round ports down both sides: the dark through them, and on one side the world.
-        foreach (var side in new[] { -1f, 1f })
-            for (var z = -10f; z <= 10; z += 5)
+        var ether = new StandardMaterial3D { AlbedoColor = new Color("#7ae0ff"), EmissionEnabled = true, Emission = new Color("#4ac8ff"), EmissionEnergyMultiplier = 2.2f };
+        var ember = new StandardMaterial3D { AlbedoColor = new Color("#ffb040"), EmissionEnabled = true, Emission = new Color("#ff6a10"), EmissionEnergyMultiplier = 2.2f };
+        void Box(Vector3 at, Vector3 size, Material m) => Solid(room, new BoxMesh { Size = size }, m, stage + at, new BoxShape3D { Size = size });
+        void Trim(Vector3 at, Vector3 size, Material m) => room.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = m, Position = stage + at });
+        void Drum(Vector3 at, float radius, float high, Material m) =>
+            Solid(room, new CylinderMesh { TopRadius = radius, BottomRadius = radius, Height = high, RadialSegments = 20 }, m, stage + at, new CylinderShape3D { Radius = radius, Height = high });
+        // A round thing lying along x or z, or standing: a pipe, a band, a port's rim. Nothing to walk into.
+        void Round(Vector3 at, float radius, float length, Material m, char along = 'y') => room.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = radius, BottomRadius = radius, Height = length, RadialSegments = 20 }, MaterialOverride = m, Position = stage + at,
+            RotationDegrees = along == 'x' ? new Vector3(0, 0, 90) : along == 'z' ? new Vector3(90, 0, 0) : Vector3.Zero,
+        });
+        void Lamp(Vector3 at, string hex = "#ffe2b0", float energy = 1.5f, float reach = 17) => room.AddChild(Lairfolk.Placed(Lairfolk.Light(hex, energy, reach), stage + at));
+
+        // The hull: deck, overhead and four walls of plate.
+        Box(new Vector3(0, -0.1f, 0), new Vector3(W, 0.2f, D), deck);
+        Box(new Vector3(0, H + 0.1f, 0), new Vector3(W, 0.2f, D), plate);
+        foreach (var s in new[] { -1f, 1f })
+        {
+            Box(new Vector3(s * (W / 2 + 0.1f), H / 2, 0), new Vector3(0.2f, H, D), plate);
+            Box(new Vector3(0, H / 2, s * (D / 2 + 0.1f)), new Vector3(W + 0.4f, H, 0.2f), plate);
+            Trim(new Vector3(s * (W / 2 - 0.06f), 0.25f, 0), new Vector3(0.12f, 0.12f, D), brass); // a seam of brass along the foot of the hull
+        }
+        // Her ribs: a frame every four metres, up both sides and across the overhead; and the seams of her plates, along the hull and across the deck.
+        for (var z = -D / 2 + 2; z < D / 2; z += 4)
+        {
+            Trim(new Vector3(0, H - 0.18f, z), new Vector3(W, 0.36f, 0.3f), rib);
+            Trim(new Vector3(0, 0.006f, z + 2), new Vector3(W, 0.012f, 0.08f), iron);
+            foreach (var s in new[] { -1f, 1f })
             {
-                room.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.25f, BottomRadius = 1.25f, Height = 0.12f, RadialSegments = 20 }, MaterialOverride = brass, Position = stage + new Vector3(side * 10.9f, 2.6f, z), RotationDegrees = new Vector3(0, 0, 90) });
-                room.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.05f, BottomRadius = 1.05f, Height = 0.14f, RadialSegments = 20 }, MaterialOverride = side < 0 && z == 0 ? world : night, Position = stage + new Vector3(side * 10.88f, 2.6f, z), RotationDegrees = new Vector3(0, 0, 90) });
+                Trim(new Vector3(s * (W / 2 - 0.15f), H / 2, z), new Vector3(0.3f, H, 0.3f), rib);
+                foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(s * Walk + e * 0.2f, (H + DoorHigh + 0.3f) / 2, z), new Vector3(0.12f, H - DoorHigh - 0.3f, 0.22f), rib); // and down both faces of the bulkheads along the walk, to the door heads
             }
-        for (var z = -10f; z <= 10; z += 10) room.AddChild(Lairfolk.Placed(Lairfolk.Light("#ffd890", 1.6f, 14), stage + new Vector3(0, 5, z)));
-        // The steward's desk, and bunks for whoever's off watch.
-        _orbitalDeskAt = stage + new Vector3(0, 0, -9);
-        Solid(room, new BoxMesh { Size = new Vector3(4.4f, 1.1f, 1.5f) }, wood, _orbitalDeskAt + Vector3.Up * 0.55f, new BoxShape3D { Size = new Vector3(4.4f, 1.1f, 1.5f) });
-        StandIn(room, "townsfolk", _orbitalDeskAt + new Vector3(0, 0, -1.6f), 0);
-        foreach (var x in new[] { -8.5f, 8.5f })
-            for (var z = 4f; z <= 10; z += 3)
-                Solid(room, new BoxMesh { Size = new Vector3(2.2f, 0.6f, 1.1f) }, wood, stage + new Vector3(x, 0.3f, z), new BoxShape3D { Size = new Vector3(2.2f, 0.6f, 1.1f) });
-        Sign3D(room, _orbitalDeskAt + Vector3.Up * 3.6f, "Your steward\n(E: the takings)", "#ffe0a0", 26);
-        Sign3D(room, room.WayOut + new Vector3(0, 3.4f, -0.6f), $"The lock\n(E: aboard {_sea.ShipName}, and cast off)", "#ffe0a0", 26);
+        }
+        foreach (var s in new[] { -1f, 1f })
+            foreach (var y in new[] { 1.5f, 4.9f })
+            {
+                Trim(new Vector3(s * (W / 2 - 0.04f), y, 0), new Vector3(0.08f, 0.07f, D), rib);
+                foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(s * Walk + e * 0.17f, 4.9f, 0), new Vector3(0.06f, 0.07f, D), rib);
+            }
+        // The walk: grating from the lock to the gallery, a pipe run overhead, and lamps along it.
+        Trim(new Vector3(0, 0.012f, 0), new Vector3(3.6f, 0.024f, D - 1), grate);
+        foreach (var x in new[] { -5.6f, 5.6f }) Round(new Vector3(x, H - 0.75f, 0), 0.16f, D - 0.6f, copper, 'z');
+        foreach (var z in new[] { -22f, 0f, 22f }) Lamp(new Vector3(0, H - 0.9f, z), "#fff0d0", 1.4f, 16);
+        _orbitalRooms.Add(("The walk", new Vector2(0, Gallery / 2), new Vector2(Walk * 2, D - Gallery)));
+
+        // Three rooms a side: a bulkhead onto the walk with a brass-framed doorway, a bulkhead between each and the next, two ports in the hull.
+        (string Name, float Side, float Z0, float Z1)[] rooms =
+        [
+            ("The charging hall", 1, 10, D / 2), ("The crew's quarters", -1, 10, D / 2),
+            ("The mess", 1, -12, 10), ("The counting room", -1, -12, 10),
+            ("The chart room", 1, -D / 2, -12), ("The stores", -1, -D / 2, -12),
+        ];
+        foreach (var (name, s, z0, z1) in rooms)
+        {
+            var (mid, x, middle) = ((z0 + z1) / 2, s * Walk, s * (Walk + W / 2) / 2);
+            Box(new Vector3(x, H / 2, (z0 + mid - DoorWide / 2) / 2), new Vector3(0.3f, H, mid - DoorWide / 2 - z0), plate);
+            Box(new Vector3(x, H / 2, (mid + DoorWide / 2 + z1) / 2), new Vector3(0.3f, H, z1 - mid - DoorWide / 2), plate);
+            Box(new Vector3(x, (DoorHigh + H) / 2, mid), new Vector3(0.3f, H - DoorHigh, DoorWide), plate);
+            foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(x, DoorHigh / 2, mid + e * (DoorWide / 2 + 0.06f)), new Vector3(0.42f, DoorHigh, 0.12f), brass);
+            Trim(new Vector3(x, DoorHigh + 0.06f, mid), new Vector3(0.42f, 0.12f, DoorWide + 0.24f), brass);
+            var sign = Sign3D(room, stage + new Vector3(x - s * 0.24f, DoorHigh + 0.75f, mid), name, "#ffe0a0", 22);
+            (sign.Billboard, sign.Rotation) = (BaseMaterial3D.BillboardModeEnum.Disabled, new Vector3(0, -s * Mathf.Pi / 2, 0)); // lettered on the bulkhead, to be read from the walk
+            if (z0 > -D / 2) Box(new Vector3(middle, H / 2, z0), new Vector3(W / 2 - Walk, H, 0.3f), plate);
+            foreach (var pz in new[] { mid - 4.5f, mid + 4.5f })
+            {
+                Round(new Vector3(s * (W / 2 - 0.1f), 2.8f, pz), 1.35f, 0.12f, brass, 'x');
+                Round(new Vector3(s * (W / 2 - 0.12f), 2.8f, pz), 1.12f, 0.14f, s < 0 && z0 < 0 && z1 > 0 && pz < mid ? world : night, 'x'); // from the counting room, the world
+            }
+            Lamp(new Vector3(middle, H - 1.2f, mid));
+            _orbitalRooms.Add((name, new Vector2(middle, mid), new Vector2(W / 2 - Walk, z1 - z0)));
+        }
+
+        // The gallery, forward: a long window on the dark with the world in it, and a rail to lean on.
+        Trim(new Vector3(0, 3.1f, -D / 2 + 0.04f), new Vector3(Walk * 2 - 1.2f, 4.2f, 0.08f), night);
+        foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(e * (Walk - 0.6f), 3.1f, -D / 2 + 0.1f), new Vector3(0.24f, 4.4f, 0.16f), brass);
+        foreach (var y in new[] { 0.95f, 5.25f }) Trim(new Vector3(0, y, -D / 2 + 0.1f), new Vector3(Walk * 2 - 1.2f, 0.24f, 0.16f), brass);
+        Round(new Vector3(-2.2f, 3.2f, -D / 2 + 0.1f), 1.7f, 0.06f, world, 'z');
+        Box(new Vector3(0, 1.0f, -D / 2 + 1.9f), new Vector3(Walk * 2 - 2, 0.12f, 0.12f), brass);
+        foreach (var x in new[] { -5.6f, -2.8f, 0f, 2.8f, 5.6f }) Trim(new Vector3(x, 0.5f, -D / 2 + 1.9f), new Vector3(0.1f, 1, 0.1f), brass);
+        Sign3D(room, stage + new Vector3(0, 5.9f, -D / 2 + 0.6f), "The gallery", "#ffe0a0", 22);
+        _orbitalRooms.Add(("The gallery", new Vector2(0, -D / 2 + Gallery / 2), new Vector2(Walk * 2, Gallery)));
+
+        // The lock, aft: an iron door in a brass frame.
+        Trim(new Vector3(0, 1.6f, D / 2 - 0.03f), new Vector3(2.6f, 3.2f, 0.1f), iron);
+        foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(e * 1.4f, 1.7f, D / 2 - 0.06f), new Vector3(0.2f, 3.4f, 0.16f), brass);
+        Trim(new Vector3(0, 3.4f, D / 2 - 0.06f), new Vector3(3, 0.2f, 0.16f), brass);
+        Round(new Vector3(0, 1.6f, D / 2 - 0.1f), 0.42f, 0.08f, brass, 'z'); // its wheel
+        Sign3D(room, room.WayOut + new Vector3(0, 4.1f, -0.6f), $"The lock\n(E: aboard {ship}, and cast off)", "#ffe0a0", 26);
+
+        // The charging hall: the ether-boiler, banded in brass, its core alight; pipes off it to the lock; its board of dials; a coal bunker.
+        var boiler = new Vector3(18, 0, 22);
+        Drum(boiler + Vector3.Up * 2.5f, 2.6f, 5, copper);
+        foreach (var y in new[] { 0.9f, 2.5f, 4.1f }) Round(boiler + Vector3.Up * y, 2.68f, 0.26f, brass);
+        room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.95f, Height = 1.9f }, MaterialOverride = ether, Position = stage + boiler + Vector3.Up * 5.5f });
+        Lamp(boiler + new Vector3(-3.4f, 4.6f, 0), "#7ae0ff", 1.3f, 10);
+        Round(boiler + new Vector3(0, 4.4f, 6.6f), 0.3f, 8, copper, 'z');
+        Round(boiler + new Vector3(-6.6f, 5.4f, 0), 0.24f, 8.4f, copper, 'x');
+        Box(new Vector3(12.6f, 0.6f, 22), new Vector3(0.9f, 1.2f, 3), iron);
+        foreach (var z in new[] { 21f, 22f, 23f }) Round(new Vector3(12.6f, 1.24f, z), 0.3f, 0.06f, z == 22 ? ether : brass);
+        Box(new Vector3(23.6f, 0.9f, 13), new Vector3(3.6f, 1.8f, 4), iron);
+        _orbitalChargeAt = stage + new Vector3(11, 0, 22);
+        Sign3D(room, stage + new Vector3(12.6f, 3.3f, 22), $"The ether-boiler\n(E: fill {ship}'s fire)", "#bff0ff", 24);
+
+        // The crew's quarters: bunks two high along the hull, and lockers.
+        foreach (var z in new[] { 14.5f, 22f, 29.5f })
+        {
+            Box(new Vector3(-24.4f, 0.35f, z), new Vector3(2.2f, 0.7f, 4.2f), iron);
+            Trim(new Vector3(-24.4f, 0.78f, z), new Vector3(2, 0.16f, 4), cloth);
+            Trim(new Vector3(-24.4f, 2.2f, z), new Vector3(2.2f, 0.14f, 4.2f), iron);
+            Trim(new Vector3(-24.4f, 2.35f, z), new Vector3(2, 0.16f, 4), cloth);
+            foreach (var e in new[] { -1f, 1f }) Trim(new Vector3(-23.35f, 1.3f, z + e * 2.05f), new Vector3(0.1f, 2.6f, 0.1f), brass);
+        }
+        foreach (var x in new[] { -12f, -14f, -16f, -18f }) Box(new Vector3(x, 1.1f, 10.6f), new Vector3(1.6f, 2.2f, 0.8f), rib);
+
+        // The mess: two long tables with their benches, and the galley stove.
+        foreach (var x in new[] { 13.5f, 20f })
+        {
+            Box(new Vector3(x, 0.85f, -1), new Vector3(1.3f, 0.14f, 7), wood);
+            foreach (var z in new[] { -4f, 2f }) Trim(new Vector3(x, 0.4f, z), new Vector3(0.9f, 0.8f, 0.16f), iron);
+            foreach (var e in new[] { -1f, 1f }) Box(new Vector3(x + e * 1.15f, 0.25f, -1), new Vector3(0.45f, 0.5f, 6.6f), wood);
+        }
+        Box(new Vector3(24.6f, 0.6f, -10.2f), new Vector3(2.2f, 1.2f, 1.4f), iron);
+        Trim(new Vector3(23.48f, 0.5f, -10.2f), new Vector3(0.06f, 0.4f, 0.8f), ember);
+        Round(new Vector3(24.6f, 4, -10.6f), 0.2f, 5.8f, iron);
+
+        // The counting room: the steward's desk across from the door, the strongbox, and the ledgers.
+        _orbitalDeskAt = stage + new Vector3(-16.5f, 0, -1);
+        Solid(room, new BoxMesh { Size = new Vector3(1.5f, 1.1f, 4.4f) }, wood, _orbitalDeskAt + Vector3.Up * 0.55f, new BoxShape3D { Size = new Vector3(1.5f, 1.1f, 4.4f) });
+        StandIn(room, "townsfolk", _orbitalDeskAt + new Vector3(-1.7f, 0, 0), Mathf.Pi / 2);
+        Box(new Vector3(-24.2f, 0.6f, 6), new Vector3(1.8f, 1.2f, 1.4f), iron);
+        foreach (var e in new[] { -0.5f, 0.5f }) Trim(new Vector3(-24.2f + e, 0.6f, 6), new Vector3(0.14f, 1.26f, 1.46f), brass);
+        Box(new Vector3(-16.5f, 1.3f, -11.5f), new Vector3(9, 2.6f, 0.6f), wood);
+        Sign3D(room, _orbitalDeskAt + Vector3.Up * 3.6f, "Your steward\n(E: the takings, the crew)", "#ffe0a0", 26);
+
+        // The chart room: a round table with the dark laid out on it in light, and the world turning over it.
+        Drum(new Vector3(16.5f, 0.45f, -23), 2.3f, 0.9f, rib);
+        Round(new Vector3(16.5f, 0.93f, -23), 2.05f, 0.05f, new StandardMaterial3D { AlbedoColor = new Color("#0c1a34"), EmissionEnabled = true, Emission = new Color("#16346a"), EmissionEnergyMultiplier = 1.4f });
+        room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.55f, Height = 1.1f }, MaterialOverride = world, Position = stage + new Vector3(16.5f, 1.9f, -23) });
+        foreach (var (dx, dz) in new[] { (1.1f, -0.6f), (-0.8f, 1.2f), (-1.3f, -0.9f), (0.4f, 1.5f) })
+            room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.09f, Height = 0.18f }, MaterialOverride = ether, Position = stage + new Vector3(16.5f + dx, 1.05f, -23 + dz) });
+
+        // The stores: crates stacked along the hull, and casks.
+        var stack = 0;
+        foreach (var z in new[] { -31f, -28f, -25f, -22f, -19f, -16f })
+        {
+            Box(new Vector3(-24.2f, 0.8f, z), new Vector3(2.4f, 1.6f, 2.2f), wood);
+            if (stack++ % 2 == 0) Box(new Vector3(-24.3f, 2.3f, z), new Vector3(1.8f, 1.4f, 1.8f), wood);
+            foreach (var e in new[] { -0.7f, 0.7f }) Trim(new Vector3(-23.0f, 0.8f, z + e), new Vector3(0.05f, 1.6f, 0.14f), iron);
+        }
+        foreach (var x in new[] { -18.5f, -17.2f, -15.9f }) Drum(new Vector3(x, 0.6f, -32.6f), 0.55f, 1.2f, wood);
+
+        // Where the crew stand: by the boiler's board, at the chart table, in the stores, by the lock, in the mess, at the gallery rail.
+        foreach (var at in new[] { new Vector3(11, 0, 25), new Vector3(13.2f, 0, -20.6f), new Vector3(-12, 0, -18), new Vector3(3.3f, 0, 28), new Vector3(10.4f, 0, 4.5f), new Vector3(-3.2f, 0, -30.4f) })
+            _orbitalPosts.Add(stage + at);
     }
 
     void OrbitalTalk()
@@ -894,19 +1073,28 @@ public partial class Main
         var far = book.Colonies.Values.Sum(c => TheVoid.Takings(c, day));
         var lines = book.Colonies.Values.Count == 0 ? "You've no colonies out in the dark yet."
             : string.Join(" ", book.Colonies.Values.OrderBy(c => c.Founded).Take(8).Select(c => $"{c.Name}: {TheVoid.Takings(c, day):N0}."));
-        _hud.Talk("Your steward", $"\"The ring's own takings stand at {ring:N0} crowns ({TheVoid.OrbitalIncome} a day). The colonies' ships put in here on their way home, so I've their strongboxes on my books as well. {lines}\"",
+        var crew = CrewAt(TheVoid.OrbitalPost);
+        var hands = crew == 0 ? $"Nobody of your company crews the ring. Leave me some: each adds {CrewGain(1)} to what it takes, and I've work for {TheVoid.MostOrbitalCrew}."
+            : $"{crew} of your company crew the ring, and it takes {CrewGain(crew)} more for it.";
+        var options = new List<(string, Action)>
+        {
             ring + far > 0 ? ($"Take all of it. ({ring + far:N0} crowns)", () =>
             {
-                book.OrbitalCounted = day;
-                foreach (var c in book.Colonies.Values) c.Collected = day;
+                TheVoid.OrbitalEmptied(book, day);
+                foreach (var c in book.Colonies.Values) TheVoid.Emptied(c, day);
                 _player.Crowns += ring + far;
                 Sound.Ui("coin");
                 _hud.EndTalk();
                 _hud.Toast($"{ring + far:N0} crowns, counted out across the desk.", 6);
                 Save();
             }) : ("Leave it to fill.", _hud.EndTalk),
-            ("Rest a while.", () => { _player.Stats.Heal(1e9); _hud.EndTalk(); _hud.Toast("A bunk, a meal, and the world going round under the port. You're whole again.", 5); }),
-            ("Not yet.", _hud.EndTalk));
+        };
+        options.AddRange(CrewTalk(TheVoid.OrbitalPost));
+        if (SteamToCharge) options.Add(($"Fill {_sea.ShipName}'s fire from the ether-boiler.", () => ChargeSteam("The ring's ether-boiler roars, and")));
+        options.Add(("Rest a while.", () => { _player.Stats.Heal(1e9); _hud.EndTalk(); _hud.Toast("A bunk, a meal, and the world going round under the port. You're whole again.", 5); }));
+        options.Add(("Not yet.", _hud.EndTalk));
+        _hud.Talk("Your steward", $"\"The ring's own takings stand at {ring:N0} crowns ({TheVoid.OrbitalIncome * (1 + TheVoid.CrewShare * crew):0} a day). The colonies' ships put in here on their way home, so I've their strongboxes on my books as well. {lines} {hands}\"",
+            [.. options]);
     }
 
     public void LeftTheVoid(string kind)
@@ -916,6 +1104,7 @@ public partial class Main
         _starGuards.Clear();
         _starCaches.Clear();
         (_legate, _seatFight) = (null, false);
+        DismissStarCrew();
         _voidWorlds.Clear();
         _voidStations.Clear();
         EndReaving();
@@ -945,6 +1134,7 @@ public partial class Main
     public Vector3 StarHeartForTest => _starHeartAt;
     public Vector3 ColonyBoxForTest => ColonyBoxAt;
     public Vector3 OrbitalDeskForTest => _orbitalDeskAt;
+    public void DockOrbitalForTest() => DockOrbital();
     public IReadOnlyList<Enemy> StarFoesForTest => _starFoes;
     public IReadOnlyList<(Vector3 At, int N)> StarCachesForTest => _starCaches;
     public Enemy? LegateForTest => _legate;
