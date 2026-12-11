@@ -58,6 +58,9 @@ public partial class Main
         return (ClaudePlayer.BrainUseText(show, all.GetValueOrDefault(show), caps), all.Count);
     }
 
+    /// <summary>The notes that ride in a brain's prompt, whole files only, for the self-test (--vannreport-only).</summary>
+    internal static string VannWholeNotesForTest(IEnumerable<string> files, int max) => ClaudePlayer.WholeNotes(files, max);
+
     /// <summary>What a choice counts as for the loop watch, for the self-test (--vannreport-only).</summary>
     internal static string? VannLoopSigForTest(string kind, string label, string key, string talkingTo) => ClaudePlayer.LoopSigForTest(kind, label, key, talkingTo);
 
@@ -827,7 +830,8 @@ public partial class Main
         /// </summary>
         bool Dread(Enemy e)
         {
-            if (e.DeviantId is null) return false;
+            if (e.DeviantId is not { } id) return false;
+            if (_bouts.LeftAlone(id, BoutNow)) return true; // round after round with it and it still stands: see TrackFight
             if (DeviantOf(e) is not { } d) return P.Stats.Health < P.Stats.MaxHealth * 0.85;
             var beaten = MemoryOf(d)?.TimesKilledThem ?? 0;
             return d.Rank >= Tristinwold.Deviant.Rank.Scourge || d.Level > P.Hero.Level + 2 || beaten >= 2
@@ -883,6 +887,8 @@ public partial class Main
                 s.AppendLine(HelpNear() is > 0 and var help
                     ? $"Help at hand: {help} guards and fighting folk within reach. They go for a deviant that comes at you here, and the rest of the street throws what it can: stand with them and fight it."
                     : "No help here. A town's guards and its people fight a deviant beside you: if you can't beat this one alone, fall back to the nearest town and fight it there, among them.");
+            if (foes.FirstOrDefault(e => e.DeviantId is { } id && _bouts.LeftAlone(id, BoutNow)) is { } enough)
+                s.AppendLine($"You have fought {enough.Stats.Name} round after round and it still stands. Stop fighting it alone: break off for the nearest town and its guards, and leave it be for now.");
             if (FoeNotesLine() is { Length: > 0 } notes) s.AppendLine(notes);
             if (SeenLine() is { Length: > 0 } seen) s.AppendLine(seen);
             if (DyingLine() is { Length: > 0 } dying) s.AppendLine(dying);
@@ -960,7 +966,7 @@ public partial class Main
             foreach (var e in Foes(40).Where(e => Reachable($"foe {e.GetInstanceId()}")).Take(3).ToList())
             {
                 var foe = e;
-                m.Add(new("attack", $"Attack the {e.Stats.Name}{(e.DeviantId is null ? "" : DeviantOf(e) is { } d ? $" (deviant, {d.Rank.ToString().ToLowerInvariant()}, level {d.Level}{(MemoryOf(d) is { TimesKilledThem: > 0 and var k } ? $", has beaten you {k}x" : "")})" : " (a deviant)")}{NoteTag(e.Stats.Name)} ({M(e.GlobalPosition.DistanceTo(p))} {Way(p, e.GlobalPosition)}): close in and keep hitting.", () => Fight(foe), $"foe {e.GetInstanceId()}{(e.FightingCompany ? " after me" : "")}", e.GlobalPosition.DistanceTo(p)));
+                m.Add(new("attack", $"Attack the {e.Stats.Name}{(e.DeviantId is null ? "" : DeviantOf(e) is { } d ? $" (deviant, {d.Rank.ToString().ToLowerInvariant()}, level {d.Level}{(MemoryOf(d) is { TimesKilledThem: > 0 and var k } ? $", has beaten you {k}x" : "")})" : " (a deviant)")}{NoteTag(e.Stats.Name)}{(e.DeviantId is { } worn && _bouts.LeftAlone(worn, BoutNow) ? " (you've fought it round after round today and it still stands: leave it be, or fight it in a town among the guards)" : "")} ({M(e.GlobalPosition.DistanceTo(p))} {Way(p, e.GlobalPosition)}): close in and keep hitting.", () => Fight(foe), $"foe {e.GetInstanceId()}{(e.FightingCompany ? " after me" : "")}", e.GlobalPosition.DistanceTo(p)));
             }
             foreach (var e in Peaceful(25).Take(2).ToList())
             {
@@ -1505,6 +1511,28 @@ public partial class Main
         /// The notes in the brain's knowledge folder (brain\knowledge\*.md: the controls, the court, a player's video...),
         /// for Gemini and the backup brains as well as the local brain, so every brain knows the same things. Read at login.
         /// </summary>
+        /// <summary>
+        /// The notes in a folder, in name order, as many whole files as fit in <paramref name="max"/> characters: a file
+        /// that doesn't fit is left out, not cut off mid-sentence (the small local brain has room for the short notes
+        /// and not for the guide; the bigger brains take them all). A first file too long by itself is cut to fit.
+        /// </summary>
+        internal static string WholeNotes(string folder, int max) =>
+            WholeNotes(System.IO.Directory.GetFiles(folder, "*.md").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(System.IO.File.ReadAllText), max);
+
+        internal static string WholeNotes(IEnumerable<string> files, int max)
+        {
+            var sb = new StringBuilder();
+            foreach (var file in files)
+            {
+                var note = file.Trim();
+                if (note.Length == 0) continue;
+                if (sb.Length == 0 && note.Length > max) return note[..max];
+                if (sb.Length + note.Length + 2 > max) continue;
+                sb.AppendLine().AppendLine(note);
+            }
+            return sb.ToString();
+        }
+
         string KnowledgeBlock()
         {
             var dir = Game._args.GetValueOrDefault("brain", "");
@@ -1512,11 +1540,7 @@ public partial class Main
             if (dir.Length == 0 || !System.IO.Directory.Exists(folder)) return "";
             try
             {
-                var sb = new StringBuilder();
-                foreach (var md in System.IO.Directory.GetFiles(folder, "*.md").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-                    sb.AppendLine().AppendLine(System.IO.File.ReadAllText(md).Trim());
-                var text = sb.ToString().Trim();
-                if (text.Length > 8000) text = text[..8000];
+                var text = WholeNotes(folder, 16000).Trim();
                 return text.Length == 0 ? "" : "\n\nNOTES YOU KEEP (what you've picked up about the world):\n" + text;
             }
             catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { return ""; }
@@ -3660,6 +3684,38 @@ public partial class Main
         string EncountersFile => System.IO.Path.Combine(Mind, "encounters.jsonl");
         readonly Dictionary<string, (bool Player, double MaxHp, bool Deviant)> _fightFoes = [];
         bool _inTracked, _fightFled;
+        /// <summary>His rounds with each deviant (see <see cref="Tristinwold.Shared.VannBouts"/>), the deviants in the fight he's in, and when that was last counted.</summary>
+        Tristinwold.Shared.VannBouts? _boutsKept;
+        Tristinwold.Shared.VannBouts _bouts => _boutsKept ??= LoadBouts();
+        string BoutsFile => System.IO.Path.Combine(Home, "bouts.json");
+        /// <summary>The wall clock, in seconds: the counts outlast a restart or a turn at another character, which the game's own clock doesn't.</summary>
+        static double BoutNow => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+        Tristinwold.Shared.VannBouts LoadBouts()
+        {
+            try
+            {
+                if (System.IO.File.Exists(BoutsFile) && System.Text.Json.JsonSerializer.Deserialize<Tristinwold.Shared.VannBouts>(System.IO.File.ReadAllText(BoutsFile)) is { } kept)
+                {
+                    kept.Tidy(BoutNow);
+                    return kept;
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+            return new();
+        }
+
+        void SaveBouts()
+        {
+            try
+            {
+                _bouts.Tidy(BoutNow);
+                System.IO.File.WriteAllText(BoutsFile, System.Text.Json.JsonSerializer.Serialize(_bouts));
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+        }
+        readonly HashSet<Guid> _fightDeviants = [];
+        double _boutClock;
         double _fightStartH, _fightLow, _fightAt, _nextCounter;
         readonly Dictionary<string, double> _counterFor = [];
         Task<string?>? _counterAsk;
@@ -3761,10 +3817,20 @@ public partial class Main
         void TrackFight(bool fighting)
         {
             var h = P.Stats.Health / Math.Max(1, P.Stats.MaxHealth);
+            var since = Math.Clamp(_clock - _boutClock, 0, 0.5);
+            _boutClock = _clock;
             if (fighting && h > 0)
             {
-                if (!_inTracked) { _inTracked = true; _fightFoes.Clear(); _fightStartH = h; _fightLow = h; _fightAt = _clock; _fightFled = false; _fightPrentices = PrenticesAlong(); }
-                foreach (var e in P.Attackers()) _fightFoes[e.Stats.Name] = (e.Hero is not null, e.Stats.MaxHealth, e.DeviantId is not null);
+                if (!_inTracked) { _inTracked = true; _fightFoes.Clear(); _fightDeviants.Clear(); _fightStartH = h; _fightLow = h; _fightAt = _clock; _fightFled = false; _fightPrentices = PrenticesAlong(); }
+                foreach (var e in P.Attackers())
+                {
+                    _fightFoes[e.Stats.Name] = (e.Hero is not null, e.Stats.MaxHealth, e.DeviantId is not null);
+                    if (e.DeviantId is not { } id) continue;
+                    var first = _fightDeviants.Add(id);
+                    var enough = _bouts.Fought(id, BoutNow, first ? 0 : since, first, out var rounds, out var fought);
+                    if (enough) HadEnoughOf(e, rounds, fought);
+                    if (first || enough) SaveBouts();
+                }
                 _fightLow = Math.Min(_fightLow, h);
             }
             else if (_inTracked && h > 0 && _clock - _fightAt > 2)
@@ -3773,6 +3839,21 @@ public partial class Main
                 if (_fightLow < 0.3 || _fightFled && _fightStartH - _fightLow > 0.4) Encounter(_fightFled ? "ran for it" : "barely came out of it alive");
             }
             TendCounter();
+        }
+
+        /// <summary>
+        /// Round after round with one deviant and it still stands (Vann-Magus and Turlin, for hours, on 2026-12-10): he
+        /// drops what he's doing, and from here it's one he dreads, for an hour, and again from each time it comes back
+        /// for him. The simple brain then runs for the nearest town when it comes at him, and stands with the guards
+        /// there; it won't pick the fight itself.
+        /// </summary>
+        void HadEnoughOf(Enemy e, int rounds, double fought)
+        {
+            var name = System.Text.RegularExpressions.Regex.Replace(e.Stats.Name, @"\s*\(level \d+\)", "").Trim();
+            var told = $"{rounds} round{(rounds == 1 ? "" : "s")}, {Math.Max(1, Math.Round(fought / 60)):0} min of fighting, and it still stands";
+            GD.PrintErr($"[foes] {Me} against {name}: {told}. Breaking off for the nearest town; leaving it be for {Tristinwold.Shared.VannBouts.LeaveFor / 60:0} minutes.");
+            Event("loop", $"{Me} had fought the deviant {name} over and over ({told}) and broke off for the nearest town instead of fighting on alone.", false);
+            if (_doing is not null && Hud.Talking == false) { Release(); _doing = null; }
         }
 
         void Encounter(string outcome)
@@ -4623,12 +4704,7 @@ public partial class Main
                 var persona = System.IO.Path.Combine(dir, "persona.txt");
                 var sb = new StringBuilder(System.IO.File.Exists(persona) ? System.IO.File.ReadAllText(persona) : "Answer with the number of your choice.");
                 var knowledge = System.IO.Path.Combine(dir, "knowledge");
-                var notes = new StringBuilder();
-                if (System.IO.Directory.Exists(knowledge))
-                    foreach (var md in System.IO.Directory.GetFiles(knowledge, "*.md").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-                        notes.AppendLine().AppendLine(System.IO.File.ReadAllText(md));
-                var text = notes.ToString();
-                if (text.Length > cfg.KnowledgeMaxChars) text = text[..cfg.KnowledgeMaxChars];
+                var text = System.IO.Directory.Exists(knowledge) ? WholeNotes(knowledge, cfg.KnowledgeMaxChars) : "";
                 // Outside Vann's court (Ashgrip): the brain knows everything his Gemini brain does (the newcomer's rules and
                 // controls, the game's site and story, his own character sheet), then anything added to knowledge\.
                 var known = Court is null ? Rules + (text.Trim().Length > 0 ? "\n\n" + text : "") : text;
@@ -6209,6 +6285,8 @@ public partial class Main
             public Dictionary<string, int> Calls { get; set; } = [];
             public Dictionary<string, double> Minutes { get; set; } = [];
             public Dictionary<string, double> Allotted { get; set; } = [];
+            /// <summary>The most thinking time each was allowed at any point of the day: Vann's decrees change the split as the day goes.</summary>
+            public Dictionary<string, double> MostAllotted { get; set; } = [];
             public Dictionary<string, string> SpentAt { get; set; } = [];
             public string CapAt { get; set; } = "";
         }
@@ -6265,7 +6343,11 @@ public partial class Main
         {
             var d = all.TryGetValue(day, out var have) ? have : all[day] = new BrainDay();
             foreach (var (k, n) in fresh) d.Calls[k] = d.Calls.GetValueOrDefault(k) + n;
-            if (minutes is { } m) (d.Minutes[who], d.Allotted[who]) = (Math.Round(m, 1), Math.Round(allotted, 1));
+            if (minutes is { } m)
+            {
+                (d.Minutes[who], d.Allotted[who]) = (Math.Round(m, 1), Math.Round(allotted, 1));
+                d.MostAllotted[who] = Math.Max(d.MostAllotted.GetValueOrDefault(who), Math.Round(allotted, 1));
+            }
             if (spentAt.Length > 0) d.SpentAt.TryAdd(who, spentAt);
             if (capAt.Length > 0 && d.CapAt.Length == 0) d.CapAt = capAt;
             foreach (var old in all.Keys.OrderByDescending(k => k, StringComparer.Ordinal).Skip(9).ToList()) all.Remove(old);
@@ -6291,9 +6373,19 @@ public partial class Main
             if (Sum("top-busy") is > 0 and var busy) sb.Append($"; told to wait {Times(busy)}");
             if (Sum("top-failed") is > 0 and var failed) sb.Append($"; failed {Times(failed)}");
             sb.AppendLine(d.CapAt.Length > 0 ? $"; its daily allowance was used up at {d.CapAt}." : "; its daily allowance was not used up.");
+            // Minutes over the allowance aren't an overrun: the clock stops dead at the allowance it has. They mean the
+            // allowance was cut after the minutes were used (a decree of Vann's re-split the day). The review read
+            // "48 of 20 min" as a character running through its limit, and asked for a hard cap that was already there.
+            string Thought(string who, double used)
+            {
+                var allotted = d.Allotted.GetValueOrDefault(who);
+                var most = Math.Max(allotted, d.MostAllotted.GetValueOrDefault(who));
+                var spent = d.SpentAt.TryGetValue(who, out var at) ? $" (spent at {at})" : "";
+                return used <= allotted + 0.5 ? $"{who} {used:0} of {allotted:0} min{spent}"
+                    : $"{who} {used:0} min{spent}, within its allowance when used: the allowance was changed during the day ({(most > allotted + 0.5 ? $"as much as {most:0} min, " : "")}{allotted:0} min by the end), so this is not an overrun";
+            }
             if (d.Minutes.Count > 0)
-                sb.AppendLine("- Thinking time: " + string.Join("; ", d.Minutes.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m =>
-                    $"{m.Key} {m.Value:0} of {d.Allotted.GetValueOrDefault(m.Key):0} min{(d.SpentAt.TryGetValue(m.Key, out var at) ? $" (spent at {at})" : "")}")) + ".");
+                sb.AppendLine("- Thinking time: " + string.Join("; ", d.Minutes.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => Thought(m.Key, m.Value))) + ".");
             var (asked, up) = (Sum("local"), Sum("local-up"));
             sb.AppendLine(asked + up == 0 ? "- Local brain: not asked."
                 : $"- Local brain: asked {Times(asked)}, {Sum("local-used")} of its answers used; {up} question{(up == 1 ? "" : "s")} sent up to a bigger brain.");

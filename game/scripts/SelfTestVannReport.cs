@@ -83,6 +83,26 @@ public partial class SelfTest
             $"each one's thinking minutes, and the first time they ran out ({use.Split((char)10).ElementAtOrDefault(2)})");
         Check(use.Contains("Local brain: asked 300 times, 240 of its answers used; 30 questions sent up to a bigger brain."), $"the local brain's questions ({use.Split((char)10).ElementAtOrDefault(3)})");
         Check(use.Contains("Backup brains: Groq 37 of 100; Cerebras 4 (told to wait once)."), $"the backup brains, most used first, against their allowance where it's known ({use.Split((char)10).LastOrDefault()})");
+        // An allowance cut after the minutes were used (a decree re-split the day) isn't an overrun, and mustn't read as one:
+        // "Vann-Magus 48 of 20 min" had the review asking for a hard cap that was there all along.
+        var (cut, _) = Main.VannBrainUseForTest(
+        [
+            ("2026-12-10", "Vann-Magus", new() { ["top|Vann-Magus"] = 50 }, 30, 60, "", ""),
+            ("2026-12-10", "Vann-Magus", new(), 48, 60, "", ""),
+            ("2026-12-10", "Vann-Magus", new(), 48, 20, "15:12", ""),
+            ("2026-12-10", "Vann-Uno", new(), 12, 20, "", ""),
+        ], "2026-12-10", caps);
+        var cutLine = cut.Split((char)10).ElementAtOrDefault(2) ?? "";
+        Check(cutLine.Contains("Vann-Magus 48 min (spent at 15:12), within its allowance when used: the allowance was changed during the day (as much as 60 min, 20 min by the end), so this is not an overrun; Vann-Uno 12 of 20 min.")
+            && !cutLine.Contains("48 of 20"), $"minutes over an allowance that was cut later are told as that, not as an overrun ({cutLine})");
+        // The notes in a brain's prompt: whole files, as many as fit, never one cut off mid-sentence.
+        var shortNotes = new[] { "# Controls\nWASD.", "", "# Court\nVann leads." };
+        var guide = "# Guide\n" + new string('g', 5000);
+        var small = Main.VannWholeNotesForTest([.. shortNotes, guide], 3800);
+        var big = Main.VannWholeNotesForTest([.. shortNotes, guide], 16000);
+        Check(small.Contains("# Controls") && small.Contains("# Court") && !small.Contains("# Guide") && big.Contains("# Guide") && big.TrimEnd().EndsWith(new string('g', 50)),
+            $"a brain's notes are whole files: the small brain's leave the long guide out, the big brains' carry all of it ({small.Length} and {big.Length} characters)");
+        Check(Main.VannWholeNotesForTest([guide], 3800).Length == 3800, "one file too long by itself is cut to fit, rather than nothing being known");
         var (none, _) = Main.VannBrainUseForTest([], "2026-12-09", caps);
         Check(none == "2026-12-09: no counts kept.", $"a day nothing was counted says so ({none})");
         var (idle, _) = Main.VannBrainUseForTest([("2026-12-10", "Vann-Dos", new(), 12, 60, "", "")], "2026-12-10", caps);
