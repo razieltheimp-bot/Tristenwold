@@ -63,21 +63,25 @@ public class HeroChestServerTests
         // Again within the hour, at any of her chests: nothing.
         core.Handle("Mira", new CityTrade(HeroChests.Put("Mira", HeroChests.Ship, "pearl", 1)));
         _now += TimeSpan.FromMinutes(20);
-        var again = core.Handle("Dax", new CityTrade(HeroChests.Break("Mira", HeroChests.Ship, "Dax")));
+        var again = core.Handle("Dax", new CityTrade(HeroChests.Break("Mira", HeroChests.Wagon, "Dax")));
         Assert.Empty(For(again, "Dax").OfType<HeroSpoils>());
         Assert.Contains("40 minutes", Assert.Single(For(again, "Dax").OfType<Notice>()).Text, StringComparison.Ordinal);
         Assert.Empty(For(again, "Mira"));
         // Breaking into your own, or in someone else's name: refused.
-        Assert.Empty(For(core.Handle("Mira", new CityTrade(HeroChests.Break("Mira", HeroChests.Ship, "Mira"))), "Mira").OfType<HeroSpoils>());
-        Assert.Empty(For(core.Handle("Bram", new CityTrade(HeroChests.Break("Mira", HeroChests.Ship, "Dax"))), "Dax").OfType<HeroSpoils>());
+        Assert.Empty(For(core.Handle("Mira", new CityTrade(HeroChests.Break("Mira", HeroChests.Wagon, "Mira"))), "Mira").OfType<HeroSpoils>());
+        Assert.Empty(For(core.Handle("Bram", new CityTrade(HeroChests.Break("Mira", HeroChests.Wagon, "Dax"))), "Dax").OfType<HeroSpoils>());
 
         // An hour on, it pays again; and with her away, she hears of it when she's back.
         _now += TimeSpan.FromMinutes(41);
         core.Disconnect("Mira");
-        var later = core.Handle("Dax", new CityTrade(HeroChests.Break("Mira", HeroChests.Ship, "Dax")));
+        // A ship's lockbox is never forced, by anyone, whenever.
+        var locked = core.Handle("Dax", new CityTrade(HeroChests.Break("Mira", HeroChests.Ship, "Dax")));
+        Assert.Empty(For(locked, "Dax").OfType<HeroSpoils>());
+        Assert.Contains("won't be forced", Assert.Single(For(locked, "Dax").OfType<Notice>()).Text, StringComparison.Ordinal);
+        var later = core.Handle("Dax", new CityTrade(HeroChests.Break("Mira", HeroChests.Wagon, "Dax")));
         Assert.Single(For(later, "Dax").OfType<HeroSpoils>());
         var back = core.Connect(Hi("Mira"));
-        Assert.Contains(For(back, "Mira").OfType<Notice>(), n => n.Text.Contains("Dax broke into your sea chest", StringComparison.Ordinal));
+        Assert.Contains(For(back, "Mira").OfType<Notice>(), n => n.Text.Contains("Dax broke into your strongbox", StringComparison.Ordinal));
         Assert.DoesNotContain(For(core.Connect(Hi("Mira")), "Mira").OfType<Notice>(), n => n.Text.Contains("broke into", StringComparison.Ordinal)); // told once
     }
 

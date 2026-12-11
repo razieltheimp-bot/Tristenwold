@@ -33,7 +33,7 @@ public partial class Enemy
     public const float CompanyGuards = 18;
 
     /// <summary>Spoiling for a fight: it goes for people on sight (not a wary or a timid thing, a farm's beast, a guard, a youngling).</summary>
-    bool Aggressive => !Kind.Wary && !Kind.Timid && Owner is null && !Watch && !Young && !Kin && Hero is null && !Criminal && !Yielded;
+    bool Aggressive => !Kind.Wary && !Kind.Timid && Owner is null && !Watch && !Young && !Kin && Hero is null && Puppet is null && !Criminal && !Yielded;
 
     /// <summary>Whether it's going for this hero, or any of their company.</summary>
     bool SetOn(Player hero) => FightingCompany && _target == hero || _rival is { } r && IsInstanceValid(r) && r.Leader == hero;

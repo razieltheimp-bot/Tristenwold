@@ -19,6 +19,7 @@ public partial class SelfTest
     async Task VoidTest()
     {
         var (p, hud, city, sea) = (main.PlayerNode, main.HudNode, main.Economy, main.Sea);
+        main.VoidPiratesRoam = false; // nobody comes up on her out there but what the test puts there
         await Frames(10);
         var book = main.VoidBookForTest;
         async Task Hold(int frames)
@@ -293,6 +294,8 @@ public partial class SelfTest
         await Frames(3);
         Check(main.StarWorldForTest == verdance && beasts.Count >= 5 && beasts.Any(e => e.Kind.Id == "void_stalker") && elder?.Verb == "speak to the elder" && hud.Options.Any(o => o.StartsWith("Give the gift")),
             $"a living world has beasts ({string.Join(", ", beasts.GroupBy(e => e.Kind.Name).Select(g => $"{g.Count()} {g.Key}"))}) and people of its own, who'll take a gift for land ({string.Join(" / ", hud.Options)})");
+        var folk = StarPeoples.Of(verdance);
+        Check(Main.StarFolkUnder(main.IndoorsNode!, folk.Name) >= 7, $"its people are its own, not Tristinwold's: {folk.Name}, with a {folk.Beast}'s head and a hide of #{folk.Hide} ({Main.StarFolkUnder(main.IndoorsNode!, folk.Name)} of them)");
         hud.Choose("Not yet");
         await Up();
         Beside(halcyon);
@@ -303,6 +306,9 @@ public partial class SelfTest
         await Frames(3);
         Check(main.StarWorldForTest == halcyon && main.StarFoesForTest.Count == 0 && factor?.Verb == "speak to the factor" && hud.Options.Any(o => o.StartsWith("Buy a charter")) && hud.Options.Any(o => o.StartsWith("Sell what")),
             $"a port somebody else got to first: its factor buys, and its governor sells charters ({string.Join(" / ", hud.Options)})");
+        var portFolk = StarPeoples.Of(halcyon);
+        Check(Main.StarFolkUnder(main.IndoorsNode!, portFolk.Name) >= 8 && portFolk != folk && portFolk.Name != folk.Name,
+            $"and the port's people are another people again: {portFolk.Name}, with a {portFolk.Beast}'s head and a hide of #{portFolk.Hide} ({Main.StarFolkUnder(main.IndoorsNode!, portFolk.Name)} of them)");
         hud.Choose("Not yet");
         await Up();
 

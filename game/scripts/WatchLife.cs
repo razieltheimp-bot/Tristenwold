@@ -101,8 +101,10 @@ public partial class Main
     /// <summary>The party's watch options for one of the company: post them to each place of the hero's, or bring them back.</summary>
     IEnumerable<(string, Action)> WatchOptions(Bond bond)
     {
+        foreach (var aboard in GuardOptions(bond)) yield return aboard; // or left aboard the skyboat or the ship
         if (bond.Posted is { } place)
         {
+            if (VesselGuards.IsPlace(place)) yield break;
             yield return ($"Bring {bond.Name} back from the watch at {WatchCalled(place)}", () => { BringFromWatch(bond); ShowParty(); });
             yield break;
         }
@@ -115,7 +117,7 @@ public partial class Main
     void TendWatchers()
     {
         var ours = Watch.Posts(_city, _player.Company).ToHashSet();
-        foreach (var b in _bonds.Where(b => b.Posted is { } at && !ours.Contains(at)).ToList())
+        foreach (var b in _bonds.Where(b => b.Posted is { } at && !VesselGuards.IsPlace(at) && !ours.Contains(at)).ToList())
         {
             _hud.Log($"{b.Name} comes home from the watch: {WatchCalled(b.Posted!)} isn't yours any more.");
             b.Posted = null;

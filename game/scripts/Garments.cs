@@ -1040,11 +1040,12 @@ public static class Garments
     /// A shapeshifter's half-form: the beast's head on the furred human body (a snout or a muzzle, its ears, a crest or
     /// tusks where it has them), claws on the hands, and its tail grown from the small of the back.
     /// </summary>
-    static void Hybrid(Skeleton3D sk, Measure m, string kind, List<Node> made)
+    static void Hybrid(Skeleton3D sk, Measure m, string spec, List<Node> made)
     {
+        var kind = Hybrids.Kind(spec); // the beast; the hide may be its own (another world's people)
         var (head, hips) = (Hang(sk, "Head", made), Hang(sk, "Hips", made));
-        var fur = Armoury.Leather("#" + Hybrids.Fur(kind).ToHtml(false));
-        var pale = Armoury.Leather("#" + Hybrids.Fur(kind).Lightened(0.35f).ToHtml(false));
+        var fur = Armoury.Leather("#" + Hybrids.Fur(spec).ToHtml(false));
+        var pale = Armoury.Leather("#" + Hybrids.Fur(spec).Lightened(0.35f).ToHtml(false));
         var dark = Armoury.Leather("#1e1a16");
         var face = new Vector3(0, m.Top - 0.13f, 0.1f);
         MeshInstance3D Limb(Vector3 from, Vector3 way, float length, float r0, float r1, Material paint)

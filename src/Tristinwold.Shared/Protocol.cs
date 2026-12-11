@@ -34,6 +34,13 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(StrikeDeviant), "strike_deviant")]
 [JsonDerivedType(typeof(DeviantRoams), "deviant_roams")]
 [JsonDerivedType(typeof(StrikeCreature), "strike_creature")]
+[JsonDerivedType(typeof(StrikeFoe), "strike_foe")]
+[JsonDerivedType(typeof(VesselAt), "vessel_at")]
+[JsonDerivedType(typeof(VesselGone), "vessel_gone")]
+[JsonDerivedType(typeof(TakeVessel), "take_vessel")]
+[JsonDerivedType(typeof(LeaveVessel), "leave_vessel")]
+[JsonDerivedType(typeof(CallVessel), "call_vessel")]
+[JsonDerivedType(typeof(VesselSeen), "vessel_seen")]
 // server -> client
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(Rejected), "rejected")]
@@ -58,6 +65,8 @@ namespace Tristinwold.Shared;
 [JsonDerivedType(typeof(DeviantHurt), "deviant_hurt")]
 [JsonDerivedType(typeof(CreatureHurt), "creature_hurt")]
 [JsonDerivedType(typeof(Creatures), "creatures")]
+[JsonDerivedType(typeof(FoeStruck), "foe_struck")]
+[JsonDerivedType(typeof(Vessels), "vessels")]
 public abstract record Message;
 
 // ---- client -> server ----------------------------------------------------------------------
@@ -113,7 +122,19 @@ public sealed record CityTrade(Gameplay.CityAction Action) : Message;
 /// others see them in it; "" for nothing, null from a game too old to say (drawn in its class's look, as before).
 /// <paramref name="Ride"/>: what they're aboard or astride (a skyboat, their ship, a wagon, a dragon), so others see them riding it; null on foot.
 public sealed record Moved(string Look, string? Avatar, string Name, float X, float Y, float Z, float Yaw, float Speed, string? Clip, int Beat, bool Hidden = false, bool Safe = false, bool Down = false,
-    IReadOnlyList<Follower>? Followers = null, string? Gear = null, Ride? Ride = null) : Message;
+    IReadOnlyList<Follower>? Followers = null, string? Gear = null, Ride? Ride = null, IReadOnlyList<Foe>? Foes = null) : Message;
+
+/// <summary>
+/// One of the creatures fighting a hero, as the heroes near them see it (<see cref="Moved.Foes"/>, see
+/// <see cref="Wire.FoesFeature"/>): the hero's own game moves it, and says here what it is (<paramref name="Kind"/> as the
+/// bestiary names it, <paramref name="Look"/> as the game's bodies are named, how big), what it's called, where it is, how
+/// it's moving, what it's doing (<paramref name="Clip"/> and <paramref name="Beat"/>, as a hero's), and what it has left.
+/// <paramref name="Id"/> is its name in that game, for blows sent back (<see cref="StrikeFoe"/>); <paramref name="Key"/> its
+/// name in every game, if it has one (one of the wild's shared creatures, or a deviant), so a game that has its own copy
+/// can put that one away while this one's being fought. <paramref name="Dead"/>: it just fell.
+/// </summary>
+public sealed record Foe(string Id, string Kind, string Look, string Name, float Size, float X, float Y, float Z, float Yaw, float Speed, double Health, double MaxHealth,
+    string? Clip = null, int Beat = 0, bool Dead = false, string? Key = null);
 
 /// <summary>
 /// What a hero is riding, as other players see it: <paramref name="Kind"/> says what to draw ("skyboat"; "ship", with
@@ -180,6 +201,12 @@ public sealed record DeviantRoams(Guid Id, double X, double Z, ulong Seed, strin
 /// </summary>
 public sealed record StrikeCreature(string Key, double Share) : Message;
 
+/// <summary>
+/// A blow landed on a foe another hero's game moves (see <see cref="Foe"/>): whose it is, its name there, and the blow.
+/// That game decides what it does. Only sent to a server with <see cref="Wire.FoesFeature"/>.
+/// </summary>
+public sealed record StrikeFoe(string Owner, string Id, double Damage, DamageKind Kind, Gameplay.AttackKind Attack, bool Crit) : Message;
+
 // ---- server -> client ----------------------------------------------------------------------
 
 public sealed record Welcome(string Player, string Campaign, IReadOnlyList<string> Flags) : Message;
@@ -218,6 +245,45 @@ public sealed record DeviantHurt(Guid Id, double Health, string? Killer = null) 
 /// At 0 it's dead, for everyone, till its herd moves back in, and <paramref name="Killer"/> is whose blow did it.
 /// </summary>
 public sealed record CreatureHurt(string Key, double Health, string? Killer = null) : Message;
+
+/// <summary>
+/// A hero's boat or aircraft, lying where it was left (see <see cref="Wire.VesselsFeature"/>): whose it is, what it is
+/// (<paramref name="Kind"/>: "skyboat" or "ship"; <paramref name="Look"/> as a ride is named, "ship:flying:steam"), its name,
+/// where it lies, where home is (its berth), and what's in its firebox and left of its hull. <paramref name="Rev"/> counts
+/// every time someone other than its owner has moved it, so the owner's stale word can be told from fresh.
+/// <paramref name="Holder"/>: who's made off with it, while they're in it. <paramref name="Called"/>: its owner has called
+/// it home, and it goes the moment the holder leaves it.
+/// </summary>
+public sealed record Vessel(string Owner, string Kind, string Name, string Look, float X, float Z, float Yaw, float HomeX, float HomeZ,
+    double Fuel = 0, double Hull = 100, int Rev = 0, string? Holder = null, bool Called = false, string? Guards = null, string? Slain = null)
+{
+    /// <summary>At her own berth: in the harbour master's keeping, where nobody makes off with her (and nobody else's game draws her).</summary>
+    [JsonIgnore] public bool AtHome => X == HomeX && Z == HomeZ;
+}
+
+/// <summary>A hero's word on where their own vessel lies, nobody in it (see <see cref="Vessel"/>).</summary>
+public sealed record VesselAt(Vessel Vessel) : Message;
+
+/// <summary>A hero's own vessel isn't lying anywhere: they're in it, or it's no more.</summary>
+public sealed record VesselGone(string Kind) : Message;
+
+/// <summary>Take another hero's vessel, standing beside it.</summary>
+public sealed record TakeVessel(string Owner, string Kind, string? Killed = null) : Message;
+
+/// <summary>A vessel's owner has heard which of their guards were killed for her (see <see cref="Vessel.Slain"/>): the server can forget it.</summary>
+public sealed record VesselSeen(string Kind) : Message;
+
+/// <summary>Whoever took a vessel has left it: where, and what's left in it.</summary>
+public sealed record LeaveVessel(string Owner, string Kind, float X, float Z, float Yaw, double Fuel, double Hull) : Message;
+
+/// <summary>A vessel's owner calls it home: at once if nobody's in it, and otherwise the moment whoever took it leaves it.</summary>
+public sealed record CallVessel(string Kind) : Message;
+
+/// <summary>Every hero's vessel as it lies, whenever one changes (see <see cref="Vessel"/>).</summary>
+public sealed record Vessels(IReadOnlyList<Vessel> All) : Message;
+
+/// <summary>Another hero struck one of the foes this game moves (see <see cref="StrikeFoe"/>).</summary>
+public sealed record FoeStruck(string From, string Id, double Damage, DamageKind Kind, Gameplay.AttackKind Attack, bool Crit) : Message;
 
 /// <summary>Every creature of the wilds hurt or dead just now, sent to a game when it joins, so it brings none back whole that isn't.</summary>
 public sealed record Creatures(IReadOnlyList<CreatureHurt> Hurt) : Message;
@@ -345,6 +411,28 @@ public static class Wire
     /// game still moves them itself; only what's been done to them is shared.
     /// </summary>
     public const string CreaturesFeature = "creatures1";
+
+    /// <summary>
+    /// The creatures fighting a hero, seen and fought by the heroes near them: a game that knows them says so in its
+    /// <see cref="Hello"/> and sends them with where its hero is (<see cref="Moved.Foes"/>); a server that passes them on
+    /// (and blows back, <see cref="StrikeFoe"/>, <see cref="FoeStruck"/>) says so in its <see cref="Welcome"/>'s flags.
+    /// Against an older server every game's fights are its own to see, as before.
+    /// </summary>
+    public const string FoesFeature = "foes1";
+
+    /// <summary>
+    /// The heroes' boats and aircraft lying where they were left, for others to take, and for their owners to call home
+    /// (see <see cref="Vessel"/>): a game that knows them says so in its <see cref="Hello"/>, a server that keeps them in
+    /// its <see cref="Welcome"/>'s flags. Against an older server every hero's vessels are their own business, as before.
+    /// </summary>
+    public const string VesselsFeature = "vessels1";
+
+    /// <summary>
+    /// A server that keeps the job board (notices pinned up, taken and handed in: see Gameplay.JobBoard) and the heroes'
+    /// shrines and faiths (see Gameplay.Faiths) says so in its <see cref="Welcome"/>'s flags. Against an older server a
+    /// game leaves both alone: what it pinned up or raised would only be lost at the next word from the server.
+    /// </summary>
+    public const string BoardFeature = "board1", FaithFeature = "faith1";
 
     /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks

@@ -227,8 +227,9 @@ public partial class Main
         TendFleet(1); // the fleet in the harbour, and its runs
         TendCountry();
         TendLandings();
+        TendVessels(); // every hero's boats and aircraft, where they lie; and the one this hero's made off with
         if (_skyboat is { Carrying: true, Aboard: false } gone && (!_sea.Skyboat || !IsInstanceValid(gone))) CrewAtEase();
-        if (!_sea.Skyboat) { _skyboat?.QueueFree(); _skyboat = null; return; }
+        if (!_sea.Skyboat || OwnHidden(SeaBook.SkyboatKind)) { _skyboat?.QueueFree(); _skyboat = null; return; }
         if (_skyboat is { Aboard: true }) return;
         var at = new Vector3((float)_sea.SkyX, 0, (float)_sea.SkyZ);
         var near = new Vector2(at.X - _player.GlobalPosition.X, at.Z - _player.GlobalPosition.Z).Length() < 260 && _indoors is null && _cave is null;
@@ -246,6 +247,7 @@ public partial class Main
             [("Take the helm", () => { _hud.EndTalk(); BoardSkyboat(); }),
             .. SkyPilot() is { } pilot ? new (string, Action)[] { ($"Sit forward, with {pilot.Name} at the helm", () => { _hud.EndTalk(); BoardSkyboat(helm: false); SkyWhereTo(); }) } : [],
             ("Stoke her", SkyFirebox),
+            .. SkyMateOption(() => SkyAction(_player.GlobalPosition)?.Act()),
             SkyBeltsOption(_hud.EndTalk),
             ("Leave her", _hud.EndTalk)]));
     }

@@ -130,6 +130,9 @@ public sealed class CampaignState
     }
     Dictionary<string, Sleeper> _sleepers = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The heroes' boats and aircraft, where they lie (see <see cref="Vessel"/>): kept, so one moved while its owner's away is where it was left when they're back.</summary>
+    public List<Vessel> Vessels { get; set; } = [];
+
     /// <summary>Word kept for players who were away when it came (whose chest was broken into), by player, given them when they're back.</summary>
     public Dictionary<string, List<string>> Mail
     {
@@ -137,6 +140,9 @@ public sealed class CampaignState
         set => _mail = new(value ?? [], StringComparer.OrdinalIgnoreCase);
     }
     Dictionary<string, List<string>> _mail = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What heroes have asked for on the job board in their own words, for whoever runs the world to read (the host's "asks").</summary>
+    public List<string> Asks { get; set; } = [];
 
     /// <summary>Things Vann has said lately, so he doesn't repeat himself (and so a voice model has memory).</summary>
     public List<string> VannMemory { get; set; } = [];

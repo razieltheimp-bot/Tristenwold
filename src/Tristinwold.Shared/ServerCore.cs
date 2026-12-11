@@ -99,13 +99,15 @@ public sealed partial class ServerCore
         KnowsChat(name, hello);
         KnowsDeviants(name, hello);
         KnowsCreatures(name, hello);
+        KnowsFoes(name, hello);
+        KnowsVessels(name, hello);
         Dirty = true;
         var asleep = State.Sleepers.ContainsKey(name);
         var away = WakeUp(name);
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.ChestFeature, Wire.HallFeature, Wire.ManyHallsFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.BoardFeature, Wire.FaithFeature, Wire.ChestFeature, Wire.HallFeature, Wire.ManyHallsFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature, Wire.FoesFeature, Wire.VesselsFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),
@@ -120,6 +122,7 @@ public sealed partial class ServerCore
         if (away is not null) outgoing.Add(new(name, away));
         if (ChatFor(name) is { } said) outgoing.Add(said); // what's been said lately
         if (CreaturesFor(name) is { } wounded) outgoing.Add(new(name, wounded)); // the wild's creatures hurt or dead just now
+        if (VesselsFor(name) is { } vessels) outgoing.Add(new(name, vessels)); // everyone's boats and aircraft, where they lie
         outgoing.AddRange(MailFor(name)); // whose chests they broke into while this hero was away
         return outgoing;
     }
@@ -130,10 +133,12 @@ public sealed partial class ServerCore
         _chatters.Remove(player);
         ForgetDeviants(player);
         _creatureKnowers.Remove(player);
+        _foeKnowers.Remove(player);
+        var vessels = LeaveVesselsOf(player); // one they'd taken lies where they were last seen
         FallAsleep(player);
         _sights.Remove(player);
         if (State.Groups.TryGetValue(player, out var g) && g.Area.Length > 0) _lastLeft[player] = (g.Area, _clock());
-        return [new(null, RosterMessage()), new(null, SleepersMessage())];
+        return [new(null, RosterMessage()), new(null, SleepersMessage()), .. vessels];
     }
 
     // ---- Player messages ------------------------------------------------------------------------
@@ -164,6 +169,13 @@ public sealed partial class ServerCore
             StrikeDeviant s => OnStrikeDeviant(player, s),
             DeviantRoams r => OnDeviantRoams(player, r),
             StrikeCreature s => OnStrikeCreature(player, s),
+            StrikeFoe s => OnStrikeFoe(player, s),
+            VesselAt v => OnVesselAt(player, v),
+            VesselGone v => OnVesselGone(player, v),
+            TakeVessel v => OnTakeVessel(player, v),
+            LeaveVessel v => OnLeaveVessel(player, v),
+            CallVessel v => OnCallVessel(player, v),
+            VesselSeen v => OnVesselSeen(player, v),
             _ => [],
         };
     }
@@ -177,8 +189,10 @@ public sealed partial class ServerCore
             Followers = m.Followers?.Take(MostFollowers).Select(f => f with { Name = Clip(f.Name, 40), Look = Clip(f.Look, 60), Gear = f.Gear is null ? null : Clip(f.Gear, 300), Kind = f.Kind is null ? null : Clip(f.Kind, 60), Level = Math.Clamp(f.Level, 0, 99) }).ToList(),
             Ride = m.Ride is not { Kind: not null } r ? null : r with { Kind = Clip(r.Kind, 60), Name = r.Name is null ? null : Clip(r.Name, 40), Size = float.IsFinite(r.Size) ? Math.Clamp(r.Size, 0.1f, 20f) : 1 },
         };
-        _sights[player] = where;
-        return [new(null, new Seen(player, where), Except: player)];
+        where = where with { Foes = Tidy(player, m.Foes) };
+        _sights[player] = where with { Foes = null }; // a newcomer is told where they are, not a fight that's moved on
+        if (where.Foes is not null) return [.. SeenWithFoes(player, where), .. VesselCarried(player, where)];
+        return [new(null, new Seen(player, where), Except: player), .. VesselCarried(player, where)];
     }
 
     /// <summary>The most one blow between heroes may do, and the most of anything one fall may hand over.</summary>
@@ -430,6 +444,7 @@ public sealed partial class ServerCore
         who                        groups, areas, keystones, who their Vann is
         board                      contracts with their secrets
         post <id> <pay> <title>    pin a new contract
+        asks                       what players have asked for on the job board in their own words
         done <id>                  close a contract and pay whoever holds it
         reopen <id>                put a contract back on the board
         say <text>                 announce to every table (it goes on the world chat, from the server)
@@ -469,6 +484,8 @@ public sealed partial class ServerCore
             case "board":
                 return (string.Join('\n', State.Contracts.Select(c =>
                     $"[{c.Id}] {c.Status}{(c.ClaimedBy is null ? "" : $" ({c.ClaimedBy})")} {c.Title} - {c.Pay} gp, {c.PostedBy}. Secret: {Or(c.Secret, "-")}")), []);
+            case "asks":
+                return (State.Asks.Count == 0 ? "Nobody's asked for anything in their own words yet." : string.Join('\n', State.Asks), []);
             case "post":
             {
                 if (!int.TryParse(Arg(1), out var pay) || Arg(0).Length == 0 || After(2).Length == 0)

@@ -21,12 +21,13 @@ public partial class SelfTest
         (sea.OwnShip, sea.ShipName, sea.Hull, sea.Voyage, sea.Steam, sea.Flies) = (true, "the Wren", 100, null, false, false);
         (sea.ShipX, sea.ShipZ) = (Main.ShipBerth.X, Main.ShipBerth.Z);
         sea.Hold.Clear();
-        // Keeps the scripted hero on their feet through a long wait in a fight.
+        // Keeps the scripted hero, and their company, on their feet through a long wait in a fight (on a slow machine a wait of frames is a long fight).
         async Task Hold(int frames)
         {
             for (var i = 0; i < frames; i++)
             {
                 if (!p.Downed) p.Stats.Heal(1e9);
+                foreach (var c in main.CrewForTest) if (c.State != EnemyState.Dead) c.Stats.Heal(1e9);
                 await Frames(1);
             }
         }
@@ -106,7 +107,7 @@ public partial class SelfTest
         Check(boarders.Count == rover.Hands && onDeck >= rover.Hands / 2, $"her crew come over the rail onto your deck ({onDeck} of {boarders.Count} on it; fight {main.FightForTest?.Rover.Ship ?? "none"}, she's {pirates.Now}; {string.Join(", ", boarders.Select(e => $"{e.Stats.Name} {e.GlobalPosition - ship.GlobalPosition}"))}; {hud.Recent(4)})");
         Check(boarders.Any(e => e.Stats.Name == crew.Captain && e.Kind.Id == "pirate_captain"), $"{crew.Captain} at their head");
         var wolf = main.CrewForTest.FirstOrDefault();
-        Check(wolf is not null && !wolf.Carried && ship.OnDeck(wolf.GlobalPosition), "your company's loose on the deck to fight them");
+        Check(wolf is not null && !wolf.Carried && ship.OnDeck(wolf.GlobalPosition), $"your company's loose on the deck to fight them ({(wolf is null ? "nobody" : $"{wolf.State}, carried {wolf.Carried}, {wolf.GlobalPosition - ship.GlobalPosition}")}; {main.CrewForTest.Count()} in the company)");
         var hull = sea.Hull;
         await Hold(120);
         await Ticks(3);
@@ -217,5 +218,107 @@ public partial class SelfTest
         await Teleport(beach!.Value);
         place = await PlaceAt(s => s == "sea");
         Check(main.SeaSoundsForTest(p.GlobalPosition).Shore && place == "sea", $"down on the beach it's the surf you hear ({place}, area {main.Area})");
+    }
+
+    /// <summary>
+    /// Sky pirates (--skypirates-only): an airship shows in the air about a hero who's flying, well clear of the city, and
+    /// keeps the air; she comes for a skyboat and shoots at her (there's nothing of her to board), and her gas-bag shot
+    /// through she comes down and her chest is the hero's; she comes for a flying ship, lays herself alongside in the
+    /// air and her crew come over the rail, as a crew at sea would.
+    /// </summary>
+    async Task SkyPiratesTest()
+    {
+        var (p, hud, sea) = (main.PlayerNode, main.HudNode, main.Sea);
+        main.RoversRoam = false;
+        foreach (var old in main.RoversForTest) old.QueueFree();
+        async Task Hold(int frames)
+        {
+            for (var i = 0; i < frames; i++)
+            {
+                if (!p.Downed) p.Stats.Heal(1e9);
+                await Frames(1);
+            }
+        }
+        static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
+
+        // ---- the skyboat: shot at, and shooting back ----
+        if (!sea.Skyboat) main.FittedForTest(Engines.Skyboat, 10);
+        var spot = new Vector3(0, 0, -(City.OuterRadius + 900));
+        await Teleport(spot);
+        (sea.SkyX, sea.SkyZ, sea.SkyFuel, sea.SkyHull, sea.SkyBelts) = (p.GlobalPosition.X + 3, p.GlobalPosition.Z, 9000, 100, true);
+        main.TendSkyboatForTest();
+        await Frames(5);
+        var boat = main.SkyboatNode;
+        Check(boat is not null, "the skyboat's there, out in the country");
+        if (boat is null) return;
+        main.BoardSkyboatForTest();
+        boat.GlobalPosition = boat.GlobalPosition with { Y = Skyboat.Floor(boat.GlobalPosition) + 60 };
+        await Hold(10);
+        Check(main.AboardSkyboat && boat.GlobalPosition.Y > Skyboat.Floor(boat.GlobalPosition) + 30, $"up in her, well clear of the city ({boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition):0} m up)");
+
+        var shown = main.PutOutAloftForTest(boat.GlobalPosition);
+        await Hold(5);
+        Check(shown is { Aloft: true, HullMark: not null } && shown.Rover.Sort == "sky pirates" && shown.GlobalPosition.Y > OwnVessel.Floor(shown.GlobalPosition) + 30
+            && Flat(shown.GlobalPosition, boat.GlobalPosition) is > 240 and < 480,
+            $"an airship of sky pirates shows, off in the air about her ({shown?.Rover.Ship}, {(shown is null ? 0 : Flat(shown.GlobalPosition, boat.GlobalPosition)):0} m off, {(shown is null ? 0 : shown.GlobalPosition.Y - OwnVessel.Floor(shown.GlobalPosition)):0} m up)");
+        await Hold(120);
+        Check(shown is not null && IsInstanceValid(shown) && shown.GlobalPosition.Y > OwnVessel.Floor(shown.GlobalPosition) + 12, "and keeps the air, over land or sea");
+        shown?.QueueFree();
+        await Frames(3);
+
+        var rover = SeaRover.OfTheSky(new Tristinwold.Deviant.Rng(11), p.Hero.Level, spot.Length());
+        var pirates = main.PutOutRoverForTest(boat.GlobalPosition + new Vector3(100, 0, 0), rover, Mathf.Pi / 2);
+        await Hold(5);
+        main.WatchTheSeaForTest();
+        Check(pirates.Now == RoverShip.Doing.Chasing && hud.Heard("An airship!") && hud.Heard(rover.Captain), $"her lookout sees the skyboat and she comes about for her ({pirates.Now})");
+        for (var t = 0; t < 80 && sea.SkyHull >= 100; t++) { await Hold(30); main.WatchTheSeaForTest(); }
+        Check(sea.SkyHull < 100 && main.AboardSkyboat && main.FightForTest is null, $"a skyboat's too small to board: she's shot at instead ({sea.SkyHull:0}% of her hull left, {pirates.GlobalPosition.DistanceTo(boat.GlobalPosition):0} m off)");
+        var crowns = p.Crowns;
+        var bag = pirates.HullMark;
+        Check(bag is not null && bag.GlobalPosition.DistanceTo(pirates.GlobalPosition) < 40 && p.FoesNow().Contains(bag), "her gas-bag is there to be shot at");
+        bag?.TakeHit(1e7, Tristinwold.Deviant.DamageKind.Physical, AttackKind.Weapon, false, p);
+        await Hold(10);
+        var high = pirates.GlobalPosition.Y;
+        Check(pirates.Beaten && p.Crowns > crowns + 100 && hud.Heard("gas-bag is in ribbons") && pirates.HullMark is null, $"her gas-bag shot through, she's beaten and her chest is the hero's (+{p.Crowns - crowns} crowns)");
+        await Hold(180);
+        Check(pirates.GlobalPosition.Y < high - 5, $"and she comes down ({high - pirates.GlobalPosition.Y:0} m lower already)");
+        pirates.QueueFree();
+        boat.SetDown();
+        await Hold(5);
+        main.LeaveSkyboatForTest();
+        await Hold(5);
+
+        // ---- a flying ship: boarded, in the air ----
+        (sea.OwnShip, sea.ShipName, sea.Size, sea.Hull, sea.Voyage, sea.Steam, sea.Flies, sea.Dives, sea.Voids, sea.Fuel) = (true, "the Kite", ShipSize.Medium, 100, null, true, true, false, false, 9000);
+        (sea.ShipX, sea.ShipZ) = (p.GlobalPosition.X + 14, p.GlobalPosition.Z);
+        main.TendSkyboatForTest();
+        await Frames(5);
+        var ship = main.VesselNode;
+        Check(ship is not null, "her own flying ship's there too");
+        if (ship is null) return;
+        ship.GlobalPosition = ship.GlobalPosition with { Y = OwnVessel.Floor(ship.GlobalPosition) + 70 };
+        main.BoardVesselForTest();
+        await Hold(10);
+        var height = ship.GlobalPosition.Y - OwnVessel.Floor(ship.GlobalPosition);
+        Check(main.AboardShip && height > 40, $"at her wheel, up in the air ({height:0} m up)");
+        var crew = SeaRover.OfTheSky(new Tristinwold.Deviant.Rng(12), p.Hero.Level, spot.Length()) with { Hands = 6 };
+        var airship = main.PutOutRoverForTest(ship.GlobalPosition + ship.GlobalTransform.Basis.X.Normalized() * 90, crew, ship.Rotation.Y);
+        await Hold(5);
+        main.WatchTheSeaForTest();
+        Check(airship.Now == RoverShip.Doing.Chasing, $"an airship comes about for a flying ship too ({airship.Now})");
+        for (var t = 0; t < 60 * 60 && main.FightForTest is null; t++) await Hold(1);
+        height = ship.GlobalPosition.Y - OwnVessel.Floor(ship.GlobalPosition);
+        Check(main.FightForTest == airship && airship.Now == RoverShip.Doing.Grappled && Mathf.Abs(airship.GlobalPosition.Y - ship.GlobalPosition.Y) < 1 && height > 40 && !main.AboardShip,
+            $"she lays herself alongside up there and grapples ({airship.Now}, {height:0} m up, {airship.GlobalPosition.DistanceTo(ship.GlobalPosition):0} m off)");
+        await Hold(150);
+        var boarders = main.RovingCrewForTest;
+        var onDeck = boarders.Count(e => ship.OnDeck(e.GlobalPosition));
+        Check(boarders.Count >= crew.Hands - 1 && onDeck >= crew.Hands / 2 && boarders.Any(e => e.Stats.Name == crew.Captain), $"and her crew come over the rail onto the hero's deck, in the air ({onDeck} of {boarders.Count} on it)");
+        crowns = p.Crowns;
+        foreach (var e in main.RovingCrewForTest) e.TakeHit(1e7, Tristinwold.Deviant.DamageKind.Physical, AttackKind.Weapon, false, p);
+        for (var t = 0; t < 300 && main.FightForTest is not null; t++) await Hold(1);
+        Check(main.FightForTest is null && airship.Beaten && p.Crowns > crowns + 100, $"beaten, the captain's chest is the hero's (+{p.Crowns - crowns} crowns), and the airship's left to come down");
+        foreach (var left in main.RoversForTest) left.QueueFree();
+        main.RoversRoam = true;
     }
 }

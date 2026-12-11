@@ -181,13 +181,13 @@ public partial class SelfTest
         var link = new TestLink { Status = ClientStatus.Connected };
         main.UseLinkForTest(link);
         main.ServerChestsForTest(true);
-        city.Apply(HeroChests.Put("Mira", HeroChests.Ship, "pearl", 2));
+        city.Apply(HeroChests.Put("Mira", HeroChests.Wagon, "pearl", 2));
         pearls = p.Pack.Count("pearl");
-        main.BreakInForTest("Mira", HeroChests.Ship);
-        Check(link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "chest_break", Contract: "Mira", Town: HeroChests.Ship } && t.Action.Item == p.Company) && p.Pack.Count("pearl") == pearls,
+        main.BreakInForTest("Mira", HeroChests.Wagon);
+        Check(link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "chest_break", Contract: "Mira", Town: HeroChests.Wagon } && t.Action.Item == p.Company) && p.Pack.Count("pearl") == pearls,
             "on a server, it's the server that's asked");
-        main.HandleForTest(new HeroSpoils(HeroChests.SpoilsFrom("Mira", HeroChests.Ship), [new("pearl", 2)], 0, 0, 0));
-        Check(p.Pack.Count("pearl") == pearls + 2 && hud.Heard("You force the lock of Mira's sea chest") && city.ChestOf("Mira", HeroChests.Ship)!["pearl"] == 2,
+        main.HandleForTest(new HeroSpoils(HeroChests.SpoilsFrom("Mira", HeroChests.Wagon), [new("pearl", 2)], 0, 0, 0));
+        Check(p.Pack.Count("pearl") == pearls + 2 && hud.Heard("You force the lock of Mira's strongbox") && city.ChestOf("Mira", HeroChests.Wagon)!["pearl"] == 2,
             "and its haul comes to you, Mira's chest as it was");
         main.ServerChestsForTest(false);
         main.UseLinkForTest(null);

@@ -677,6 +677,7 @@ public partial class Enemy : Fighter
     {
         if (attacker.Leader is { } led && IsInstanceValid(led)) damage *= led.CompanyMight; // a hero people follow gladly: their company hits harder for it
         if (Hero is not null) { HeroStruck?.Invoke(this, damage, kind ?? attacker.Kind.DamageKind, AttackKind.Weapon, crit); return; } // a hero's dragon, at another player
+        if (Puppet is not null) { StruckAsPuppet(damage, kind ?? attacker.Kind.DamageKind, AttackKind.Weapon, crit); return; } // a companion or a guard, at another hero's foe
         if (State == EnemyState.Dead) return;
         var result = Stats.TakeHit(damage, kind ?? attacker.Kind.DamageKind, AttackKind.Weapon, crit, attacker.Stats);
         if (_target is null && State != EnemyState.Fleeing) { _rival = attacker; State = EnemyState.Fighting; }
@@ -778,6 +779,7 @@ public partial class Enemy : Fighter
     public override void _PhysicsProcess(double delta)
     {
         if (Hero is not null) return; // another player's hero: their own game moves them
+        if (Puppet is not null) return; // another hero's foe: their game moves it (see SharedFoes)
         GiveWay();
         if (Carried && State != EnemyState.Dead) return;
         if (State == EnemyState.Dead)
@@ -1400,6 +1402,7 @@ public partial class Enemy : Fighter
     public HitResult TakeHit(double damage, DamageKind kind, AttackKind attack, bool crit, Player by)
     {
         if (Hero is not null) { HeroStruck?.Invoke(this, damage, kind, attack, crit); return new HitResult(damage, 0, 0, false, crit, false); }
+        if (Puppet is not null) { StruckAsPuppet(damage, kind, attack, crit); return new HitResult(damage, 0, 0, false, crit, false); }
         if (Foresees > 0 && GD.Randf() < Foresees) { Provoke(by); return new HitResult(0, 0, 0, false, crit, false); }
         LastBlow = kind;
         var result = Stats.TakeHit(damage, kind, attack, crit, by.Stats);

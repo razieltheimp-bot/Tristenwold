@@ -13,18 +13,51 @@ namespace Tristinwold.Game;
 /// </summary>
 public partial class Main
 {
-    /// <summary>Who of the company can take a helm: the first apprentice or squire that's with the hero, alive.</summary>
-    Bond? SkyPilot() => _bonds.FirstOrDefault(b => b.Following && PartyRules.IsApprentice(b) && BodyOf(b) is { } body && body.State != EnemyState.Dead);
+    /// <summary>Who of the company can take her helm: the one who rides in her with the hero, if they're an apprentice or a squire.</summary>
+    Bond? SkyPilot() => SkyMate()?.Bond is { } b && PartyRules.IsApprentice(b) ? b : null;
 
-    /// <summary>Those who ride in her: everyone with the hero but what they'd ride themselves (a horse or a dragon doesn't fit in a lifeboat, and follows below).</summary>
-    IEnumerable<Enemy> SkyRiders() => _companions.Where(c => IsInstanceValid(c) && c.State != EnemyState.Dead && c != _player.Mount && c != _worn && c.Leader == _player && (c.Bond is null || !IsMount(c.Bond)));
+    /// <summary>She's a lifeboat: besides the hero she holds this many, and the rest of the company follow below.</summary>
+    public const int SkyboatHolds = 1;
+    /// <summary>Whom the hero's said comes with them in her (a companion's name), if they've said.</summary>
+    string? _skyMate;
+
+    /// <summary>Those who could ride in her: everyone with the hero but what they'd ride themselves (a horse or a dragon doesn't fit in a lifeboat).</summary>
+    IEnumerable<Enemy> SkyCouldRide() => _companions.Where(c => IsInstanceValid(c) && c.State != EnemyState.Dead && c != _player.Mount && c != _worn && c.Leader == _player && (c.Bond is null || !IsMount(c.Bond)));
+
+    /// <summary>The one who does: whoever the hero's picked, or else an apprentice (who can take her helm), or else the first of the company.</summary>
+    Enemy? SkyMate()
+    {
+        var could = SkyCouldRide().ToList();
+        return could.FirstOrDefault(c => _skyMate is not null && c.Stats.Name == _skyMate)
+            ?? could.FirstOrDefault(c => c.Bond is { Following: true } b && PartyRules.IsApprentice(b)) ?? could.FirstOrDefault();
+    }
+
+    /// <summary>Those who ride in her: the hero and one other, and that's her full.</summary>
+    IEnumerable<Enemy> SkyRiders() => SkyMate() is { } mate ? [mate] : [];
+
+    /// <summary>On the ground beside her: who comes along, when there's more than one who could.</summary>
+    (string, Action)[] SkyMateOption(Action back)
+    {
+        var could = SkyCouldRide().ToList();
+        if (could.Count < 2 || SkyMate() is not { } now) return [];
+        return [($"She holds you and one other: {now.Stats.Name} comes. Take someone else", () =>
+        {
+            var next = could[(could.IndexOf(now) + 1) % could.Count];
+            _skyMate = next.Stats.Name;
+            _hud.Toast($"{next.Stats.Name} comes with you in her. The rest follow below, and catch you up when she's down.", 5);
+            back();
+        })];
+    }
 
     /// <summary>Each frame she's carrying them: in their places along her boards, the one with the helm at the helm.</summary>
     public void SkyCrewAboard(Skyboat boat)
     {
         var pilot = boat.AtHelm ? null : SkyPilot();
         var i = 0;
-        foreach (var c in SkyRiders())
+        var riders = SkyRiders().ToList();
+        // Anyone else who was in her (the hero's picked another) is out of her, and follows below.
+        foreach (var c in _companions.Where(c => IsInstanceValid(c) && c.Carried && !riders.Contains(c))) c.Carried = false;
+        foreach (var c in riders)
         {
             c.Carried = true;
             var helm = pilot is not null && c.Bond == pilot;

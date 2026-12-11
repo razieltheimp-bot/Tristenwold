@@ -54,6 +54,7 @@ public partial class Main
         City.Decks = DeckAt;
         _rovers.RemoveAll(r => !IsInstanceValid(r));
         TendBoarding(delta);
+        TendSkyHulls();
         TendKnocks();
         ShowHullBar();
         if ((_roverTick -= delta) > 0) return;
@@ -66,6 +67,10 @@ public partial class Main
     /// <summary>Out on the open sea in her: afloat (not up in the air), and clear of the harbour and the city.</summary>
     bool OutAtSea(OwnVessel ship) => ship.GlobalPosition.Y < WorldGen.WaterLevel + 1 && Flat(ship.GlobalPosition, ShipBerth) > 250
         && new Vector2(ship.GlobalPosition.X, ship.GlobalPosition.Z).Length() > City.OuterRadius + 150;
+
+    /// <summary>Up in the air in her (a flying ship, or the skyboat), and clear of the city: where sky pirates hunt.</summary>
+    static bool InTheAir(Node3D craft) => craft.GlobalPosition.Y > OwnVessel.Floor(craft.GlobalPosition) + 10
+        && new Vector2(craft.GlobalPosition.X, craft.GlobalPosition.Z).Length() > City.OuterRadius + 250;
 
     bool DeepWater(Vector3 at) => _world.Height(at.X, at.Z) < WorldGen.WaterLevel - 4 && !Brasswake.Blocks(at.X, at.Z);
 
@@ -83,15 +88,19 @@ public partial class Main
         // Aboard somebody else's ship on a voyage, out of the harbour: she's on the same sea, and fair game to the same crews.
         var crewed = !out_ && _atSea is { UnderWay: true, HeroAboard: true } c && _indoors is null && _cave is null
             && Flat(c.GlobalPosition, ShipBerth) > 600 && new Vector2(c.GlobalPosition.X, c.GlobalPosition.Z).Length() > City.OuterRadius + 400 ? c : null;
-        var hunted = out_ || crewed is { FairGame: true };
-        Vector3? prey = out_ ? ship!.GlobalPosition : crewed?.GlobalPosition;
+        // Up in the air, in a flying ship of their own or in the skyboat: the sea's crews can't reach them, and the sky's can.
+        var flying = ship is not null && IsInstanceValid(ship) && OnOwnShip && _atSea is null && _indoors is null && _cave is null && InTheAir(ship);
+        var boat = !flying && _skyboat is { Aboard: true } sky && IsInstanceValid(sky) && _indoors is null && _cave is null && InTheAir(sky) ? sky : null;
+        var up = flying || boat is not null;
+        var hunted = out_ || crewed is { FairGame: true } || up;
+        Vector3? prey = out_ || flying ? ship!.GlobalPosition : boat?.GlobalPosition ?? crewed?.GlobalPosition;
         // The company's patrols want anyone with a price on their head, and any pirate's ship with her crew aboard her; an honest
         // ship they leave be (and the crews after her had better look out for them).
         var wanted = _standing.Outlaw || crewed is not null && _sea.Outlaw;
         SeaFights();
         foreach (var r in _rovers)
         {
-            var after = hunted && (r.Rover.Lawless || wanted); // whether this one would come for her
+            var after = hunted && (r.Rover.Lawless || wanted) && r.Rover.Aloft == up; // whether this one would come for her (a ship on the water can't reach one in the air, nor an airship one afloat)
             if (!after && r.Now == RoverShip.Doing.Chasing) r.Now = RoverShip.Doing.Roaming;
             if (!after || prey is not { } quarry || _fight is not null) continue;
             var far = Flat(r.GlobalPosition, quarry);
@@ -102,6 +111,9 @@ public partial class Main
                     _hud.Toast(_standing.Outlaw
                         ? $"A sail, and the company's colours! {Capital(r.Rover.Ship)}, marines under {r.Rover.Captain}. There's {_standing.Bounty} crowns on your head, and she's coming about to collect. Outrun her, or stand and fight!"
                         : $"A sail, and the company's colours! {Capital(r.Rover.Ship)}, marines under {r.Rover.Captain}. They know a pirate's ship when they see one, and she's coming about for us. Keep the deck work up, or stand to!", 9);
+                else if (r.Rover.Aloft) _hud.Toast(boat is not null
+                    ? $"An airship! {Capital(r.Rover.Ship)}, sky pirates: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for you. A skyboat's too small for them to board, so they'll shoot: outrun her, or put your swivel gun through her gas-bag!"
+                    : $"An airship! {Capital(r.Rover.Ship)}, sky pirates: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for you. Outrun her, or stand and fight: they'll lay her alongside and come over the rail, up here.", 9);
                 else _hud.Toast(crewed is null
                     ? $"A sail! {Capital(r.Rover.Ship)}, {r.Rover.Sort}: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for you. Outrun her, or stand and fight!"
                     : $"A sail! {Capital(r.Rover.Ship)}, {r.Rover.Sort}: {r.Rover.Crew} under {r.Rover.Captain}, and she's coming about for us. Keep the deck work up and she may not catch us; or stand to and fight!", 8);
@@ -112,6 +124,8 @@ public partial class Main
                 _hud.Toast($"{Capital(r.Rover.Ship)} falls astern and gives up the chase.", 5);
             }
         }
+        if (boat is not null) SkyShots(boat);
+        if (up && RoversRoam && _rovers.Count(r => !r.Beaten && r.Rover.Aloft) < SeaRover.MostAloft && _lootRng.Chance(SeaRover.AloftOdds)) PutOutAloft(prey!.Value);
         if (out_ && RoversRoam && _rovers.Count(r => !r.Beaten) < SeaRover.MostAbout) PutOut(ship!.GlobalPosition);
         // On a voyage aboard somebody else's ship the same crews are out on the same water, as many of them, and they come for her
         // as they'd come for a ship of the hero's own. A named captain who's out after her is one of them, in their own ship.
@@ -151,11 +165,86 @@ public partial class Main
         }
     }
 
+    /// <summary>A sky pirates' airship, somewhere off in the air about the hero, at about their height.</summary>
+    RoverShip? PutOutAloft(Vector3 about)
+    {
+        for (var tries = 0; tries < 12; tries++)
+        {
+            var a = _lootRng.NextDouble() * Math.Tau;
+            var r = SeaRover.SpawnNear + 40 + _lootRng.NextDouble() * (SeaRover.SpawnFar - SeaRover.SpawnNear);
+            var at = about + new Vector3((float)Math.Cos(a), 0, (float)Math.Sin(a)) * (float)r;
+            if (new Vector2(at.X, at.Z).Length() < City.OuterRadius + 200 || _rovers.Any(o => Flat(o.GlobalPosition, at) < SeaRover.Apart)) continue;
+            at.Y = Mathf.Max(about.Y + (float)(_lootRng.NextDouble() * 40 - 10), OwnVessel.Floor(at) + 40);
+            return PutOutRover(at, SeaRover.OfTheSky(_lootRng, _player.Hero.Level, new Vector2(at.X, at.Z).Length()), (float)(_lootRng.NextDouble() * Math.Tau));
+        }
+        return null;
+    }
+
+    /// <summary>An airship's guns at the skyboat, once a second: near enough, and loaded, she fires; and some of it goes home.</summary>
+    void SkyShots(Skyboat boat)
+    {
+        foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Rover.Aloft && r.Now == RoverShip.Doing.Chasing && r.GlobalPosition.DistanceTo(boat.GlobalPosition) < SeaRover.SkyShotReach))
+        {
+            if ((r.Reload -= 1) > 0) continue;
+            r.Reload = SeaRover.SkyShotEvery;
+            var hit = _lootRng.Chance(SeaRover.SkyShotHits);
+            var from = r.GlobalPosition + Vector3.Up * 4;
+            Effects.Bolt(this, from, hit ? boat.GlobalPosition + Vector3.Up : boat.GlobalPosition + new Vector3((float)_lootRng.NextDouble() * 12 - 6, (float)_lootRng.NextDouble() * 8 - 2, (float)_lootRng.NextDouble() * 12 - 6), Tristinwold.Deviant.DamageKind.Physical, 0.3f);
+            if (!hit) continue;
+            _sea.KnockSky(r.Rover.SkyShot);
+            _hud.Toast($"A ball from {r.Rover.Ship} goes through her planks: the skyboat's hull is at {_sea.SkyHull:0}%.", 4);
+        }
+    }
+
+    /// <summary>
+    /// Every frame: each airship's gas-bag rides over her, to be shot at. Shot through, she's coming down, and her captain's
+    /// chest with her. While her crew are over the hero's rail it's the crew that has to be beaten, as at sea.
+    /// </summary>
+    void TendSkyHulls()
+    {
+        foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Rover.Aloft && r.HullMark is not null))
+        {
+            var bag = r.HullMark!;
+            if (!IsInstanceValid(bag)) { r.HullMark = null; continue; }
+            if (r.Beaten) { bag.QueueFree(); r.HullMark = null; continue; }
+            if (_fight == r) bag.Stats.Heal(1e9);
+            else if (bag.State == EnemyState.Dead || bag.Stats.Health <= 0) { r.HullMark = null; BroughtDown(r); continue; }
+            bag.GlobalPosition = r.GlobalTransform * new Vector3(0, RoverShip.BagHeight, -0.6f);
+        }
+    }
+
+    /// <summary>Her gas-bag's in ribbons: she's coming down, and the captain's chest is the hero's.</summary>
+    void BroughtDown(RoverShip r)
+    {
+        var (crowns, goods) = r.Rover.Chest(_lootRng);
+        _player.Crowns += crowns;
+        Take(goods);
+        _sea.Repelled++;
+        Reckon(r.Rover);
+        r.Drift();
+        var list = string.Join(", ", goods.Select(g => $"{g.N} {Items.Get(g.Id)?.Name ?? g.Id}"));
+        _hud.Toast($"{Capital(r.Rover.Ship)}'s gas-bag is in ribbons, and she's going down, {r.Rover.Captain} and {r.Rover.Crew} with her. Their chest goes over her side as she heels, and it's yours: {crowns} crowns, and {list}.", 10);
+        Sound.Ui("coin", -2);
+        Save();
+    }
+
     RoverShip PutOutRover(Vector3 at, SeaRover rover, float yaw)
     {
         var ship = new RoverShip(this, rover) { Called = rover.Ship, Moored = true };
         AddChild(ship);
-        ship.GlobalPosition = at with { Y = (float)WorldGen.WaterLevel };
+        ship.GlobalPosition = rover.Aloft ? at : at with { Y = (float)WorldGen.WaterLevel };
+        if (rover.Aloft)
+        {
+            // Her gas-bag, as something to shoot at: it rides with her, does nothing, and is seen only by its name and what's left of it.
+            var bag = Enemy.Create(Bestiary.Get("sky_hull"), at + Vector3.Up * RoverShip.BagHeight, rover.Danger, look: "townsfolk");
+            bag.Stats.Name = $"{Capital(rover.Ship)}'s gas-bag";
+            bag.Carried = true;
+            AddEnemy(bag);
+            bag.Figure.Visible = false;
+            bag.HoldAloft();
+            bag.RefreshPlate();
+            ship.HullMark = bag;
+        }
         ship.Rotation = new Vector3(0, yaw, 0);
         ship.Goal = RoverGoal(ship);
         _rovers.Add(ship);
@@ -169,7 +258,7 @@ public partial class Main
         {
             var a = _lootRng.NextDouble() * Math.Tau;
             var to = ship.GlobalPosition + new Vector3((float)Math.Cos(a), 0, (float)Math.Sin(a)) * (float)(150 + _lootRng.NextDouble() * 200);
-            if (DeepWater(to)) return to;
+            if (ship.Aloft || DeepWater(to)) return to;
         }
         return ship.GlobalPosition - ship.GlobalTransform.Basis.Z * 100;
     }
@@ -177,6 +266,9 @@ public partial class Main
     /// <summary>Where a chasing ship steers: for the hero's ship while she's far, then for the place alongside her.</summary>
     public Vector3 Quarry(RoverShip r)
     {
+        // An airship after the skyboat keeps her guns' length off her beam: there's nothing of her to lay alongside.
+        if (r.Aloft && _skyboat is { Aboard: true } boat && IsInstanceValid(boat) && !OnOwnShip)
+            return Flat(r.GlobalPosition, boat.GlobalPosition) > 45 ? boat.GlobalPosition : r.GlobalPosition - r.GlobalTransform.Basis.Z * 30;
         if (_atSea is { UnderWay: true, HeroAboard: true } crewed) // a crew's ship, with the hero aboard her
         {
             if (Flat(r.GlobalPosition, crewed.GlobalPosition) > 70)
@@ -195,6 +287,11 @@ public partial class Main
         return AlongsideOf(ship, r.Side);
     }
 
+    /// <summary>How high a chasing airship wants to be: level with whoever she's after.</summary>
+    public float QuarryHeight(RoverShip r) =>
+        _skyboat is { Aboard: true } boat && IsInstanceValid(boat) && !OnOwnShip ? boat.GlobalPosition.Y - 3
+        : _vessel is { } ship && IsInstanceValid(ship) ? ship.GlobalPosition.Y : r.GlobalPosition.Y;
+
     static Vector3 AlongsideOf(OwnVessel ship, int side) => ship.GlobalPosition + ship.GlobalTransform.Basis.X.Normalized() * side * Alongside;
 
     // ---- boarding ---------------------------------------------------------------------------------------------
@@ -203,7 +300,7 @@ public partial class Main
     void Grapple(RoverShip r, OwnVessel ship)
     {
         r.Now = RoverShip.Doing.Grappled;
-        r.GlobalPosition = AlongsideOf(ship, r.Side) with { Y = (float)WorldGen.WaterLevel };
+        r.GlobalPosition = AlongsideOf(ship, r.Side) with { Y = r.Aloft ? ship.GlobalPosition.Y : (float)WorldGen.WaterLevel };
         r.Rotation = new Vector3(0, ship.Rotation.Y, 0);
         if (ship.Aboard) // the hero's off the wheel to meet them, and the company with them
         {
@@ -296,6 +393,10 @@ public partial class Main
         if (_fight is not { } r) return;
         foreach (var e in _rovingCrew.Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Carried && e.Swimming).ToList())
             e.QueueFree(); // over the side, and gone in the swell
+        // In the air there's no swell to take them: whoever goes over the side is gone, a long way down.
+        if (IsInstanceValid(r) && r.Aloft)
+            foreach (var e in _rovingCrew.Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead && !e.Carried && e.GlobalPosition.Y < r.GlobalPosition.Y - 8).ToList())
+                e.QueueFree();
         _rovingCrew.RemoveAll(e => !IsInstanceValid(e) || e.State == EnemyState.Dead || e.IsQueuedForDeletion());
         if (!IsInstanceValid(r)) { EndFight(); return; }
         var ship = _vessel is { } v && IsInstanceValid(v) ? v : null;
@@ -595,9 +696,9 @@ public partial class Main
         }
         if (_sea.Skyboat && _skyboat is { Aboard: true } boat && _sea.SkyHull <= 0) CrashSkyboat(boat);
         // Chasers that have caught her up lay themselves alongside.
-        if (_fight is null && _vessel is { } mine && IsInstanceValid(mine) && OutAtSea(mine) && OnOwnShip)
-            foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Now == RoverShip.Doing.Chasing))
-                if (Flat(r.GlobalPosition, AlongsideOf(mine, r.Side)) < 5) { Grapple(r, mine); break; }
+        if (_fight is null && _vessel is { } mine && IsInstanceValid(mine) && (OutAtSea(mine) || InTheAir(mine)) && OnOwnShip)
+            foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Now == RoverShip.Doing.Chasing && r.Aloft == InTheAir(mine)))
+                if (Flat(r.GlobalPosition, AlongsideOf(mine, r.Side)) < 5 && (!r.Aloft || Mathf.Abs(r.GlobalPosition.Y - mine.GlobalPosition.Y) < 4)) { Grapple(r, mine); break; }
         // And the same with a crew's ship the hero's aboard on a voyage: it's her crew's fight, and the hero's with them (see AtSea).
         if (_fight is null && _atSea is { UnderWay: true, HeroAboard: true, FairGame: true } crewed)
             foreach (var r in _rovers.Where(r => IsInstanceValid(r) && r.Now == RoverShip.Doing.Chasing))
@@ -741,6 +842,7 @@ public partial class Main
     public RoverShip? FightForTest => _fight;
     public RoverShip PutOutRoverForTest(Vector3 at, SeaRover rover, float yaw) => PutOutRover(at, rover, yaw);
     public void WatchTheSeaForTest() => WatchTheSea();
+    public RoverShip? PutOutAloftForTest(Vector3 about) => PutOutAloft(about);
     public string? RoverVerbForTest => RoverAction(_player.GlobalPosition)?.Verb;
     public void BoardRoverForTest(RoverShip r) => BoardRover(r);
     public void PrizeTalkForTest(RoverShip r) => PrizeTalk(r);

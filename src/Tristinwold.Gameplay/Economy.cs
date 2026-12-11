@@ -133,6 +133,25 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction OrderPost(string owner, string work, int pay) => new("order_post", work, pay, owner);
     public static CityAction OrderFit(string key, string by, int level) => new("order_fit", by, Contract: key, N: level);
     public static CityAction OrderDone(string key) => new("order_done", Contract: key);
+    // The job board (see BoardJob): a notice put up, taken down to do, handed in, settled and taken away.
+    public static CityAction JobMake(string owner, string item, int n, int pay) => new("job_post", item, pay, owner, N: n, Town: nameof(BoardKind.Make));
+    public static CityAction JobBeast(string owner, BoardKind kind, string beast, int pay) => new("job_post", beast, pay, owner, Town: kind.ToString());
+    public static CityAction JobAsk(string owner, string words, int pay) => new("job_post", null, pay, owner, Items: [words], Town: nameof(BoardKind.Request));
+    public static CityAction JobTake(string id, string by) => new("job_take", by, Contract: id);
+    public static CityAction JobDrop(string id, string by) => new("job_drop", by, Contract: id);
+    public static CityAction JobDone(string id, string by, IReadOnlyList<string>? items = null) => new("job_done", by, Contract: id, Items: items);
+    public static CityAction JobBeastDone(string id, string by, string kind, int level, string name) => new("job_done", by, Contract: id, Items: [name], N: level, Town: kind);
+    public static CityAction JobSettle(string id) => new("job_settle", Contract: id);
+    public static CityAction JobRefuse(string id) => new("job_refuse", Contract: id);
+    public static CityAction JobClose(string id) => new("job_close", Contract: id);
+    /// <summary>A shrine raised, and its faith founded (or another raised to it); and what's done at one (see <see cref="Faiths"/>).</summary>
+    public static CityAction FaithFound(string owner, string hero, string faith, string to, bool cult, double x, double z) => new("faith_found", hero, Contract: owner, Town: faith, Items: [to], N: cult ? 1 : 0, X: x, Z: z);
+    public static CityAction FaithJoin(int shrine, string who) => new("faith_join", who, N: shrine);
+    public static CityAction FaithLeave(string who) => new("faith_leave", who);
+    public static CityAction FaithBless(int shrine, string who) => new("faith_bless", who, N: shrine);
+    public static CityAction FaithOffer(int shrine, string who, int crowns) => new("faith_offer", who, crowns, N: shrine);
+    public static CityAction FaithCollect(int shrine) => new("faith_collect", N: shrine);
+    public static CityAction FaithDown(int shrine) => new("faith_down", N: shrine);
     // The ventures past the map's edge (see Beyond): crowns paid into a council's purse by a hero at its table; the first to reach the Elderwild; the first to leave the sky.
     public static CityAction CouncilPay(string town, string hero, int crowns) => new("council_pay", hero, N: crowns, Town: town);
     public static CityAction ElderwildFound(string by) => new("elderwild_found", by);
@@ -475,6 +494,7 @@ public sealed partial class CityEconomy
         foreach (var g in Goods) e.Yesterday[g.Good] = 1;
         e.News.Add("Trade's steady in Tristinwold. The boats are out and the forges are lit.");
         e.PostContracts(new Rng(seed ^ 0xC0A7));
+        e.PostJobs(new Rng(seed ^ 0x10B5));
         return e;
     }
 
@@ -634,6 +654,9 @@ public sealed partial class CityEconomy
         // Contracts run out, and the businesses that are short post new ones.
         Contracts.RemoveAll(c => c.Expires < Day || c.Left <= 0);
         PostContracts(rng);
+        // The board and the shrines roll their own dice, off the day: nothing else in the city's day falls differently for them.
+        PostJobs(new Rng((ulong)Day * 7919 + 0x10B5));
+        TendShrines(new Rng((ulong)Day * 104729 + 0x5A17));
 
         // The city's caravans, out along every road it knows.
         told.AddRange(Roads.TradeDay(this, Day, rng));
@@ -775,6 +798,8 @@ public sealed partial class CityEconomy
             case { } guild when guild.StartsWith("guild_", StringComparison.Ordinal): return GuildAct(a);
             case "plant" when a.Contract is not null: return Plant(a.Contract, a.X, a.Z);
             case { } order when order.StartsWith("order_", StringComparison.Ordinal): return OrderAct(a);
+            case { } job when job.StartsWith("job_", StringComparison.Ordinal): return JobAct(a);
+            case { } faith when faith.StartsWith("faith_", StringComparison.Ordinal): return FaithAct(a);
             case "council_pay" or "elderwild_found" or "void_reached" or "void_claim" or "void_orbital": return BeyondAct(a);
             case "outlaw" when a.Item is { } outlaw: return Outlawed(outlaw, a.N);
             case "word" when a.Word is { } word: return Heard(word);

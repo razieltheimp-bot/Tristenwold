@@ -39,6 +39,7 @@ public partial class Main
         }
         yield return ($"Found {(_city.ColoniesOf(_player.Company).Any() ? "another" : "a")} colony here ({Halls.PlanOf(HallKind.Colony).FoundCost} crowns, from level 5; it wants open land, as far from any town as Tristinwold is from its neighbours)", () => FoundHall(Halls.PlanOf(HallKind.Colony)));
         if (Groves.MayPlant(_player.Class.Id)) yield return ($"Plant a tree here ({Groves.Mana:0} mana)", () => { _hud.EndTalk(); PlantTree(); });
+        foreach (var shrine in ShrinePack()) yield return shrine; // any hero, of any class: a shrine, and a faith of their own
     }
 
     /// <summary>Why a hall can't stand here, if it can't: it wants open land of its own, out of the towns.</summary>

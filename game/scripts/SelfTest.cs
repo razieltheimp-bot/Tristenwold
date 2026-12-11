@@ -44,7 +44,14 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--herofight-only")) { await HeroFightTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--sounds-only")) { await SoundsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--chat-only")) { await ChatTest(); Finish(0); return; }
-            if (OS.GetCmdlineUserArgs().Contains("--shared-only")) { await SharedRidesTest(); await SharedDeviantsTest(); await SharedCreaturesTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--shared-only")) { await SharedRidesTest(); await SharedDeviantsTest(); await SharedCreaturesTest(); await SharedFoesTest(); await SharedVesselsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--foes-only")) { await SharedFoesTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--vessels-only")) { await SharedVesselsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--jobs-only")) { await JobBoardTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--guards-only")) { await VesselGuardsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--shrines-only")) { await ShrineTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--skypirates-only")) { await SkyPiratesTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--skyride-only")) { await SkyRideTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--quick-only")) { await QuickTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--store-only")) { await OtherStoreTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--stats-only")) { await StatsTest(); Finish(0); return; }
@@ -3181,8 +3188,8 @@ public partial class SelfTest(Main main) : Node
         Input.ActionRelease("move_forward");
         await Frames(5);
         var up = boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition);
-        Check(grey.Carried && tobin.Carried && grey.GlobalPosition.DistanceTo(boat.GlobalPosition) < 3.5f && tobin.GlobalPosition.DistanceTo(boat.GlobalPosition) < 3.5f && up > 5,
-            $"your pet and your apprentice ride in her with you ({up:0} m up; the wolf {grey.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m and Tobin {tobin.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m from her keel)");
+        Check(tobin.Carried && !grey.Carried && tobin.GlobalPosition.DistanceTo(boat.GlobalPosition) < 3.5f && up > 5,
+            $"she holds you and one other: your apprentice rides in her with you, and your pet follows below ({up:0} m up; Tobin {tobin.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m from her keel, the wolf {grey.GlobalPosition.DistanceTo(boat.GlobalPosition):0.0} m)");
 
         // The helm handed over: the apprentice has it, and holds her as she goes.
         main.ToggleSkyHelm();
@@ -3232,7 +3239,7 @@ public partial class SelfTest(Main main) : Node
         var high = boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition);
         main.SkyJumpForTest();
         Check(!main.AboardSkyboat && p.Seat is null && high > 3, $"with the belts out, over the side you go ({high:0} m up)");
-        for (var i = 0; i < 120 && (grey.Carried || !boat.Landed); i++) await Frames(10);
+        for (var i = 0; i < 120 && (tobin.Carried || !boat.Landed); i++) await Frames(10);
         Check(boat.Landed && !grey.Carried && !tobin.Carried && Mathf.Abs((float)sea.SkyX - boat.GlobalPosition.X) < 0.5f && p.Stats.Health > 0,
             $"she comes down by herself, and your company climbs out ({boat.GlobalPosition.Y - Skyboat.Floor(boat.GlobalPosition):0.0} m off the ground)");
         sea.SkyBelts = true;

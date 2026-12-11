@@ -226,7 +226,7 @@ public partial class Main
         root.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(2.4f, 2.4f, 0.3f) }, Position = new Vector3(0, 1.2f, 0) });
         AddChild(new Label3D
         {
-            Text = "The Exchange: prices, contracts, works", Position = at with { Y = City.FloorAt(at) + 2.9f }, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+            Text = "Job Board (the Exchange): work wanted, work done", Position = at with { Y = City.FloorAt(at) + 2.9f }, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             FontSize = 40, OutlineSize = 10, PixelSize = 0.012f, Modulate = new Color("#ffd27a"),
         });
     }

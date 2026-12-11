@@ -32,6 +32,17 @@ public sealed partial class ServerCore
         // A guild's rolls are its founder's to keep: anyone joins, asks or leaves only for themselves.
         var guild = t.Action.Kind.StartsWith("guild_", StringComparison.Ordinal);
         if (guild && !City.GuildActionAllowed(player, t.Action)) return [Refused(player, "Only the hall's founder can do that.")];
+        // A notice on the job board is its asker's, and a job's done by whoever says they are.
+        if (t.Action.Kind.StartsWith("job_", StringComparison.Ordinal) && !City.JobActionAllowed(player, t.Action)) return [Refused(player, "That notice isn't yours.")];
+        // A shrine's its founder's to pull down and collect from; everyone joins, leaves, prays and gives in their own name.
+        if (t.Action.Kind.StartsWith("faith_", StringComparison.Ordinal) && !City.FaithActionAllowed(player, t.Action)) return [Refused(player, "That shrine isn't yours.")];
+        // What a hero asks for in their own words is kept for whoever runs the world to read, too: the game can't always do it yet.
+        if (t.Action is { Kind: "job_post", Town: nameof(BoardKind.Request) } asked && JobBoard.Tidy(asked.Items?.FirstOrDefault()) is { Length: >= 3 } words)
+        {
+            State.Asks.Add($"day {City.Day}, {player}: {words} ({Math.Clamp(asked.Crowns, 0, JobBoard.MostPay)} crowns)");
+            if (State.Asks.Count > 300) State.Asks.RemoveRange(0, State.Asks.Count - 300);
+            Dirty = true;
+        }
         // A hall goes back up as it stood only for its own founder.
         if (t.Action is { Kind: "hall_restore", Hall: { } restored } && !restored.Owner.Equals(player, StringComparison.OrdinalIgnoreCase)) return [Refused(player, "That isn't yours.")];
         // Who stands watch at a hall is its founder's to say.

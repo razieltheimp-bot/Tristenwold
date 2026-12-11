@@ -146,7 +146,13 @@ public static class Hybrids
         "fox" => "the Fox-Blooded", "mud_crab" => "the Shell-Blooded", "deathcrest_ape" => "the Crest-Blooded", _ => kind,
     };
 
-    public static Color Fur(string kind) => new(kind switch
+    /// <summary>The beast alone, from a kind that may carry a hide of its own ("wolf:3ac8b0": the peoples of other worlds, see StarPeoples).</summary>
+    public static string Kind(string spec) => spec.IndexOf(':') is var cut and >= 0 ? spec[..cut] : spec;
+
+    /// <summary>What a beast-headed people of another world wear over their hides ("kind:hide:cloth"), if they wear anything.</summary>
+    public static Color? Cloth(string spec) => spec.Split(':') is [_, _, var cloth, ..] ? new Color(cloth) : null;
+
+    public static Color Fur(string kind) => kind.Split(':') is [_, var hide, ..] ? new Color(hide) : new(kind switch
     {
         "wolf" => "#5a5a60", "ice_wolf" => "#d8e4f0", "bear" => "#4a3222", "boar" => "#4a3a30", "giant_rat" => "#6a5848",
         "fox" => "#c0602a", "mud_crab" => "#6a7a5a", "deathcrest_ape" => "#3a2a24", _ => "#5a5a60",

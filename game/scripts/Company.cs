@@ -38,6 +38,7 @@ public partial class Main
         TendStoreFronts();
         TendHallFronts();
         TendGrove();
+        TendShrines();
         CollectOrders();
         SyncOutlaw();
         BeginRaidIfDue();
@@ -608,6 +609,7 @@ public partial class Main
             var far = body.GlobalPosition.DistanceTo(_player.GlobalPosition);
             var down = body.State == EnemyState.Dead;
             if (down ? far < 60 || _player.InFight : far < 120) continue;
+            if (_skyboat is { Aboard: true, Landed: false }) continue; // left below while the hero's up in the skyboat: they catch up when she's down
             if (down) body.Revive();
             var at = _player.GlobalPosition + _player.GlobalTransform.Basis.Z * (4 + 2 * body.Figure.Scale.X);
             body.GlobalPosition = at with { Y = City.FloorAt(at) + 0.5f };
@@ -1223,7 +1225,7 @@ public partial class Main
         0 => "With you",
         1 => $"Waiting at {WaitsAt}",
         2 => "Keeping shop",
-        3 => "On watch",
+        3 => VesselGuards.IsPlace(b.Posted) ? VesselGuards.KindOf(b.Posted!) == VesselGuards.Skyboat ? "Guarding your skyboat" : "Aboard your ship, on guard" : "On watch",
         4 => "At sea",
         _ => "Hitched to your wagon",
     };

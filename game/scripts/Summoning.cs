@@ -196,5 +196,5 @@ public partial class Player
     }
 
     /// <summary>What Draxon's fire can bend to the summoner's will: nothing great, nothing with a name, nothing with a will of its own.</summary>
-    static bool Commanded(Enemy e) => e.Think is null && e.DeviantId is null && !e.IsDragon && e.Bond is null && e.Kind.Health < 1500 && e.Hero is null;
+    static bool Commanded(Enemy e) => e.Think is null && e.DeviantId is null && !e.IsDragon && e.Bond is null && e.Kind.Health < 1500 && e.Hero is null && e.Puppet is null;
 }

@@ -56,6 +56,23 @@ public partial class Main
 
     public bool InReaveFight => _reaving is { Over: false };
 
+    /// <summary>Space pirates (see <see cref="VoidPirates"/>): whether they come by themselves (the self-test turns it off), and how long till they may again.</summary>
+    public bool VoidPiratesRoam { get; set; } = true;
+    double _voidPirateWait = 45;
+
+    /// <summary>Every half second out in the dark: now and then, well clear of home, a raider comes up on her and puts her fighters out.</summary>
+    void WatchForVoidPirates(Indoors room, bool sure = false)
+    {
+        var book = _standing.Void;
+        if (_reaving is not null || !InVoid) return;
+        if (!sure && (!VoidPiratesRoam || (_voidPirateWait -= 0.5) > 0 || !_reaveRng.Chance(VoidPirates.Odds))) return;
+        if (VoidPirates.ComeUp(_reaveRng, book.X, book.Y, book.Z, id => book.Reaved.TryGetValue(id, out var day) && _city.Day - day < Reaving.Back) is not { } raider) return;
+        if (_voidHulks.Remove(raider.Id, out var old)) { old.Node.QueueFree(); old.Label.QueueFree(); } // where she lay the last time
+        _voidHulks[raider.Id] = (raider, HulkWreck(room), WorldLabel(room, "#ff9a8a"));
+        _voidPirateWait = VoidPirates.Rest;
+        StartReaving(raider);
+    }
+
     /// <summary>The ship's place measured from a hulk.</summary>
     Vector3 ShipFrom(Hulk h) => new((float)(_standing.Void.X - h.X), (float)(_standing.Void.Y - h.Y), (float)(_standing.Void.Z - h.Z));
 
@@ -99,10 +116,13 @@ public partial class Main
                 label.Visible = named.Contains(h.Id);
                 var off = h.DistanceTo(book.X, book.Y, book.Z);
                 var back = book.Reaved.TryGetValue(h.Id, out var day) ? Reaving.Back - (_city.Day - day) : 0;
-                label.Text = HulkCrewed(h)
+                label.Text = VoidPirates.IsRaider(h)
+                    ? HulkCrewed(h) ? $"{h.Name}\na pirate raider, level {h.Level}: {h.Reavers} fighters\n{off:N0} off" : $"{h.Name}\na pirate raider, beaten and dark\n{off:N0} off"
+                    : HulkCrewed(h)
                     ? $"{h.Name}\na reavers' hulk, level {h.Level}: {h.Reavers} fighters\n{off:N0} off"
                     : $"{h.Name}\na hulk, stripped and dark ({back} {(back == 1 ? "day" : "days")} till another crew finds her)\n{off:N0} off";
             }
+            WatchForVoidPirates(room);
         }
         foreach (var (h, node, label) in _voidHulks.Values)
         {
@@ -161,7 +181,11 @@ public partial class Main
             f.Reload = 0.8 + f.Bay * 0.2;
         }
         Sound.Ui("quest");
-        _hud.Banner("REAVERS", _fighters.Count > 0
+        if (VoidPirates.IsRaider(h))
+            _hud.Banner("PIRATES", $"{Capital(h.Name)} comes up out of the dark with no lanterns showing, and {h.Reavers} fighters drop from her racks. "
+                + (_fighters.Count > 0 ? $"{_sea.ShipName}'s own {_fighters.Count} cast off from her sides to meet them. " : $"{_sea.ShipName} is a sloop: she's her own fighter. Bring her bow onto them and fire her chasers ({(TouchMode ? "the attack button" : "left mouse")}). ")
+                + "Beat them and what she's taken is yours; or run, and leave her astern.", 10);
+        else _hud.Banner("REAVERS", _fighters.Count > 0
             ? $"Red lanterns come alight all down {h.Name}, and {h.Reavers} fighters drop out of her. {_sea.ShipName}'s own {_fighters.Count} cast off from her sides to meet them. Let go of the wheel and watch on her bridge's screen if you like: they do her fighting."
             : $"Red lanterns come alight all down {h.Name}, and {h.Reavers} fighters drop out of her. {_sea.ShipName} is a sloop: she's her own fighter. Bring her bow onto them and fire her chasers ({(TouchMode ? "the attack button" : "left mouse")}).", 10);
     }
@@ -356,7 +380,7 @@ public partial class Main
         GainXp(Reaving.Xp(h));
         foreach (var f in _fighters.Where(f => f.State == CraftState.Away)) f.State = CraftState.Home;
         Sound.Ui("quest");
-        _hud.Banner("THE HULK IS YOURS", $"The last of {h.Name}'s reavers goes up in a flower of fire, and her lanterns go out one by one. What was in her hold is in {_sea.ShipName}'s now: {crowns:N0} crowns, {string.Join(", ", items.Select(i => Items.Count(i.Id, i.N).ToLowerInvariant()))}."
+        _hud.Banner(VoidPirates.IsRaider(h) ? "THE RAIDER IS YOURS" : "THE HULK IS YOURS", $"The last of {h.Name}'s reavers goes up in a flower of fire, and her lanterns go out one by one. What was in her hold is in {_sea.ShipName}'s now: {crowns:N0} crowns, {string.Join(", ", items.Select(i => Items.Count(i.Id, i.N).ToLowerInvariant()))}."
             + (_fighters.Count > 0 ? " Your fighters are coming home to their bays." : ""), 10);
         _hulkTick = 0;
         Save();
@@ -425,6 +449,8 @@ public partial class Main
 
     // ---- for the self-test ----
     public IReadOnlyCollection<string> VoidHulksForTest => _voidHulks.Keys;
+    public void VoidPiratesForTest() { if (_indoors is { } room) WatchForVoidPirates(room, sure: true); }
+    public string? ReavingWithForTest => _reaving?.Hulk.Id;
     public (bool On, bool Over, bool Won, int Flying, int Away, int Docked, int Spent) ReavingForTest =>
         (_reaving is not null, _reaving?.Over ?? false, _reaving?.Won ?? false, _reavers.Count(r => r.State == CraftState.Away),
             _fighters.Count(f => f.State == CraftState.Away), _fighters.Count(f => f.State == CraftState.Docked), _fighters.Count(f => f.Spent));

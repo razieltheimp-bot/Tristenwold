@@ -12,8 +12,34 @@ public enum RoverKind { Pirates, Bandits, Barbarians, Marines }
 /// between their runs; the bandits and the barbarians are their own. The further a ship roams from Tristinwold, the
 /// harder the crew aboard her, and the more there is in the captain's chest.
 /// </summary>
-public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Ship, string Captain, int Hands, int Level, string? PirateCrewId = null)
+public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Ship, string Captain, int Hands, int Level, string? PirateCrewId = null, bool Aloft = false)
 {
+    // ---- sky pirates -------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Sky pirates (<see cref="Aloft"/>): a crew in a great airship, a ship's hull slung under a gas-bag. They come for
+    /// anyone flying, away from the city: a flying ship they lay alongside and board, in the air, as a crew at sea would;
+    /// a skyboat's too small to board, so they shoot at her instead, and she can outrun them or put her swivel gun
+    /// through their gas-bag. This many of them at most are about at once, and each second there's this chance another shows.
+    /// </summary>
+    public const int MostAloft = 2;
+    public const double AloftOdds = 1.0 / 40;
+    /// <summary>How high over the country they cruise, how fast they chase, and how fast they climb or drop to their quarry's height.</summary>
+    public const float AloftCruise = 75, AloftChase = 13, AloftClimb = 6;
+    /// <summary>Their guns, at a skyboat: how far they carry, how often they fire, and how often a ball goes home.</summary>
+    public const double SkyShotReach = 95, SkyShotEvery = 3.5, SkyShotHits = 0.45;
+    public double SkyShot => 3 + Level * 0.12;
+
+    public static SeaRover OfTheSky(Rng rng, int heroLevel, double fromTristinwold)
+    {
+        var level = Math.Min(60, LevelFor(heroLevel, fromTristinwold) + 1);
+        return new SeaRover($"sky:{rng.NextULong():x}", RoverKind.Pirates, rng.Pick(SkyCrews), rng.Pick(SkyShips), rng.Pick(SkyCaptains), HandsFor(level, rng), level, Aloft: true);
+    }
+
+    static readonly string[] SkyCrews = ["the Cloud Reavers", "the Gale Wolves", "the Thunder Tithe", "the High Road Company", "the Kestrels", "the Windfall Crew"];
+    static readonly string[] SkyShips = ["the Thunderhead", "the Gale Widow", "the Stormcrow", "the High Gallows", "the Mare's Tail", "the Anvil Cloud", "the Long Fall", "the Wind's Ransom"];
+    static readonly string[] SkyCaptains = ["Captain Ysolde Varrick", "Black-Sky Harlan", "Captain Odo Fenwright", "Mother Tempest", "Captain Ruk the Featherless", "Jessamy High-Hand", "Captain Corvane Dusk"];
+
     /// <summary>How many of them are about the hero at once, how far off they show, and how far off they're lost.</summary>
     public const int MostAbout = 6;
     public const double SpawnNear = 220, SpawnFar = 420, LoseAt = 650, Apart = 140;
@@ -41,7 +67,7 @@ public sealed record SeaRover(string Id, RoverKind Kind, string Crew, string Shi
     public string CaptainKind => Kind switch { RoverKind.Pirates => "pirate_captain", RoverKind.Bandits => "bandit_chief", RoverKind.Marines => "marine", _ => "raider_chief" };
 
     /// <summary>How they're called, said plainly: "pirates", "sea-bandits", "barbarian raiders", "company marines".</summary>
-    public string Sort => Kind switch { RoverKind.Pirates => "pirates", RoverKind.Bandits => "sea-bandits", RoverKind.Marines => "company marines", _ => "barbarian raiders" };
+    public string Sort => Aloft ? "sky pirates" : Kind switch { RoverKind.Pirates => "pirates", RoverKind.Bandits => "sea-bandits", RoverKind.Marines => "company marines", _ => "barbarian raiders" };
 
     // ---- the company's marines, and Soren's own -----------------------------------------------------------------
 

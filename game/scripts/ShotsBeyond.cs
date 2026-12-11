@@ -546,6 +546,106 @@ public partial class Shots
         GetTree().Quit();
     }
 
+    /// <summary>--shots dir --sky-pirates: a sky pirates' airship in the air over the country, from her beam, her bow quarter, below her, and close over her deck.</summary>
+    async Task SkyPirateTour()
+    {
+        var p = main.PlayerNode;
+        p.Frozen = true;
+        main.RoversRoam = false;
+        var cam = new Camera3D { Far = 3000, Fov = 45 };
+        main.AddChild(cam);
+        // Out over the open sea east of the harbour, where there's nothing to stand in front of her.
+        var at = new Vector3(390, 0, 225);
+        p.GlobalPosition = at with { Y = (float)WorldGen.WaterLevel + 1 };
+        main.HudNode.Visible = false;
+        await Frames(160);
+        var ship = main.PutOutRoverForTest(at with { Y = OwnVessel.Floor(at) + 70 }, Tristinwold.World.SeaRover.OfTheSky(new Tristinwold.Deviant.Rng(3), 12, 2000), 0);
+        ship.Now = RoverShip.Doing.Held;
+        await Frames(30);
+        var mid = ship.GlobalPosition + Vector3.Up * 12;
+        var n = 0;
+        foreach (var (view, eye) in new[] { ("1-beam", new Vector3(62, 6, 0)), ("2-bow-quarter", new Vector3(38, 14, -48)), ("3-from-below", new Vector3(34, -34, 30)), ("4-over-her-deck", new Vector3(16, 4, 12)) })
+        {
+            cam.GlobalPosition = mid + eye;
+            cam.LookAt(mid, Vector3.Up);
+            cam.MakeCurrent();
+            await Frames(8);
+            await Shot($"sky-pirates-{view}");
+            n++;
+        }
+        GD.Print($"SKYPIRATES {n} pictures");
+        GetTree().Quit();
+    }
+
+    /// <summary>
+    /// --shots dir --star-folk: the peoples of six worlds stood in rows on open land (three of each, so their sizes and
+    /// shades show), all together and each world's close to; then a shrine to a faith kept in the open with its flock at
+    /// prayer, and a cult's beside it.
+    /// </summary>
+    async Task StarFolkTour()
+    {
+        var p = main.PlayerNode;
+        p.Frozen = true;
+        main.RoversRoam = false;
+        var cam = new Camera3D { Far = 3000, Fov = 40 };
+        main.AddChild(cam);
+        // Open land out past the walls (north of the city: east of it is the sea).
+        var at = new Vector3(Mathf.Cos(1.7f), 0, Mathf.Sin(1.7f)) * (City.OuterRadius + 260);
+        at = at with { Y = City.FloorAt(at) };
+        p.GlobalPosition = at + new Vector3(0, 1, 30);
+        main.HudNode.Visible = false;
+        await Frames(160);
+        at = at with { Y = City.FloorAt(at) };
+        var room = new Node3D();
+        main.AddChild(room);
+        var worlds = Tristinwold.World.TheVoid.Neighbours.Take(6).ToList();
+        var n = 0;
+        for (var i = 0; i < worlds.Count; i++)
+        {
+            var people = Tristinwold.World.StarPeoples.Of(worlds[i]);
+            GD.Print($"STARFOLK {worlds[i].Name}: {people}");
+            for (var j = 0; j < 3; j++)
+            {
+                var spot = at + new Vector3((i - (worlds.Count - 1) / 2f) * 3.4f + (j - 1) * 0.9f, 0, -j * 1.5f);
+                Main.StarFolk(room, people, j, spot with { Y = City.FloorAt(spot) }, Mathf.Pi);
+            }
+        }
+        await Frames(20);
+        async Task Look(string name, Vector3 mid, Vector3 eye)
+        {
+            cam.GlobalPosition = mid + eye;
+            cam.LookAt(mid, Vector3.Up);
+            cam.MakeCurrent();
+            await Frames(8);
+            await Shot(name);
+            n++;
+        }
+        await Look("star-folk-1-six-peoples", at + new Vector3(0, 1.1f, -1), new Vector3(0, 2.2f, 17));
+        for (var i = 0; i < worlds.Count; i++)
+            await Look($"star-folk-{i + 2}-{worlds[i].Name.ToLowerInvariant().Replace(' ', '-')}", at + new Vector3((i - (worlds.Count - 1) / 2f) * 3.4f, 1.15f, -1), new Vector3(0.6f, 0.4f, 4.6f));
+        await Look("star-folk-8-from-behind", at + new Vector3(0, 1.1f, -1), new Vector3(3, 2.6f, -14));
+
+        // A shrine in the open, with its flock; and a cult's.
+        var city = main.Economy;
+        var (open, dark) = (at + new Vector3(0, 0, 110), at + new Vector3(-90, 0, 150));
+        city.Apply(Tristinwold.Gameplay.CityAction.FaithFound("Blain", "Blain", "the Ashen Road", "the Drowned King", false, open.X, open.Z));
+        city.Apply(Tristinwold.Gameplay.CityAction.FaithFound("Chadan", "Chadan", "the Ninth Bell", "", true, dark.X, dark.Z));
+        foreach (var s in city.Shrines) s.Flock = 40;
+        p.GlobalPosition = open + new Vector3(0, 1, 40);
+        await Frames(120);
+        GD.Print($"SHRINES shown {main.ShownShrinesForTest}");
+        await Frames(20);
+        open = open with { Y = City.FloorAt(open) };
+        dark = dark with { Y = City.FloorAt(dark) };
+        await Look("shrine-1-a-faith-in-the-open", open + Vector3.Up * 2, new Vector3(4, 4.5f, 15));
+        await Look("shrine-2-its-flock", open + Vector3.Up * 1.4f, new Vector3(-7, 2.6f, 8));
+        p.GlobalPosition = dark + new Vector3(0, 1, 40);
+        await Frames(60);
+        await Look("shrine-3-a-cult", dark + Vector3.Up * 2, new Vector3(4, 4.5f, 15));
+        GD.Print($"STARFOLK {n} pictures");
+        GetTree().Quit();
+    }
+
     /// <summary>
     /// --shots dir --map-names: the full map of a company that's been everywhere (every place for six kilometres
     /// found): bare of names, with the pointer on a town, on a camp, on a heap of marks, and with every name written out.

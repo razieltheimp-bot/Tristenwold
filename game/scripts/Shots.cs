@@ -28,6 +28,8 @@ public partial class Shots(Main main, string dir, bool quick = false, string? dr
         if (OS.GetCmdlineUserArgs().Contains("--party")) { await PartyTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--map-names")) { await MapNamesTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--dragon-neck")) { await DragonNeckTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--sky-pirates")) { await SkyPirateTour(); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--star-folk")) { await StarFolkTour(); return; }
         if (OS.GetCmdlineUserArgs().Contains("--beyond-streets")) { await BeyondStreets(); return; }
         if (dragon is not null) { await Dragon(dragon); return; }
         if (skirmish) { await Skirmish(); return; }

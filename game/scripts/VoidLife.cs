@@ -476,6 +476,7 @@ public partial class Main
     {
         var stage = Indoors.StageAt;
         var w = _starWorld ??= TheVoid.Neighbours[0];
+        var people = StarPeoples.Of(w); // nobody out here is of Tristinwold's peoples: every world has its own
         var book = _standing.Void;
         var rng = new Rng((ulong)Math.Abs(seed) + 0x57A);
         _starFoes.Clear();
@@ -577,11 +578,11 @@ public partial class Main
                     var at = stage + new Vector3(Mathf.Cos(a) * 15, 0, Mathf.Sin(a) * 15);
                     Solid(room, new CylinderMesh { TopRadius = 2.6f, BottomRadius = 2.9f, Height = 2.4f, RadialSegments = 10 }, new StandardMaterial3D { AlbedoColor = soil.Lerp(Colors.White, 0.45f), Roughness = 1 }, at + Vector3.Up * 1.2f, new CylinderShape3D { Radius = 2.8f, Height = 2.4f });
                     room.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0, BottomRadius = 3.4f, Height = 2.8f, RadialSegments = 10 }, MaterialOverride = new StandardMaterial3D { AlbedoColor = sky.Darkened(0.4f), Roughness = 1 }, Position = at + Vector3.Up * 3.8f });
-                    if (i % 2 == 0) StandIn(room, "starborn", at + new Vector3(-Mathf.Cos(a) * 5, 0, -Mathf.Sin(a) * 5), a + Mathf.Pi / 2);
+                    StarFolk(room, people, i, at + new Vector3(-Mathf.Cos(a) * 5, 0, -Mathf.Sin(a) * 5), a + Mathf.Pi / 2); // one outside every hut: this world's own people
                 }
                 room.AddChild(Lairfolk.Placed(Lairfolk.Light("#ffb060", 2.4f, 22, flicker: 0.1f), stage + new Vector3(0, 1.5f, 3)));
-                StandIn(room, "starborn_elder", stage + new Vector3(0, 0, -2.5f), 0);
-                Sign3D(room, stage + Vector3.Up * 6, "The elder of the people here\n(E: speak)", "#a8f0d0", 34);
+                StarFolk(room, people, 100, stage + new Vector3(0, 0, -2.5f), 0, 1.2f);
+                Sign3D(room, stage + Vector3.Up * 6, $"The elder of {people.Name}\n(E: speak)", "#a8f0d0", 34);
                 break;
             case StarWorldKind.Colonised:
                 for (var i = 0; i < 7; i++)
@@ -594,9 +595,11 @@ public partial class Main
                 Solid(room, new CylinderMesh { TopRadius = 0.8f, BottomRadius = 1.3f, Height = 22, RadialSegments = 8 }, plain, stage + new Vector3(26, 11, 30), new CylinderShape3D { Radius = 1.3f, Height = 22 });
                 room.AddChild(Lairfolk.Placed(Lairfolk.Light("#ff5040", 3, 50), stage + new Vector3(26, 23, 30)));
                 Solid(room, new BoxMesh { Size = new Vector3(4, 1.1f, 1.4f) }, roof, stage + new Vector3(0, 0.55f, -1.5f), new BoxShape3D { Size = new Vector3(4, 1.1f, 1.4f) });
-                StandIn(room, "townsfolk", stage + new Vector3(0, 0, -3), 0);
-                foreach (var x in new[] { -7f, 7f }) StandIn(room, "Knight", stage + new Vector3(x, 0, 6), 0);
-                Sign3D(room, stage + Vector3.Up * 6, "The port's factor\n(E: speak)", "#ffd890", 34);
+                // The port's people are this world's own, not Tristinwold's: its factor, its two guards, and a few about the houses.
+                StarFolk(room, people, 0, stage + new Vector3(0, 0, -3), 0);
+                foreach (var x in new[] { -7f, 7f }) StarFolk(room, people, x < 0 ? 1 : 2, stage + new Vector3(x, 0, 6), 0, 1.14f);
+                for (var i = 0; i < 5; i++) StarFolk(room, people, 3 + i, stage + new Vector3(-24 + i * 11, 0, -9 + i % 2 * 19), i * 1.3f);
+                Sign3D(room, stage + Vector3.Up * 6, $"The port's factor, of {people.Name}\n(E: speak)", "#ffd890", 34);
                 break;
             default:
                 // The seat: a dais of white stone under gilt pillars, the Legate's chair on it, and the legions drawn up before it.
@@ -618,7 +621,7 @@ public partial class Main
                 {
                     for (var i = 0; i < 8; i++) _starGuards.Add(StandIn(room, "star_legionary", stage + new Vector3(-17.5f + i * 5, 0, -34), 0));
                     _starGuards.Add(StandIn(room, "star_legate", dais + new Vector3(0, 1.2f, -1), 0));
-                    _starGuards.Add(StandIn(room, "townsfolk", _starHeartAt + new Vector3(0, 0, -2.5f), 0));
+                    _starGuards.Add(StarFolk(room, people, 0, _starHeartAt + new Vector3(0, 0, -2.5f), 0)); // the herald's of the people the Empire rules here
                     Sign3D(room, _starHeartAt + Vector3.Up * 6, "The Legate's herald\n(E: state your business)", "#ffb0a0", 34);
                 }
                 break;
@@ -651,7 +654,10 @@ public partial class Main
             room.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(7.8f, 2.4f, 6.8f) }, MaterialOverride = wood, Position = spot + Vector3.Up * 4.8f });
         }
         SeaChest(room, at + new Vector3(0, 0, 2.2f), false);
-        Sign3D(room, at + Vector3.Up * 13.5f, mine ? $"Your colony on {w.Name}\n(E at the strongbox)" : $"{owner}'s colony", mine ? "#a8d0ff" : "#e0a8d0", 36);
+        // Its colonists are of the dark, not of Tristinwold: this world's own people, come in under the banner.
+        var folk = StarPeoples.Of(w);
+        for (var i = 0; i < 5; i++) StarFolk(room, folk, 20 + i, at + new Vector3(5 + i % 3 * 7, 0, 3 + i / 3 * 9 - i % 2 * 2), 0.8f + i * 1.4f);
+        Sign3D(room, at + Vector3.Up * 13.5f, mine ? $"Your colony on {w.Name}\nits people: {folk.Name}\n(E at the strongbox)" : $"{owner}'s colony\nits people: {folk.Name}", mine ? "#a8d0ff" : "#e0a8d0", 36);
     }
 
     Vector3 ColonyBoxAt => _starHeartAt + new Vector3(12, 0, 10.2f);

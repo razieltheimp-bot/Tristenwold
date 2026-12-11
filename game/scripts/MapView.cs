@@ -310,7 +310,7 @@ public partial class MapView : Control
             var at = ToScreen(x, z);
             var off = at.X < 8 || at.Y < 8 || at.X > size.X - 8 || at.Y > size.Y - 8;
             var p = new Vector2(Mathf.Clamp(at.X, 9, size.X - 9), Mathf.Clamp(at.Y, 9, size.Y - 9));
-            var colour = kind switch { "colony" => new Color("#7ad87a"), "ship" => new Color("#7ab8f0"), "skyboat" => new Color("#b8a0f0"), "isle" => new Color("#e8c060"), _ => new Color("#e0b070") };
+            var colour = kind switch { "colony" => new Color("#7ad87a"), "ship" => new Color("#7ab8f0"), "skyboat" => new Color("#b8a0f0"), "isle" => new Color("#e8c060"), "stolen" => new Color("#ff5a44"), "shrine" => new Color("#e8d8ff"), _ => new Color("#e0b070") };
             DrawCircle(p, 8, new Color(0, 0, 0, 0.55f));
             switch (kind)
             {
@@ -327,6 +327,15 @@ public partial class MapView : Control
                     DrawCircle(p + new Vector2(0, -2.5f), 4.5f, colour);
                     DrawRect(new Rect2(p + new Vector2(-3, 3), new Vector2(6, 2.5f)), colour);
                     break;
+                case "shrine": // an altar under a flame
+                    DrawRect(new Rect2(p + new Vector2(-5, 1), new Vector2(10, 4)), colour);
+                    DrawRect(new Rect2(p + new Vector2(-2.5f, -2), new Vector2(5, 3)), colour);
+                    DrawColoredPolygon([p + new Vector2(-2, -2.5f), p + new Vector2(0, -7), p + new Vector2(2, -2.5f)], colour);
+                    break;
+                case "stolen": // a beacon: a ring, and a mark in it
+                    DrawArc(p, 7, 0, Mathf.Tau, 20, colour, 1.6f);
+                    DrawColoredPolygon([p + new Vector2(0, -4.5f), p + new Vector2(4.5f, 0), p + new Vector2(0, 4.5f), p + new Vector2(-4.5f, 0)], colour);
+                    break;
                 case "isle": // a mountain on a hull
                     DrawColoredPolygon([p + new Vector2(-6.5f, 2), p + new Vector2(6.5f, 2), p + new Vector2(4.5f, 5.5f), p + new Vector2(-4.5f, 5.5f)], colour);
                     DrawColoredPolygon([p + new Vector2(-5, 2), p + new Vector2(0, -6), p + new Vector2(5, 2)], colour);
@@ -340,7 +349,7 @@ public partial class MapView : Control
             if (Mini) continue;
             // Off the map it keeps its name and how far (it's there so it's never lost); on it, the name waits for the pointer like any other.
             if (AllNames || off) DrawString(font, p + new Vector2(10, 4), off ? $"{name} ({(new Vector2((float)x, (float)z) - new Vector2(player.X, player.Z)).Length():0} m)" : name, HorizontalAlignment.Left, -1, 12, colour);
-            var yours = kind switch { "colony" => "Your colony.", "ship" => "Your ship, where you left her.", "skyboat" => "Your skyboat, where you left her.", "isle" => "Your island.", _ => "Your wagon, where you left it." };
+            var yours = kind switch { "colony" => "Your colony.", "ship" => "Your ship, where you left her.", "skyboat" => "Your skyboat, where you left her.", "isle" => "Your island.", "shrine" => "A shrine you raised.", "stolen" => "Stolen from you: where she is now. Go and get her, or call her home at the harbour master's.", _ => "Your wagon, where you left it." };
             _pins.Add(new Pin(p, 8, name, colour, [yours, Far(you, new Vector2((float)x, (float)z))]));
         }
 

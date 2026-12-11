@@ -48,10 +48,11 @@ public partial class Main
         _player.Rivals = () => _visitors.StandIns.Where(e => FightingHero(e.Hero!));
         _visitors.Fighting = FightingHero;
         Enemy.HeroStruck += StrikeHero;
+        SetUpSharedFoes();
         _player.WentDown += FellToHero;
     }
 
-    void TearDownHeroFights() => Enemy.HeroStruck -= StrikeHero;
+    void TearDownHeroFights() { Enemy.HeroStruck -= StrikeHero; TearDownSharedFoes(); }
 
     void Tell(Message m)
     {

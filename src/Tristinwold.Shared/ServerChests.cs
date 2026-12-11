@@ -22,6 +22,7 @@ public sealed partial class ServerCore
         var place = a.Town!;
         var chest = City.ChestOf(owner, place);
         var called = HeroChests.Called(owner, place);
+        if (!HeroChests.Forced(place)) return [new(player, new Notice(NoticeKind.World, $"{called} is iron-bound and bolted to her deck: it won't be forced. It opens for {owner} and whoever of theirs keeps her, and nobody else."))];
         if (chest is null || chest.Values.Sum() <= 0) return [new(player, new Notice(NoticeKind.World, $"You force {called}, and there's nothing in it worth the trouble."))];
         var now = _clock();
         var pair = $"{player}|{owner}";

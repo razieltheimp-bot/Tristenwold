@@ -18,6 +18,7 @@ public partial class SelfTest
     async Task ReaveTest()
     {
         var (p, hud, city, sea) = (main.PlayerNode, main.HudNode, main.Economy, main.Sea);
+        main.VoidPiratesRoam = false; // nobody comes up on her out there but what the test puts there
         await Frames(10);
         var book = main.VoidBookForTest;
         async Task Hold(int frames)
@@ -231,6 +232,50 @@ public partial class SelfTest
         Check(!main.InReaveFight && !book.Reaved.ContainsKey(hulk.Id) && sea.Hull >= Reaving.HullFloor && sea.Hull <= 27,
             $"shot up badly, she runs and they let her go: the ship's never lost ({sea.Hull:0}%)");
         Step(2);
+
+        // ---- space pirates: a raider comes up on her well clear of home, and never near it ----
+        book.Reaved.Clear();
+        sea.Hull = 100;
+        (book.X, book.Y, book.Z) = (0, TheVoid.HomeRadius + 600, 0);
+        main.TendVoidForTest();
+        main.VoidPiratesForTest();
+        Check(!main.ReavingForTest.On, "near home no pirate comes up on her");
+        (book.X, book.Y, book.Z) = (9000, 300, -500);
+        main.TendVoidForTest();
+        main.TendVoidForTest();
+        main.VoidPiratesForTest();
+        r = main.ReavingForTest;
+        var raiderId = main.ReavingWithForTest ?? "";
+        Check(r is { On: true, Over: false } && r.Flying >= 3 && r.Away == main.FightersForTest && raiderId.StartsWith(VoidPirates.Prefix) && hud.BannerShowing == "PIRATES" && main.VoidHulksForTest.Contains(raiderId),
+            $"well clear of home a pirate raider comes up on her and puts her fighters out ({r}, {raiderId})");
+        crowns = p.Crowns;
+        // She's a sloop by now: her own bow chasers, laid on them one after another, as with the hulk.
+        void ShootThemDown()
+        {
+            main.WeakenReaversForTest();
+            for (var i = 0; i < 3000 && main.ReavingForTest is { On: true, Over: false }; i++)
+            {
+                var marks = Enumerable.Range(0, 8).Select(n => main.ReaverFromShipForTest(n)).OfType<Vector3>().ToList();
+                if (marks.Count == 0) break;
+                var mark = marks.MinBy(m => m.Length());
+                ship.Rotation = new Vector3(0, Mathf.Atan2(-mark.X, -mark.Z), 0);
+                main.FireChasersForTest();
+                sea.Hull = 100;
+                main.ReaveStepForTest(0.05);
+            }
+        }
+        ShootThemDown();
+        Check(p.Crowns > crowns && book.Reaved.ContainsKey(raiderId) && hud.BannerShowing == "THE RAIDER IS YOURS", $"beaten, what she'd taken is the hero's (+{p.Crowns - crowns} crowns)");
+        for (var i = 0; i < 30 && main.ReavingForTest.On; i++) Step(1);
+        main.VoidPiratesForTest();
+        var again = main.ReavingWithForTest;
+        Check(again is null || again != raiderId, $"and that raider doesn't come again for some days ({again ?? "nobody"})");
+        if (main.InReaveFight) ShootThemDown();
+        for (var i = 0; i < 30 && main.ReavingForTest.On; i++) Step(1);
+        for (var i = 0; i < VoidPirates.Names.Count; i++) book.Reaved[VoidPirates.Prefix + i] = city.Day;
+        main.VoidPiratesForTest();
+        Check(!main.ReavingForTest.On, "with every raider beaten, the dark's quiet for a while");
+        book.Reaved.Clear();
 
         // ---- leaving the dark ends it ----
         sea.Hull = 100;

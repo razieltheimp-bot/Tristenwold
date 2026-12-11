@@ -41,12 +41,18 @@ public static class HeroChests
     public static string Name(string place) => place switch
     {
         Home => "chest",
-        Ship => "sea chest",
+        Ship => "lockbox",
         Wagon => "strongbox",
         _ => "chest",
     };
 
     /// <summary>Whose and which, in words: "Mira's sea chest", "the chest in Mira's colony".</summary>
+    /// <summary>
+    /// A ship's lockbox is never broken into: it opens for her owner and whoever of theirs is aboard keeping her, and
+    /// for nobody else, whoever's made off with the ship.
+    /// </summary>
+    public static bool Forced(string place) => place != Ship;
+
     public static string Called(string owner, string place) => Keeping.IsColony(place) ? $"the chest in {owner}'s colony" : place == Wagon ? $"{owner}'s strongbox on the wagon" : $"{owner}'s {Name(place)}";
 
     /// <summary>

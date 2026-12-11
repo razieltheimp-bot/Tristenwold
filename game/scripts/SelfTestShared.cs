@@ -289,4 +289,210 @@ public partial class SelfTest
             main.UseLinkForTest(null);
         }
     }
+
+    /// <summary>
+    /// The same fight for every hero near it: a creature fighting this hero goes out with where the hero is, and is told
+    /// once more when it falls; another hero's blow on it lands here. Another hero's foes are drawn here where their game
+    /// says, as hurt as it says, take no harm here (the blow goes to the game that moves them), fall when it says, and go
+    /// when it stops telling of them. This game's own copy of one is put away meanwhile, unless it's fighting here too.
+    /// Against an older server every game's fights are its own.
+    /// </summary>
+    async Task SharedFoesTest()
+    {
+        var p = main.PlayerNode;
+        var link = new TestLink { Status = ClientStatus.Connected };
+        main.UseLinkForTest(link);
+        main.ServerFoesForTest = true;
+        var spawned = new List<Enemy>();
+        try
+        {
+            await Teleport(new Vector3(-150, 0, -120));
+            Enemy Beast(string kind, Vector3 off)
+            {
+                var e = Spawn(kind, p.GlobalPosition + off);
+                e.Rooted = 1e9;
+                spawned.Add(e);
+                return e;
+            }
+            IEnumerable<Foe> Told(Enemy e) => link.Sent.OfType<Moved>().SelectMany(m => m.Foes ?? []).Where(f => f.Id == e.Id.ToString());
+
+            // Telling: only what's in a fight, where it is, and once more when it falls.
+            var idle = Beast("deer", new Vector3(9, 0, 9)); // quarry: it has no quarrel with anyone
+            var wolf = Beast("wolf", new Vector3(4, 0, 6));
+            await Frames(20);
+            wolf.Provoke(p);
+            await Until(() => Told(wolf).Any(), 4);
+            Check(Told(wolf).LastOrDefault() is { Kind: "wolf", Dead: false } f0 && Math.Abs(f0.X - wolf.GlobalPosition.X) < 1 && f0.Health > 0 && f0.MaxHealth >= f0.Health,
+                $"a creature fighting the hero goes out with where the hero is ({Told(wolf).LastOrDefault()})");
+            Check(!Told(idle).Any(), "one minding its own business doesn't");
+            var before = wolf.Stats.Health;
+            main.HandleForTest(new FoeStruck("Mira", wolf.Id.ToString(), wolf.Stats.MaxHealth * 0.2, DamageKind.Physical, AttackKind.Weapon, false));
+            Check(wolf.Stats.Health < before && wolf.State != EnemyState.Dead, $"another hero's blow on it lands here ({before:0} to {wolf.Stats.Health:0})");
+            main.HandleForTest(new FoeStruck("Mira", "999999", 50, DamageKind.Physical, AttackKind.Weapon, false));
+            main.HandleForTest(new FoeStruck("Mira", idle.Id.ToString(), double.NaN, DamageKind.Physical, AttackKind.Weapon, false));
+            Check(idle.Stats.Health >= idle.Stats.MaxHealth - 0.01, "a blow on nothing, or a blow that's no number, does nothing");
+            wolf.FallForGood(byCompany: false);
+            await Until(() => Told(wolf).Any(f => f.Dead), 4);
+            Check(Told(wolf).Count(f => f.Dead) >= 1, "when it falls, that's told too");
+            var fallen = Told(wolf).Count(f => f.Dead);
+            await Frames(40);
+            Check(Told(wolf).Count(f => f.Dead) == fallen, "once");
+
+            // Seeing: another hero's foes, drawn here.
+            var at = p.GlobalPosition + new Vector3(-6, 0, 5);
+            Moved Word(params Foe[] foes) => new("Wizard", null, "Mira", at.X - 3, at.Y, at.Z, 0, 0, null, 0, Foes: foes.Length == 0 ? null : foes);
+            var bear = new Foe("77", "bear", "bear", "Old Scar", 0, at.X, at.Y, at.Z, 0, 0, 80, 100);
+            main.HandleForTest(new Seen("Mira", Word(bear)));
+            await Frames(3);
+            var puppet = main.FoePuppetsForTest.FirstOrDefault();
+            Check(puppet is { Puppet: ("Mira", "77") } && puppet.Stats.Name == "Old Scar" && Math.Abs(puppet.Stats.Health / puppet.Stats.MaxHealth - 0.8) < 0.01 && main.Enemies().Contains(puppet),
+                $"another hero's foe is drawn here, named and as hurt as their game says ({puppet?.Stats.Name}, {puppet?.Stats.Health:0}/{puppet?.Stats.MaxHealth:0})");
+            main.HandleForTest(new Seen("Mira", Word(bear with { X = at.X + 3, Speed = 3 })));
+            await Frames(60);
+            Check(puppet is not null && Math.Abs(puppet.GlobalPosition.X - (at.X + 3)) < 0.4, $"and goes where their game says it is ({puppet?.GlobalPosition.X - at.X:0.0} m along)");
+            var had = puppet!.Stats.Health;
+            puppet.TakeHit(30, DamageKind.Physical, AttackKind.Weapon, false, p);
+            Check(Math.Abs(puppet.Stats.Health - had) < 0.01 && link.Sent.OfType<StrikeFoe>().LastOrDefault() is { Owner: "Mira", Id: "77", Damage: 30 },
+                $"this hero's blow on it does no harm here: it goes to the game that moves it ({link.Sent.OfType<StrikeFoe>().LastOrDefault()})");
+            main.HandleForTest(new Seen("Mira", Word(bear with { X = at.X + 3, Health = 55 })));
+            Check(Math.Abs(puppet.Stats.Health - 55) < 0.01, "and comes off it when that game says so");
+            var cub = new Foe("78", "wolf", "wolf", "Wolf", 0, at.X, at.Y, at.Z + 4, 0, 0, 40, 40);
+            main.HandleForTest(new Seen("Mira", Word(bear with { X = at.X + 3, Health = 0, Dead = true }, cub)));
+            await Frames(3);
+            Check(puppet.State == EnemyState.Dead && main.FoePuppetsForTest.Count == 2, "it falls when their game says it fell");
+            main.HandleForTest(new Seen("Mira", Word()));
+            await Frames(3);
+            Check(!main.FoePuppetsForTest.Any(e => e.Puppet is (_, "78")), "and one they've stopped fighting goes");
+            main.HandleForTest(new Seen("Mira", Word(new Foe("80", "no_such_beast", "no_such_beast", "?", 0, at.X, at.Y, at.Z, 0, 0, 5, 5))));
+            Check(!main.FoePuppetsForTest.Any(e => e.Puppet is (_, "80")), "a creature this game has never heard of isn't drawn as something else");
+
+            // This game's own copy of the same creature: put away while another hero's game is fighting it.
+            var own = Beast("wolf", new Vector3(-12, 0, 12));
+            own.SharedKey = "test_pack#7";
+            var theirs = new Foe("81", "wolf", "wolf", "Wolf", 0, at.X, at.Y, at.Z, 0, 0, 30, 40, Key: "test_pack#7");
+            main.HandleForTest(new Seen("Mira", Word(theirs)));
+            await Frames(3);
+            Check(!own.Visible && main.FoePuppetsForTest.Any(e => e.Puppet is (_, "81")), "this game's own copy of a creature another hero is fighting is put away, and theirs drawn");
+            main.HandleForTest(new Seen("Mira", Word()));
+            await Frames(3);
+            Check(own.Visible && own.GlobalPosition.DistanceTo(at) < 2, $"and comes back where the fight left it ({own.GlobalPosition.DistanceTo(at):0.0} m off)");
+            own.Provoke(p);
+            main.HandleForTest(new Seen("Mira", Word(theirs)));
+            await Frames(3);
+            Check(own.Visible && !main.FoePuppetsForTest.Any(e => e.Puppet is (_, "81")), "one that's fighting here too stays this game's own");
+            main.HandleForTest(new Seen("Mira", Word()));
+
+            // Against an older server, every game's fights are its own.
+            main.ServerFoesForTest = false;
+            main.HandleForTest(new Seen("Mira", Word(bear with { Id = "90" })));
+            await Frames(3);
+            Check(!main.FoePuppetsForTest.Any(e => e.Puppet is (_, "90")) && main.FoesNowForTest() is null, "against an older server nothing of a fight is told or drawn");
+        }
+        finally
+        {
+            main.ServerFoesForTest = true;
+            main.HandleForTest(new Seen("Mira", new Moved("Wizard", null, "Mira", 0, 0, 0, 0, 0, null, 0)));
+            foreach (var e in spawned.Where(IsInstanceValid)) e.QueueFree();
+            main.ServerFoesForTest = false;
+            main.UseLinkForTest(null);
+        }
+    }
+
+    /// <summary>
+    /// Boats and aircraft made off with: the hero's own skyboat, lying with nobody in her, is told of, and not while they're
+    /// in her; taken by another hero she's gone from here, and back where they left her afterwards; the harbour master will
+    /// have her called home. Another hero's skyboat lying near is drawn, can be looked over and taken; taken, she's in this
+    /// hero's book in place of their own, they're in her, and when they step out she's told of where she lies and their own
+    /// is back as it was. One taken back from under them leaves them standing. Against an older server none of it.
+    /// </summary>
+    async Task SharedVesselsTest()
+    {
+        var (p, sea) = (main.PlayerNode, main.Sea);
+        var link = new TestLink { Status = ClientStatus.Connected };
+        main.UseLinkForTest(link);
+        if (!sea.Skyboat) main.FittedForTest(Tristinwold.Gameplay.Engines.Skyboat, 10);
+        (sea.SkyFuel, sea.SkyHull, sea.SkyBelts) = (600, 100, true);
+        var (homeX, homeZ) = (sea.SkyX, sea.SkyZ);
+        try
+        {
+            await Teleport(new Vector3((float)sea.SkyX + 3, 0, (float)sea.SkyZ));
+            await Frames(10);
+            main.ServerVesselsForTest = true;
+            main.HandleForTest(new Vessels([]));
+            main.TendSkyboatForTest();
+            await Frames(5);
+            VesselAt? Told() => link.Sent.OfType<VesselAt>().LastOrDefault();
+            Check(Told() is { Vessel: { Kind: "skyboat", Holder: null } v0 } && Math.Abs(v0.X - sea.SkyX) < 0.1 && v0.Fuel == 600 && main.SkyboatNode is not null,
+                $"the hero's skyboat, lying with nobody in her, is told of ({Told()?.Vessel})");
+            main.BoardSkyboatForTest();
+            main.TendSkyboatForTest();
+            Check(link.Sent.OfType<VesselGone>().Any(g => g.Kind == "skyboat"), "and with the hero in her, she isn't lying anywhere");
+            main.LeaveSkyboatForTest();
+            main.TendSkyboatForTest();
+            await Frames(3);
+
+            // Someone makes off with her; she's left somewhere else.
+            var mine = Told()!.Vessel with { Owner = p.Company };
+            main.HandleForTest(new Vessels([mine with { Holder = "Mira", Rev = 1 }]));
+            main.TendSkyboatForTest();
+            await Frames(3);
+            Check(main.OwnHidden("skyboat") && main.SkyboatNode is null && !main.BelongingsForTest.Any(b => b.Kind == "skyboat"), "made off with by another hero, she's gone from here");
+            var calls = main.CallHomeForTest;
+            Check(calls.Count == 1 && calls[0].Says.Contains("Mira has her"), $"the harbour master will have her called home ({string.Join("; ", calls.Select(c => c.Says))})");
+            calls.FirstOrDefault().Act?.Invoke();
+            Check(link.Sent.OfType<CallVessel>().Any(c => c.Kind == "skyboat"), "and the order goes to the server, to wait till they're out of her");
+            main.HandleForTest(new Vessels([mine with { X = mine.X + 40, Z = mine.Z + 10, Fuel = 250, Rev = 2 }]));
+            main.TendSkyboatForTest();
+            await Frames(3);
+            Check(!main.OwnHidden("skyboat") && Math.Abs(sea.SkyX - (mine.X + 40)) < 0.1 && sea.SkyFuel == 250 && main.SkyboatNode is { } moved && Math.Abs(moved.GlobalPosition.X - (mine.X + 40)) < 0.5f,
+                $"left somewhere else, that's where she lies, with what they left in her ({sea.SkyX - mine.X:0} m along, {sea.SkyFuel:0} s of steam)");
+            Check(main.CallHomeForTest is [{ Says: "Have my skyboat brought home." }], "with nobody in her, she can simply be brought home");
+
+            // Another hero's, lying near: looked over, taken, flown, left.
+            var (ownX, ownFuel) = (sea.SkyX, sea.SkyFuel);
+            var theirs = new Vessel("Mira", "skyboat", "", "skyboat", p.GlobalPosition.X + 2, p.GlobalPosition.Z + 2, 0, 118, -30, 90, 77);
+            var own = mine with { X = (float)sea.SkyX, Z = (float)sea.SkyZ, Fuel = 250, Rev = 2 };
+            main.HandleForTest(new Vessels([own, theirs]));
+            await Frames(3);
+            Check(main.LyingForTest == 1 && main.LyingVerbForTest == "look over Mira's skyboat", $"another hero's skyboat, lying near, is there to look over ({main.LyingVerbForTest})");
+            main.HandleForTest(new Vessels([own, theirs with { Holder = p.Company, Rev = 1 }]));
+            await Frames(3);
+            Check(main.BorrowedForTest is { Owner: "Mira" } && main.AboardSkyboat && sea.PutBy is { Has: true } put && Math.Abs(put.X - ownX) < 0.1 && sea.SkyFuel == 90 && sea.SkyHull == 77 && main.LyingForTest == 0,
+                $"taken, she's the hero's while they're in her, and their own is put by ({sea.SkyFuel:0} s of steam in her, their own put by: {sea.PutBy is not null})");
+            sea.SkyFuel = 60;
+            var leftAt = main.SkyboatNode!.GlobalPosition;
+            main.LeaveSkyboatForTest();
+            main.TendSkyboatForTest();
+            await Frames(3);
+            Check(link.Sent.OfType<LeaveVessel>().LastOrDefault() is { Owner: "Mira", Kind: "skyboat", Fuel: 60 } gone && Math.Abs(gone.X - leftAt.X) < 0.5f && main.BorrowedForTest is null,
+                $"stepping out of her, the server's told where she lies ({link.Sent.OfType<LeaveVessel>().LastOrDefault()})");
+            Check(sea.PutBy is null && Math.Abs(sea.SkyX - ownX) < 0.1 && sea.SkyFuel == ownFuel, $"and the hero's own is back as it was ({sea.SkyFuel:0} s of steam)");
+
+            // Taken back from under them (her owner got into her at the same moment).
+            main.HandleForTest(new Vessels([own, theirs with { Holder = p.Company, Rev = 3 }]));
+            await Frames(3);
+            var had = main.AboardSkyboat;
+            main.HandleForTest(new Vessels([own]));
+            await Frames(3);
+            Check(had && !main.AboardSkyboat && main.BorrowedForTest is null && sea.PutBy is null && link.Sent.OfType<LeaveVessel>().Count() == 1, "one taken back from under them leaves them standing, their own book as it was");
+
+            // Against an older server, every hero's vessels are their own business.
+            main.ServerVesselsForTest = false;
+            main.TendSkyboatForTest();
+            await Frames(2);
+            var said = link.Sent.OfType<VesselAt>().Count();
+            sea.SkyX += 5;
+            main.TendSkyboatForTest();
+            Check(link.Sent.OfType<VesselAt>().Count() == said && main.LyingForTest == 0 && main.LyingVerbForTest is null, "an older server is told nothing of them, and none are drawn");
+        }
+        finally
+        {
+            main.ServerVesselsForTest = false;
+            if (main.AboardSkyboat) main.LeaveSkyboatForTest();
+            sea.GiveBack();
+            (sea.SkyX, sea.SkyZ) = (homeX, homeZ);
+            main.TendSkyboatForTest();
+            main.UseLinkForTest(null);
+        }
+    }
 }

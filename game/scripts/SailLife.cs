@@ -17,7 +17,8 @@ public partial class Main
 
     IEnumerable<(string, Action)> SailTalk(Person person)
     {
-        if (person.Npc.Id != HarbourMaster || !_sea.OwnShip || _sea.Voyage is not null || AboardShip) yield break;
+        foreach (var o in CallHomeTalk(person)) yield return o;
+        if (person.Npc.Id != HarbourMaster || !_sea.OwnShip || _sea.Voyage is not null || AboardShip || OwnHidden(SeaBook.ShipKind) || _borrowed is { Kind: SeaBook.ShipKind }) yield break;
         yield return ($"I'll take {_sea.ShipName} out myself, on the open sea.", () =>
         {
             _hud.EndTalk();
@@ -37,7 +38,7 @@ public partial class Main
     IEnumerable<(double X, double Z, string Name, string Kind)> Belongings()
     {
         foreach (var colony in _city.ColoniesOf(_player.Company)) yield return (colony.X, colony.Z, colony.Name, "colony");
-        if (_sea.OwnShip && !AboardShip && _sea.Voyage is null)
+        if (_sea.OwnShip && !AboardShip && _sea.Voyage is null && !OwnHidden(SeaBook.ShipKind))
             yield return _vessel is { } v ? (v.GlobalPosition.X, v.GlobalPosition.Z, _sea.ShipName, "ship") : (_sea.ShipX, _sea.ShipZ, _sea.ShipName, "ship");
         if (_trade.OwnWagon && _ridden is null)
         {
@@ -45,8 +46,11 @@ public partial class Main
             else if (_trade is { WagonOut: true, WagonX: { } x, WagonZ: { } z }) yield return (x, z, "Your wagon", "wagon");
             else yield return (YardAt.X, YardAt.Z, "Your wagon (at the yard)", "wagon");
         }
-        if (_sea.Skyboat && !AboardSkyboat) yield return (_sea.SkyX, _sea.SkyZ, "Your skyboat", "skyboat");
+        if (_sea.Skyboat && !AboardSkyboat && !OwnHidden(SeaBook.SkyboatKind)) yield return (_sea.SkyX, _sea.SkyZ, "Your skyboat", "skyboat");
         if (Isle.Found) yield return (Brasswake.X, Brasswake.Z, Brasswake.Name, "isle"); // seen out of her steam: she's on the map
+        foreach (var s in _city.Shrines.Where(s => s.Owner.Equals(_player.Company, StringComparison.OrdinalIgnoreCase))) yield return (s.X, s.Z, $"Your shrine ({s.Faith})", "shrine");
+        // One somebody's made off with: a beacon wherever they take her.
+        foreach (var s in StolenVessels().Where(s => s.Kind == "stolen")) yield return (s.X, s.Z, s.Name, s.Kind);
     }
 
     /// <summary>For the self-test.</summary>
@@ -67,7 +71,7 @@ public partial class Main
     /// <summary>The hero's ship drawn where they left her, when they're near.</summary>
     void TendVessel()
     {
-        if (!_sea.OwnShip) { _vessel?.QueueFree(); _vessel = null; return; }
+        if (!_sea.OwnShip || OwnHidden(SeaBook.ShipKind)) { _vessel?.QueueFree(); _vessel = null; return; }
         if (_vessel is { Aboard: true }) return;
         if (InVoid && _vessel is not null) return; // out in the dark she's all there is to stand on, wheel in hand or not
         var at = new Vector3((float)_sea.ShipX, 0, (float)_sea.ShipZ);

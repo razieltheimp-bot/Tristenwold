@@ -106,6 +106,7 @@ public partial class Main
             {
                 _colonyBoards[key].Root.QueueFree();
                 _colonyBoards.Remove(key);
+                if (_colonyJobBoards.Remove(key, out var jobs)) jobs.Root.QueueFree();
             }
         foreach (var (key, h) in colonies)
         {
@@ -114,11 +115,15 @@ public partial class Main
             var spot = at + new Basis(Vector3.Up, yaw) * new Vector3(-3.6f, 0, 0.4f);
             spot = spot with { Y = City.FloorAt(spot) };
             _colonyBoards[key] = (BoardNode(spot, yaw), spot);
+            // And the colony's job board beside it (see JobBoardLife): the same board as the Exchange's.
+            var beside = spot + new Basis(Vector3.Up, yaw) * new Vector3(-2.8f, 0, 0);
+            beside = beside with { Y = City.FloorAt(beside) };
+            _colonyJobBoards[key] = (BoardNode(beside, yaw, "Job Board"), beside);
         }
     }
 
     /// <summary>A board on two posts, with "Bounty Board" over it.</summary>
-    Node3D BoardNode(Vector3 at, float yaw)
+    Node3D BoardNode(Vector3 at, float yaw, string title = "Bounty Board")
     {
         var root = new Node3D { Position = at, Rotation = new Vector3(0, yaw, 0) };
         AddChild(root);
@@ -129,7 +134,7 @@ public partial class Main
         // Notices pinned to it.
         foreach (var (x, y) in new[] { (-0.55f, 1.75f), (0.1f, 1.6f), (0.6f, 1.8f), (-0.2f, 1.3f) })
             root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.38f, 0.48f, 0.01f) }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#e8dcb8") }, Position = new Vector3(x, y, 0.1f) });
-        root.AddChild(new Label3D { Text = "Bounty Board", Position = new Vector3(0, 2.65f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 44, OutlineSize = 10, PixelSize = 0.01f, Modulate = new Color("#ffd27a") });
+        root.AddChild(new Label3D { Text = title, Position = new Vector3(0, 2.65f, 0), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 44, OutlineSize = 10, PixelSize = 0.01f, Modulate = new Color("#ffd27a") });
         return root;
     }
 

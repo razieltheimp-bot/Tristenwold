@@ -496,7 +496,7 @@ public partial class Main : Node3D
         var server = _args.GetValueOrDefault("server", "127.0.0.1:7777");
         if (server == "off") { _hud.Toast("Playing alone: no shared world."); return; }
         var password = _args.GetValueOrDefault("password", "");
-        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.ChatFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature]));
+        _client = IGameLink.Open(server, () => new Hello(_player.Company, password, Wire.ProtocolVersion, [_player.Company], Choice.Account, Choice.Token, [Wire.FoesFeature, Wire.VesselsFeature, Wire.ChatFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature]));
         _hud.Send = m => _client?.Send(m);
         _client.Start();
         TellResumed();
@@ -740,7 +740,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverHalls = w.Flags.Contains(Wire.HallFeature); _serverManyHalls = w.Flags.Contains(Wire.ManyHallsFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverBoard = w.Flags.Contains(Wire.BoardFeature); _serverFaith = w.Flags.Contains(Wire.FaithFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverFoes = w.Flags.Contains(Wire.FoesFeature); VesselsWelcome(w.Flags.Contains(Wire.VesselsFeature)); _serverHalls = w.Flags.Contains(Wire.HallFeature); _serverManyHalls = w.Flags.Contains(Wire.ManyHallsFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;
@@ -778,7 +778,9 @@ public partial class Main : Node3D
                 _onlineNow.Clear();
                 _onlineNow.UnionWith(r.Groups.Where(g => g.Online).Select(g => g.Player));
                 break;
-            case Seen s: _visitors.Seen(s.Player, s.Where); break;
+            case Seen s: _visitors.Seen(s.Player, s.Where); FoesSeen(s.Player, s.Where); break;
+            case FoeStruck f: FoeStruckHere(f); break;
+            case Vessels v: VesselsHeard(v); break;
             case HeroStruck h: StruckByHero(h); break;
             case HeroSpoils s: TakeSpoils(s); break;
             case Sleepers s: _visitors.Sleepers(s.All, _player.Company); TakeSleepGuards(s.All); break;
@@ -855,16 +857,17 @@ public partial class Main : Node3D
         if (_client?.Status == ClientStatus.Connected && _clock - _lastMoved > 0.2)
         {
             _lastMoved = _clock;
-            var report = _player.Report() with { Followers = FollowersNow(), Ride = RidingNow() };
-            var followers = FollowersKey(report.Followers);
-            if (report with { Followers = null } != _told || followers != _toldFollowers || _clock - _lastTold > 5)
+            var report = _player.Report() with { Followers = FollowersNow(), Ride = RidingNow(), Foes = FoesNow() };
+            var followers = FollowersKey(report.Followers) + "//" + FoesKey(report.Foes);
+            if (report with { Followers = null, Foes = null } != _told || followers != _toldFollowers || _clock - _lastTold > 5)
             {
-                _told = report with { Followers = null };
+                _told = report with { Followers = null, Foes = null };
                 _toldFollowers = followers;
                 _lastTold = _clock;
                 _client.Send(report);
             }
         }
+        TendFoePuppets(delta);
         // Quick syncs while another hero's about or a fight's on; slow ones otherwise (each one through Cloudflare counts).
         _client?.Pace(_player.InFight || _visitors.AnyWithin(pos, Visitors.BusyRange));
         TendSleepSpot();
@@ -963,7 +966,7 @@ public partial class Main : Node3D
         if (_suited is { } raid && LairOf(raid).Tracker(pos, Direction) is { } raidLine) saga = [.. saga, raidLine];
         if (_roamers.Tracker(pos, Direction) is { } roamerLine) saga = [.. saga, roamerLine];
         if (_raiders.Tracker(pos, Direction) is { } clanLine) saga = [.. saga, clanLine];
-        saga = [.. saga, .. KorrinLines(pos), .. HeistLines(pos), .. WarlordLines(pos), .. TownLines(pos), .. CaravanLines(pos), .. SeaLines(pos), .. IsleLines(pos), .. StandingLines(pos), .. ArtificerLines(pos), .. ShadowLines(pos), .. PursuitLines(pos), .. SummonerLines(pos)];
+        saga = [.. saga, .. StolenLines(pos), .. JobLines(), .. KorrinLines(pos), .. HeistLines(pos), .. WarlordLines(pos), .. TownLines(pos), .. CaravanLines(pos), .. SeaLines(pos), .. IsleLines(pos), .. StandingLines(pos), .. ArtificerLines(pos), .. ShadowLines(pos), .. PursuitLines(pos), .. SummonerLines(pos)];
         // The panel lists them all and scrolls; the tracked one at the top is the main story, or failing that the first quest.
         var quests = _journal.Open.Select(e => $"{e.Quest.Title}: {e.Objective} ({Direction(pos, e.Goal)})").ToList();
         _hud.Track(saga.Concat(quests), tracked: saga.FirstOrDefault(l => l.StartsWith("The Rings of Tristinwold")) ?? quests.FirstOrDefault() ?? saga.FirstOrDefault());
@@ -989,7 +992,8 @@ public partial class Main : Node3D
 
     IEnumerable<(double X, double Z)> QuestGoals() => _journal.Open.Select(e => e.Goal).Concat(_saga.Goal(Dragon) is { } g ? [g] : []).Concat(_storyGoal is { } s ? [s] : [])
         .Concat(Raids.For(_player.Hero.Level, 0, 0).Where(r => _raids.Ready(r, _guilds.PlaySeconds)).Select(r => (r.X, r.Z)))
-        .Concat(_roamers.Spots);
+        .Concat(_roamers.Spots)
+        .Concat(StolenVessels().Select(s => (s.X, s.Z)));
 
     /// <summary>Resting: the world moves on, the wounded mend, and an egg kept warm by the fire hatches.</summary>
     void Rest()
@@ -1026,7 +1030,7 @@ public partial class Main : Node3D
         if (item is not null) return ($"take {item.Item}", () => PickUp(item));
         if (_herbPatch.Within(pos) is { } plant) return ($"pick {Items.Get(plant.HerbId)?.Name ?? plant.HerbId}", () => Pick(plant));
         if (YounglingNear(pos) is { } young) return ($"tame the {young.Stats.Name}{(young.IsDragon ? " (a dragon: it will weigh you)" : _player.Meat > 0 ? " (offer meat)" : "")}", () => Tame(young));
-        return ShipInsideAction(pos) ?? TavernAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? GangBaseAction(pos) ?? HellsAction(pos) ?? DeepSeaAction(pos) ?? VoidAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
+        return ShipInsideAction(pos) ?? TavernAction(pos) ?? JobBoardAction(pos) ?? ShrineAction(pos) ?? BoardAction(pos) ?? DeepAction(pos) ?? GangBaseAction(pos) ?? HellsAction(pos) ?? DeepSeaAction(pos) ?? VoidAction(pos) ?? DuragonChestAction(pos) ?? SyndicateAction(pos) ?? SmithyAction(pos) ?? VaultAction(pos) ?? StashAction(pos) ?? IndoorAction(pos) ?? DungeonAction(pos) ?? TankAction(pos) ?? ChapelAction(pos) ?? SkyAction(pos) ?? RoverAction(pos) ?? LandAction(pos) ?? VesselAction(pos) ?? LyingAction(pos) ?? PacketAction(pos) ?? MooredAction(pos) ?? FleetAction(pos) ?? SiteAction(pos) ?? MineAction(pos) ?? ForestAction(pos) ?? IsleAction(pos) ?? SeaAction(pos) ?? TownAction(pos) ?? CaravanAction(pos) ?? ClanAction(pos) ?? ArtificerAction(pos) ?? PursuitAction(pos);
     }
 
     /// <summary>Starts a conversation: news for any quest first, then whatever you want to ask.</summary>

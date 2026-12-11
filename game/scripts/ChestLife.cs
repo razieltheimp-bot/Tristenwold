@@ -56,7 +56,7 @@ public partial class Main
         var want = new Dictionary<string, (Func<Node3D?> Holder, Vector3 At, float Yaw, string Owner, string Place)>();
         // Your own: at the wagon's tail, on your ship's deck.
         if (_wagon is { } wagon && _trade.OwnWagon) want[HeroChests.Key(Me, HeroChests.Wagon)] = (() => wagon, new Vector3(0, 0, WagonTail(wagon)), 0, Me, HeroChests.Wagon);
-        if (_vessel is { } ship && _sea.OwnShip) want[HeroChests.Key(Me, HeroChests.Ship)] = (() => ship, SeaChestSpot, -Mathf.Pi / 2, Me, HeroChests.Ship);
+        if (_vessel is { } ship && _sea.OwnShip && _borrowed?.Kind != SeaBook.ShipKind) want[HeroChests.Key(Me, HeroChests.Ship)] = (() => ship, SeaChestSpot, -Mathf.Pi / 2, Me, HeroChests.Ship);
         // Every colony near: its chest in the yard, across from the market stall.
         foreach (var h in _city.Halls.Values.Where(h => h.Kind == HallKind.Colony))
         {
@@ -148,6 +148,8 @@ public partial class Main
             var at = holder.GlobalPosition;
             if (Mathf.Abs(pos.Y - at.Y) > 2.5f || new Vector2(pos.X - at.X, pos.Z - at.Z).Length() > ChestReach) continue;
             if (owner.Equals(Me, StringComparison.OrdinalIgnoreCase)) return ($"open your {HeroChests.Name(place)}", () => OpenChest(place));
+            // A ship's lockbox opens for her owner and whoever of theirs is aboard keeping her, and for nobody else: not even for whoever's made off with her.
+            if (place == HeroChests.Ship) return ($"try {HeroChests.Called(owner, place)}", () => { Sound.Ui("error", -6); _hud.Toast($"{owner}'s lockbox: iron-bound, bolted to her deck, and it won't be forced. It opens for {owner} and whoever of theirs keeps her, and nobody else.", 7); });
             return ($"break into {HeroChests.Called(owner, place)}", () => ConfirmBreakIn(owner, place));
         }
         return null;
@@ -200,9 +202,23 @@ public partial class Main
                 Save();
                 OpenChest(place);
             }));
+        // The ship's shop keeps its takings in the lockbox too.
+        if (place == HeroChests.Ship && ShopOf(Keeping.Ship) is { Till: > 0 } shop)
+            options.Add(($"Take out the shop's takings ({shop.Till} crowns)", () =>
+            {
+                var n = shop.Till;
+                shop.Till = 0;
+                _player.Crowns += n;
+                PushShop(Keeping.Ship);
+                Sound.Ui("coin", -4);
+                Save();
+                OpenChest(place);
+            }));
         options.Add(("Close it", _hud.EndTalk));
-        var where = place == HeroChests.Ship ? "Your sea chest" : place == HeroChests.Wagon ? "Your strongbox" : $"Your chest at {ColonyAt(place)?.Name ?? "the colony"}";
-        _hud.Talk(where, (chest.Count == 0 ? "Empty." : string.Join(", ", chest.Select(kv => HeroChests.Tell(kv.Key, kv.Value))) + ".") + " It's here whether you are or not; anyone else would have to break into it, and crowns left in it can't be lost on the road.", [.. options]);
+        var where = place == HeroChests.Ship ? "Your ship's lockbox" : place == HeroChests.Wagon ? "Your strongbox" : $"Your chest at {ColonyAt(place)?.Name ?? "the colony"}";
+        _hud.Talk(where, (chest.Count == 0 ? "Empty." : string.Join(", ", chest.Select(kv => HeroChests.Tell(kv.Key, kv.Value))) + ".") + (place == HeroChests.Ship
+                ? $" Iron-bound and bolted to her deck: it opens for you{(GuardsOf(SeaBook.ShipKind).Select(b => b.Name).ToList() is { Count: > 0 } keep ? $", and for {string.Join(" and ", keep)} who {(keep.Count == 1 ? "keeps" : "keep")} her" : " (and whoever of yours you leave aboard to keep her)")}, and for nobody else. Whoever makes off with the ship can't get into it, and crowns left in it can't be lost on the road."
+                : " It's here whether you are or not; anyone else would have to break into it, and crowns left in it can't be lost on the road."), [.. options]);
     }
 
     /// <summary>
@@ -237,6 +253,7 @@ public partial class Main
     void BreakIn(string owner, string place)
     {
         var called = HeroChests.Called(owner, place);
+        if (!HeroChests.Forced(place)) { Sound.Ui("error", -6); _hud.Toast($"{called} is iron-bound and bolted to her deck: it won't be forced.", 6); return; }
         if (_city.ChestOf(owner, place) is not { } chest || chest.Values.Sum() <= 0) { _hud.Toast($"You force {called}, and there's nothing in it worth the trouble.", 5); return; }
         Sound.Ui("anvil", -6);
         if (_serverChests && _sharedCity && _client is { Status: ClientStatus.Connected })
