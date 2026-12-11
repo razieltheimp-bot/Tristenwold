@@ -7971,11 +7971,31 @@ public partial class SelfTest(Main main) : Node
         var wolf = Body.For("wolf") as Creature;
         var dragon = Body.For("dragon") as Creature;
         Check(wolf?.Footing is not null && dragon?.Footing is not null, "wolves and dragons have their footing too");
-        dragon?.QueueFree();
         // A wolf's head bone points back at its tail, not out along the muzzle: turned to the hero, the muzzle has to come
         // round toward them, not the face fold back into the neck (a tester's wolves).
+        // On level ground: on the hillside the horse stood on, the hero would be far above or below them.
+        Vector3 Level(Vector3 near)
+        {
+            var flat = (At: near, Rough: double.MaxValue);
+            for (var dx = -120; dx <= 120; dx += 12)
+                for (var dz = -120; dz <= 120; dz += 12)
+                {
+                    var (x, z) = (near.X + dx, near.Z + dz);
+                    var h = world.Height(x, z);
+                    if (h < WorldGen.WaterLevel + 2 || world.SettlementAt(x, z) is not null) continue;
+                    var rough = new[] { (9, 0), (-9, 0), (0, 9), (0, -9), (6, 6), (-6, -6), (6, -6), (-6, 6) }.Max(o => Math.Abs(world.Height(x + o.Item1, z + o.Item2) - h));
+                    if (rough < flat.Rough) flat = (new Vector3((float)x, 0, (float)z), rough);
+                }
+            return flat.At;
+        }
+        string Stood(Creature c, Footing f)
+        {
+            var to = p.GlobalPosition - c.GlobalPosition;
+            return $"gazing {f.Gazing:0.00}, the hero {to.Length():0.0} m off, {to.Y:+0.0;-0.0} m up, {Mathf.RadToDeg((to with { Y = 0 }).AngleTo(-c.GlobalTransform.Basis.Z)):0}° off its nose";
+        }
         AddChild(wolf);
-        var den = p.GlobalPosition + new Vector3(40, 0, 0);
+        var den = Level(p.GlobalPosition + new Vector3(160, 0, 0));
+        await Teleport(den + new Vector3(0, 0, 12));
         wolf!.GlobalPosition = den with { Y = City.FloorAt(den) };
         var wf = wolf.Footing!;
         var wsk = wf.Witness.Skeleton!;
@@ -7995,11 +8015,44 @@ public partial class SelfTest(Main main) : Node
             return Mathf.RadToDeg((wf.Witness.HeadBasis * Vector3.Up).AngleTo(p.GlobalPosition + Vector3.Up * 1.4f - head));
         }
         var boneAxisOff = OffBoneAxis();
-        await Frames(90);
+        // By the footing's own passes, not by frames: on a slow machine a frame of the test is far less than a pass.
+        async Task Looks(Footing f, int n) { var from = f.Passes; await Until(() => f.Passes >= from + n, 40); }
+        await Looks(wf, 70);
         var turnedTo = OffMuzzle();
-        Check(wf.Gazing > 0.9f && turnedTo < 15 && turnedTo <= unturned,
-            $"a wolf turns its muzzle to the hero: {unturned:0}° off them, then {turnedTo:0}° (a {wf.HeadTurn:0}° turn of the neck; the bone's own axis, the old guess, was {boneAxisOff:0}° off)");
+        var wolfSaw = wf.Gazing > 0.9f && turnedTo < 15 && turnedTo <= unturned;
+        var wolfLine = $"a wolf turns its muzzle to the hero: {unturned:0}° off them, then {turnedTo:0}° (a {wf.HeadTurn:0}° turn of the neck; the bone's own axis, the old guess, was {boneAxisOff:0}° off; {Stood(wolf, wf)})";
         wolf.QueueFree();
+        // A dragon's head bone runs up its neck, and its jaws stand well off it: the look has to bring the jaws round to
+        // the hero, not swing the bone at them and fold the head down into the chest (a tester's dragon).
+        AddChild(dragon);
+        var lair = den + new Vector3(0, 0, -2);
+        dragon!.GlobalPosition = lair with { Y = City.FloorAt(lair) };
+        var df = dragon.Footing!;
+        var dsk = df.Witness.Skeleton!;
+        var headRest = dsk.GetBoneGlobalRest(df.Witness.Head).Basis.Orthonormalized();
+        Vector3 Jaw(string bone) => (headRest.Inverse() * dsk.GetBoneGlobalRest(dsk.FindBone(bone)).Basis.Orthonormalized().Y).Normalized();
+        var jaws = (Jaw("jaw_upper") + Jaw("jaw_lower")).Normalized();
+        var offJaws = Mathf.RadToDeg(jaws.AngleTo(df.MuzzleAxis));
+        var offBone = Mathf.RadToDeg(jaws.AngleTo(Vector3.Up));
+        Check(offJaws < 8, $"a dragon's muzzle is taken along its jaws: {offJaws:0}° off them (the head bone's own axis is {offBone:0}° off)");
+        float DragonOff(Vector3 axis)
+        {
+            var head = dsk.GlobalTransform * dsk.GetBoneGlobalPose(df.Witness.Head).Origin;
+            return Mathf.RadToDeg((df.Witness.HeadBasis * axis).Normalized().AngleTo(p.GlobalPosition + Vector3.Up * 1.4f - head));
+        }
+        var dragonAhead = -dragon.GlobalTransform.Basis.Z;
+        await Teleport(dragon.GlobalPosition + dragonAhead * 7 + dragonAhead.Cross(Vector3.Up) * 3);
+        await Frames(10);
+        var dragonUnturned = DragonOff(df.MuzzleAxis);
+        await Looks(df, 70);
+        var dragonTurned = DragonOff(df.MuzzleAxis);
+        var dragonSaw = df.Gazing > 0.9f && dragonTurned < 15 && dragonTurned <= dragonUnturned;
+        var dragonLine = $"a dragon turns its jaws to the hero: {dragonUnturned:0}° off them, then {dragonTurned:0}° (a {df.HeadTurn:0}° turn of the neck; {Stood(dragon, df)})";
+        dragon.QueueFree();
+        GD.Print($"[poise] {wolfLine}");
+        GD.Print($"[poise] {dragonLine}");
+        Check(wolfSaw, wolfLine);
+        Check(dragonSaw, dragonLine);
     }
 
     /// <summary>Realistic people: every townsperson a baked body of their people, sex and age, in their trade's clothes, moved by KayKit's clips.</summary>

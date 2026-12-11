@@ -43,7 +43,10 @@ public static class Poise
         ["dragon.glb"] = new(
             [new("leg_front_upper.L", "leg_front_lower.L", "leg_front_foot.L"), new("leg_front_upper.R", "leg_front_lower.R", "leg_front_foot.R"),
              new("leg_back_upper.L", "leg_back_lower.L", "leg_back_foot.L"), new("leg_back_upper.R", "leg_back_lower.R", "leg_back_foot.R")],
-            "neck3", Vector3.Up, "tail1", "tail3"),
+            // neck3 runs up the neck, not out along the jaws: the muzzle is some 54° off the bone, down and forward (the
+            // mean of the two jaw bones at rest). Taken for the bone's own axis, the look swung the head 54° too far and
+            // folded it down into the chest whenever a hero stood in front (a tester's dragon).
+            "neck3", new Vector3(-0.60f, 0.59f, -0.53f), "tail1", "tail3"),
         ["deer_pm.glb"] = new(
             [new("bn_l_arm_02", "bn_l_arm_03", "bn_l_arm_04"), new("bn_r_arm_02", "bn_r_arm_03", "bn_r_arm_04"),
              new("bn_l_leg_02", "bn_l_leg_03", "bn_l_leg_04"), new("bn_r_leg_02", "bn_r_leg_03", "bn_r_leg_04")],
