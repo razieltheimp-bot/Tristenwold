@@ -392,7 +392,7 @@ public partial class Main
                 Save();
                 KeeperShelves(person, place);
             }));
-        foreach (var (id, n) in h.Chest.OrderBy(kv => kv.Key).ToList())
+        foreach (var (id, n) in h.Chest.Where(kv => kv.Key != HeroChests.Crowns).OrderBy(kv => kv.Key).ToList()) // (crowns kept in the chest at home aren't on the shelves)
             options.Add(($"Take back {Items.Count(id, n)}", () =>
             {
                 var shop = ShopOf(place);
@@ -405,7 +405,7 @@ public partial class Main
                 KeeperShelves(person, place);
             }));
         options.Add(("That's all", () => Talk(person)));
-        _hud.Talk($"{person.Npc.Name}'s shelves", h.Chest.Count == 0 ? "Bare. Hand over anything you want sold." : string.Join(", ", h.Chest.Select(kv => Items.Count(kv.Key, kv.Value))), [.. options]);
+        _hud.Talk($"{person.Npc.Name}'s shelves", h.Chest.Keys.All(k => k == HeroChests.Crowns) ? "Bare. Hand over anything you want sold." : string.Join(", ", h.Chest.Where(kv => kv.Key != HeroChests.Crowns).Select(kv => Items.Count(kv.Key, kv.Value))), [.. options]);
     }
 
     void KeeperBuying(Person person, string place)

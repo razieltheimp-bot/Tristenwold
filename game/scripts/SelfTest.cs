@@ -116,6 +116,8 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--seacrews-only")) { await SeaCrewsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--siege-only")) { await SiegeTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--hells-only")) { await HellsTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--legion-only")) { await LegionTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--chests-only")) { await MoreChestsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--deepsea-only")) { await DeepSeaTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--void-only")) { await VoidTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--belowdecks-only")) { await BelowDecksTest(); Finish(0); return; }
@@ -6060,7 +6062,7 @@ public partial class SelfTest(Main main) : Node
         main.GoOutsideForTest();
         await Frames(10);
         var wake = main.WakeSpotForTest();
-        Check(main.IndoorsNode?.Kind == "trench" && main.DeepTrenchForTest?.Id == trench.Id && wake.DistanceTo(main.IndoorsNode.WayIn) < 1, "and they wake there when they fall");
+        Check(main.IndoorsNode?.Kind == "trench" && main.DeepTrenchForTest?.Id == trench.Id && wake.DistanceTo(main.IndoorsNode.WayIn) < 1, $"and they wake there when they fall (in {main.IndoorsNode?.Kind ?? "the open"}, house home {main.Pursuits.House.IsHome}, on a crew {main.Sea.OnACrew}, wake {wake})");
         await Frames(20);
         folk = main.DeepFolkForTest;
         main.Talk(folk.First(f => f.Npc.Id.EndsWith(":thane")));

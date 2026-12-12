@@ -58,7 +58,12 @@ public partial class Main
     public bool RaidUp(string mine) => _city.Demons is { } r && r.Mine == mine;
 
     /// <summary>A raided mine's horde: every kind at every strength, two deviants at its head.</summary>
-    public List<Enemy> MineHorde(IReadOnlyList<Vector3> spots) => DemonHorde(spots, 6, deviants: 2);
+    public List<Enemy> MineHorde(IReadOnlyList<Vector3> spots)
+    {
+        var horde = DemonHorde(spots, 6, deviants: 2);
+        RaidKnowsTheBrand(horde); // (the legion's own, sent up with this raid, are let by)
+        return horde;
+    }
 
     /// <summary>A country mine the raid's coming up: demons at the face and in every side drift, not the month's usual trouble.</summary>
     bool RaidTheShaft(Indoors room, Settlement s, Vector3 back)

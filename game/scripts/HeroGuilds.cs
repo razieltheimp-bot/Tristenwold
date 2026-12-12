@@ -41,16 +41,18 @@ public partial class Main
         Save();
         Sound.Ui("coin", -6);
         Say(person, open
-            ? $"Your name's on the rolls of {h.Name}. You pay half for what we do here, you lend a hand at the work, and the guild's chat is yours: start a line with /g."
+            ? $"Your name's on the rolls of {h.Name}. You pay half for what we do here, you lend a hand at the work, there's a chest in the yard that's yours, and the guild's chat is yours: start a line with /g."
             : $"I'll put it to {h.Hero}. You'll hear when they've decided; the Guild page of your journal (J) says how it stands.");
     }
 
     void LeaveGuild(Hall h, Person? person = null)
     {
+        // Their chest there goes with their name on the rolls: what's in it keeps, and is theirs again if they come back.
+        var kept = _city.ChestOf(Me, HeroChests.HallPlace(h)) is { Count: > 0 } ? " What's in your chest there keeps till you're on its rolls again." : "";
         DoCity(CityAction.GuildOut(h.Key, Me));
         Save();
-        if (person is not null) Say(person, $"Struck off. {h.Name} will get by.");
-        else _hud.Toast($"You've left {h.Name}.", 5);
+        if (person is not null) Say(person, $"Struck off. {h.Name} will get by.{kept}");
+        else _hud.Toast($"You've left {h.Name}.{kept}", 7);
     }
 
     /// <summary>The founder's word on the rolls: who's on them, who's asking, and who may come in.</summary>

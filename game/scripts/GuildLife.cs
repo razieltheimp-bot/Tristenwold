@@ -196,7 +196,8 @@ public partial class Main
         var r = _guilds.For(g.Calling);
         var rank = Guilds.RankOf(r.Standing);
         var next = (int)rank + 1 < Guilds.RankStanding.Length ? $" {Guilds.RankStanding[(int)rank + 1] - r.Standing} more and you'll be {(GuildRank)((int)rank + 1)}." : " There's no higher to go.";
-        return $"You're {Guilds.Title(rank, g)}.{next} Duels with {g.Rival.Npc.First}: {r.DuelsWon} won, {r.DuelsLost} lost.";
+        var chest = rank == GuildRank.Initiate ? " A Member has a chest of their own in the yard; an Initiate hasn't." : " Your chest's in the yard.";
+        return $"You're {Guilds.Title(rank, g)}.{next}{chest} Duels with {g.Rival.Npc.First}: {r.DuelsWon} won, {r.DuelsLost} lost.";
     }
 
     /// <summary>The talk of the guild: what's happened, what's been chosen, who's rising.</summary>
@@ -286,6 +287,8 @@ public partial class Main
     {
         var now = _guilds.Rank(c);
         if (now > before) _hud.Toast($"You are now {Guilds.Title(now, Guilds.Of(c))}.", 9);
+        // One of their own now: the guild keeps a chest for them in its yard (see HeroChests).
+        if (before == GuildRank.Initiate && now > before && c == _player.Class.Calling) _hud.Toast("There's a chest in the guild's yard that's yours now.", 9);
     }
 
     /// <summary>Time passes in the guilds: drama comes looking for you, and you hear what your rival's been up to.</summary>

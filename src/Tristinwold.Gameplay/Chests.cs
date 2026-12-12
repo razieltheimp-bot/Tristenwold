@@ -2,8 +2,10 @@ namespace Tristinwold.Gameplay;
 
 /// <summary>
 /// A hero's own chests out in the world: the one at home, a sea chest aboard their ship, a strongbox on their trade
-/// wagon, and one in the yard of each colony they founded. The shared world keeps them, so a chest is there with its
-/// things in it whether its owner's playing or not, and only its owner puts anything in or takes anything out.
+/// wagon, one in the yard of each colony they founded, one at every hall they founded or whose guild they've joined,
+/// one in the yard of the town guild that counts them a member, and one at a hold in the Hells or a colony on another
+/// world. A hero with none of those has no chest anywhere: there's no bank. The shared world keeps them, so a chest is
+/// there with its things in it whether its owner's playing or not, and only its owner puts anything in or takes anything out.
 /// Another hero standing at one can break into it: as when one hero puts another down, they make off with a copy of
 /// what's in it (weapons and armour as their worth in crowns, never the pieces), and the owner loses nothing by it.
 /// The same hero can only do it to the same owner once an hour, and the owner is told who it was.
@@ -31,8 +33,27 @@ public static class HeroChests
     /// <summary>A chest as the shared world files it: whose, and where.</summary>
     public static string Key(string owner, string place) => $"{owner}|{place}";
 
-    /// <summary>A place a chest can be kept in the book of chests: aboard, on the wagon, or in a colony's yard. The chest at home is the house's own (see <see cref="CityEconomy.ChestOf"/>).</summary>
-    public static bool Kept(string? place) => place is Ship or Wagon || Keeping.IsColony(place) && place!.Length <= 12;
+    /// <summary>
+    /// The places a chest came to be kept later (a server says it keeps them with <c>chests2</c>): at a hall ("hall:"
+    /// and the hall's key, its founder's or a guild member's alike), in a town guild's yard ("guild:" and the guild),
+    /// at a hold in the Hells ("hold:" and the level), and at a colony on another world ("star:" and the world).
+    /// </summary>
+    public const string HallMark = "hall:", GuildMark = "guild:", HoldMark = "hold:", StarMark = "star:";
+    static readonly string[] LaterMarks = [HallMark, GuildMark, HoldMark, StarMark];
+
+    public static string HallPlace(Hall h) => HallMark + h.Key;
+    public static string GuildPlace(string guild) => GuildMark + guild;
+    public static string HoldPlace(int level) => $"{HoldMark}{level}";
+    public static string StarPlace(string world) => StarMark + world;
+
+    /// <summary>One of the later places: its mark, something after it, no bar in it (see <see cref="Key"/>), and not too long.</summary>
+    public static bool Later(string? place) => place is { Length: <= 100 } && !place.Contains('|') && LaterMarks.Any(m => place.Length > m.Length && place.StartsWith(m, StringComparison.Ordinal));
+
+    /// <summary>A place a chest can be kept in the book of chests: aboard, on the wagon, in a colony's yard, or one of the <see cref="Later"/> places. The chest at home is the house's own (see <see cref="CityEconomy.ChestOf"/>).</summary>
+    public static bool Kept(string? place) => place is Ship or Wagon || Keeping.IsColony(place) && place!.Length <= 12 || Later(place);
+
+    /// <summary>The town guilds count a hero one of their own, and give them a chest in the yard, from this standing: a Member, not an Initiate.</summary>
+    public const int GuildChestStanding = 25;
 
     /// <summary>Any place a hero has a chest, home included.</summary>
     public static bool IsPlace(string? place) => place == Home || Kept(place);
@@ -51,9 +72,15 @@ public static class HeroChests
     /// A ship's lockbox is never broken into: it opens for her owner and whoever of theirs is aboard keeping her, and
     /// for nobody else, whoever's made off with the ship.
     /// </summary>
-    public static bool Forced(string place) => place != Ship;
+    public static bool Forced(string place) => place != Ship && !Later(place);
 
     public static string Called(string owner, string place) => Keeping.IsColony(place) ? $"the chest in {owner}'s colony" : place == Wagon ? $"{owner}'s strongbox on the wagon" : $"{owner}'s {Name(place)}";
+
+    /// <summary>
+    /// Only a hero's own chests at the first places are drawn for other heroes and can be forced: a chest at a hall, a
+    /// guild yard, a hold or another world's colony is seen by its owner alone.
+    /// </summary>
+    public static bool Seen(string place) => !Later(place);
 
     /// <summary>
     /// What breaking into a chest is worth: a copy of everything in it, except that weapons and armour come as their

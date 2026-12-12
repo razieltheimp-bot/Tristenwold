@@ -407,6 +407,7 @@ public partial class Main : Node3D
         WireMortals();
         _player.LimitUsed += (a, c) => _hud.LimitBanner(a.Name, a.Text, c);
         _player.WentDown += StruckDown;
+        _player.WentDown += HellsCollects; // with a price on them in the Hells, their purse pays toward it (see HellsStanding)
         _player.Struck += (enemy, hit, kind) =>
         {
             if (hit.Killed) HellSlain(enemy); // a demon down in the Hells (see HellsLife)
@@ -741,7 +742,7 @@ public partial class Main : Node3D
         Received?.Invoke(m);
         switch (m)
         {
-            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverBoard = w.Flags.Contains(Wire.BoardFeature); _serverFaith = w.Flags.Contains(Wire.FaithFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverFoes = w.Flags.Contains(Wire.FoesFeature); VesselsWelcome(w.Flags.Contains(Wire.VesselsFeature)); _serverHalls = w.Flags.Contains(Wire.HallFeature); _serverManyHalls = w.Flags.Contains(Wire.ManyHallsFeature); break;
+            case Welcome w: _hud.Toast($"{_player.Company}'s company joins {w.Campaign}."); _serverChats = w.Flags.Contains(Wire.ChatFeature); _serverBoard = w.Flags.Contains(Wire.BoardFeature); _serverFaith = w.Flags.Contains(Wire.FaithFeature); _serverChests = w.Flags.Contains(Wire.ChestFeature); _serverMoreChests = w.Flags.Contains(Wire.MoreChestsFeature); _serverRides = w.Flags.Contains(Wire.RideFeature); _serverDeviants = w.Flags.Contains(Wire.DeviantsFeature); _serverCreatures = w.Flags.Contains(Wire.CreaturesFeature); _serverFoes = w.Flags.Contains(Wire.FoesFeature); VesselsWelcome(w.Flags.Contains(Wire.VesselsFeature)); _serverHalls = w.Flags.Contains(Wire.HallFeature); _serverManyHalls = w.Flags.Contains(Wire.ManyHallsFeature); break;
             case Rejected r: _hud.Toast($"The server turned us away: {Wire.Explain(r.Reason)}", 12); break;
             // An older server's chat comes as notices: onto the chat with the rest of it.
             case Notice { Kind: NoticeKind.Chat } n: _hud.ChatHeard(new ChatLine(ChatChannel.World, n.From ?? "", n.Text, DateTime.UtcNow)); break;

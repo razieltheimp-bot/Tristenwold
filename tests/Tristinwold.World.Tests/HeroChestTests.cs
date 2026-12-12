@@ -30,6 +30,34 @@ public class HeroChestTests
     }
 
     [Fact]
+    public void A_hall_a_guild_a_hold_and_a_colony_on_another_world_each_keep_a_chest()
+    {
+        var city = CityEconomy.Start(5);
+        var hall = new Hall { Owner = "Mira", Hero = "Mira", Kind = HallKind.Monastery, Number = 2 };
+        string[] places = [HeroChests.HallPlace(hall), HeroChests.GuildPlace("iron_circle"), HeroChests.HoldPlace(3), HeroChests.StarPlace("w1")];
+        foreach (var place in places)
+        {
+            Assert.True(HeroChests.Later(place) && HeroChests.Kept(place) && HeroChests.IsPlace(place), place);
+            Assert.True(city.Apply(HeroChests.Put("Mira", place, HeroChests.Crowns, 500)), place);
+            Assert.Equal(500, city.ChestOf("Mira", place)![HeroChests.Crowns]);
+            Assert.False(HeroChests.Forced(place)); // nobody else gets into one of these
+            Assert.False(HeroChests.Seen(place));
+            Assert.True(CityEconomy.ChestActionAllowed("Mira", HeroChests.Take("Mira", place, HeroChests.Crowns, 500)));
+            Assert.False(CityEconomy.ChestActionAllowed("Dax", HeroChests.Take("Mira", place, HeroChests.Crowns, 500)));
+        }
+        // A member's chest at a hall is their own, apart from its founder's.
+        Assert.Null(city.ChestOf("Dax", places[0]));
+        // A mark with nothing after it, a bar in it (the book's own divider), or far too long: no such place.
+        foreach (var bad in new[] { HeroChests.HallMark, "hall:Mi|ra#Monastery", "bank:tristinwold", HeroChests.GuildMark + new string('x', 120) })
+        {
+            Assert.False(HeroChests.Later(bad), bad);
+            Assert.False(city.Apply(HeroChests.Put("Mira", bad, "pearl", 1)), bad);
+        }
+        // The first places are as they were: seen by all, forced by anyone (but a ship's lockbox).
+        Assert.True(HeroChests.Seen(HeroChests.Wagon) && HeroChests.Forced(HeroChests.Wagon) && !HeroChests.Forced(HeroChests.Ship) && !HeroChests.Later("colony2"));
+    }
+
+    [Fact]
     public void Only_the_owner_fills_empties_or_shuts_their_own_and_breaks_into_others()
     {
         Assert.True(CityEconomy.ChestActionAllowed("Mira", HeroChests.Put("Mira", HeroChests.Ship, "pearl", 1)));

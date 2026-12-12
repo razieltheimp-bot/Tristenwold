@@ -319,6 +319,12 @@ public partial class Enemy : Fighter
     /// <summary>One of the hero's own clan: it won't fight the company, and the company can't strike it (the guards still can).</summary>
     public bool Kin { get; set; }
 
+    /// <summary>
+    /// Leaves the hero alone unless they start it (a demon of the Hells, while there's no price on them): it doesn't go
+    /// for people on sight, and the company doesn't go for it unbidden. Struck, it fights like anything else.
+    /// </summary>
+    public bool Peaceable { get; set; }
+
     /// <summary>Seconds left pinned where it stands (an anchor shot, a sprung trap): it can still strike what's in reach.</summary>
     public double Rooted { get; set; }
     /// <summary>Seconds left hobbled (caltrops): a third of its pace.</summary>
@@ -854,7 +860,7 @@ public partial class Enemy : Fighter
 
         // Wary creatures (metallic dragons) leave people alone unless attacked; friends and the young never start it.
         var player = _target ?? Player.Local;
-        if (State == EnemyState.Idle && !Kind.Wary && !Friendly && !Kin && !Young && _ignore <= 0 && player is not null && !player.Downed && !player.Hidden
+        if (State == EnemyState.Idle && !Kind.Wary && !Peaceable && !Friendly && !Kin && !Young && _ignore <= 0 && player is not null && !player.Downed && !player.Hidden
             && (!SeaHunter || InTheSea(player.GlobalPosition))
             && player.GlobalPosition.DistanceTo(GlobalPosition) < (SeaHunter ? 30 : Kind.Timid ? 16 : 14) * MathF.Sqrt(bulk) * (float)player.Noticed) // a light-footed hero has to be nearer
             Provoke(player);
@@ -869,7 +875,8 @@ public partial class Enemy : Fighter
             // In a frenzy it goes for whatever's nearest, people included.
             if (Frenzy > 0 && player is { Downed: false, Safe: false } && player.GlobalPosition.DistanceTo(GlobalPosition) is var pd and < 35
                 && (_rival is null || pd < _rival.GlobalPosition.DistanceTo(GlobalPosition))) { _rival = null; Provoke(player); }
-            if (_rival is not null && State != EnemyState.Fighting) { Cry(); State = EnemyState.Fighting; }
+            // Found one: at it (and if it was at it already, from the last one, it stays at it). Found none: at ease.
+            if (_rival is not null) { if (State != EnemyState.Fighting) { Cry(); State = EnemyState.Fighting; } }
             else if (State == EnemyState.Fighting) State = EnemyState.Idle;
         }
 

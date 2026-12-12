@@ -106,6 +106,7 @@ public partial class Main
             _snareBodies[id].QueueFree();
             _snareBodies.Remove(id);
         }
+        if (_pursuits.House.Finished) _pursuits.House.Furniture.Add("chest"); // a finished house has a chest in it: nobody has to build one
         if (_houseShown != HouseKey) ShowHouse();
     }
 
@@ -607,6 +608,7 @@ public partial class Main
     void HouseMenu()
     {
         var h = _pursuits.House;
+        if (h.Finished) h.Furniture.Add("chest"); // (as the tick does: a finished house has its chest)
         if (!h.Owned)
         {
             _hud.Talk("Hearthside", $"A level plot north of the walls, staked out and roped off. A sign says it's for sale at the Exchange: {Housing.PlotPrice} crowns, to Factor Ottilie Marsh.", ("Leave it", _hud.EndTalk));
@@ -626,7 +628,7 @@ public partial class Main
             foreach (var f in Housing.Furniture.Where(f => !h.Furniture.Contains(f.Id)))
                 options.Add(($"Make {f.Name.ToLowerInvariant()}: {Needs(f)}{(f.Level > level ? $" [building {f.Level}]" : "")}. {f.Text}", () => Build(f)));
             if (h.Furniture.Contains("bed")) options.Add(("Sleep in your own bed", Sleep));
-            if (h.Furniture.Contains("chest")) options.Add(($"Open the chest ({h.Chest.Values.Sum()} things in it)", () => { Sound.Sfx("chest_open", null, -4); Chest(); }));
+            if (h.Furniture.Contains("chest")) options.Add(($"Open the chest ({h.Chest.Where(kv => kv.Key != HeroChests.Crowns).Sum(kv => kv.Value)} things in it{(h.Chest.GetValueOrDefault(HeroChests.Crowns) is > 0 and var kept ? $", and {kept:N0} crowns" : "")})", () => { Sound.Sfx("chest_open", null, -4); Chest(); }));
             if (h.Furniture.Contains("hearth")) options.Add(("Cook at the hearth", () => ShowCraft(Job.Cooking, HouseMenu)));
             if (h.Furniture.Contains("trophy_wall")) options.Add(($"The trophy wall ({h.Trophies.Count} hung)", TrophyWall));
             if (h.Furniture.Contains("shop_counter")) options.Add(($"The shop counter ({h.Till} crowns in the till)", ShopCounter));
@@ -647,7 +649,7 @@ public partial class Main
         var options = new List<(string, Action)>();
         options.Add((h.OnlyListed ? "Buy anything a town shop would (while I've no list)" : "Only buy what I list", () => { h.OnlyListed = !h.OnlyListed; Save(); ShopCounter(); }));
         if (h.Till > 0) options.Add(($"Empty the till ({h.Till} crowns)", () => { _player.Crowns += h.Till; h.Till = 0; Sound.Ui("coin"); SyncStore(); Save(); ShopCounter(); }));
-        foreach (var id in h.Chest.Keys.Concat(h.ForSale).Distinct().Order())
+        foreach (var id in h.Chest.Keys.Concat(h.ForSale).Where(id => id != HeroChests.Crowns).Distinct().Order())
             options.Add(($"{(h.ForSale.Contains(id) ? "Stop selling" : "Sell")} {Items.Get(id)?.Name ?? id} ({(Items.Get(id) is { } sold ? _city.StorePrice(sold) : Homestead.SellsFor(id))} crowns each today, a crown under the shops, {h.Chest.GetValueOrDefault(id)} in the chest)", () => { if (!h.ForSale.Remove(id)) h.ForSale.Add(id); Save(); ShopCounter(); }));
         foreach (var id in _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).Select(c => c.Item.Id).Concat(h.Buying).Distinct().Order())
             options.Add(($"{(h.Buying.Contains(id) ? "Stop buying" : "Buy in")} {Items.Get(id)?.Name ?? id} (pays {(Items.Get(id) is { } bought ? _city.StoreOffer(bought) : Homestead.BuysFor(id))} crowns today, a crown over the shops)", () => { if (!h.Buying.Remove(id)) h.Buying.Add(id); Save(); ShopCounter(); }));
@@ -707,11 +709,27 @@ public partial class Main
         var h = _pursuits.House;
         var options = new List<(string, Action)>();
         foreach (var (id, n) in h.Chest.OrderBy(kv => kv.Key).ToList())
-            options.Add(($"Take out {Items.Count(id, n)}", () => { _player.Pack.Add(id, n); h.Chest.Remove(id); SyncStore(); Save(); Chest(); }));
+            options.Add(($"Take out {HeroChests.Tell(id, n)}", () =>
+            {
+                if (!h.Chest.Remove(id)) return;
+                if (id == HeroChests.Crowns) { _player.Crowns += n; Sound.Ui("coin", -4); }
+                else _player.Pack.Add(id, n);
+                SyncStore(); Save(); Chest();
+            }));
         foreach (var (item, n) in _player.Pack.Contents.Where(c => c.Item.Kind is not ItemKind.Tool).ToList())
             options.Add(($"Put in {Items.Count(item.Id, n)}", () => { _player.Pack.Take(item.Id, n); h.Chest[item.Id] = h.Chest.GetValueOrDefault(item.Id) + n; SyncStore(); Save(); Chest(); }));
+        // Crowns too, as in any chest of the hero's: what's left here can't be lost on the road.
+        foreach (var (n, line) in CrownLines(_player.Crowns, HeroChests.CrownRoom(h.Chest)))
+            options.Add((line, () =>
+            {
+                if (_player.Crowns < n) return;
+                _player.Crowns -= n;
+                h.Chest[HeroChests.Crowns] = h.Chest.GetValueOrDefault(HeroChests.Crowns) + n;
+                Sound.Ui("coin", -4);
+                SyncStore(); Save(); Chest();
+            }));
         options.Add(("Close the chest", () => { Sound.Sfx("chest_close", null, -4); HouseMenu(); }));
-        _hud.Talk("Your chest", h.Chest.Count == 0 ? "Empty." : string.Join(", ", h.Chest.Select(kv => Items.Count(kv.Key, kv.Value))), [.. options]);
+        _hud.Talk("Your chest", (h.Chest.Count == 0 ? "Empty." : string.Join(", ", h.Chest.Select(kv => HeroChests.Tell(kv.Key, kv.Value))) + ".") + " Crowns left in it can't be lost on the road.", [.. options]);
     }
 
     void TrophyWall()

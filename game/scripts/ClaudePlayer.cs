@@ -410,6 +410,11 @@ public partial class Main
                 var most = Main.CrownLines(18420, HeroChests.MostEach).Where(l => 18420 - l.N >= KeepBack).MaxBy(l => l.N).Line;
                 results = [.. results, ($"his chest with 18420 on him, keeping {KeepBack}", Click(18420, ChestLines(18420)), most)];
                 results = [.. results, ("his chest, a little on him: nothing in", Click(400, ChestLines(400)), null)];
+                // Short of what he's saving for at a chest of his own with crowns in it: out they come (as a till's takings do).
+                _gearWant = (900, "the Test Mail (900 crowns)", _clock);
+                results = [.. results, ("short of the gear at his chest: the crowns out", Click(50, "Take out 3 Iron Ingots", $"Take out {HeroChests.Tell(HeroChests.Crowns, 2400)}", "Close it"), $"Take out {HeroChests.Tell(HeroChests.Crowns, 2400)}")];
+                results = [.. results, ("enough on him at his chest: nothing out", Click(keep + 30, "Take out 3 Iron Ingots", $"Take out {HeroChests.Tell(HeroChests.Crowns, 40)}", "Close it"), null)];
+                _gearWant = null;
                 (_menu, P.Crowns, _gearWant) = (menu, crowns, gear);
                 // The same line to the same person waits ten minutes; another line, or buying, doesn't.
                 _said["Dagny Kettlewright|What news?"] = _clock;
@@ -779,13 +784,13 @@ public partial class Main
             return foes.Count > 0 || hurt || wild ? Tier.Risky : Tier.Calm;
         }
 
-        /// <summary>What's about that hasn't started anything: the Watch and village guards, folk's animals, the guilds' initiates.</summary>
+        /// <summary>What's about that hasn't started anything: the Watch and village guards, folk's animals, the guilds' initiates, the demons of the Hells while there's no price on him.</summary>
         IEnumerable<Enemy> Peaceful(float within) => main.Enemies()
-            .Where(e => e.State != EnemyState.Dead && !e.Friendly && e.Hero is null && !e.FightingCompany && (e.Kind.Wary || e.Watch || e.Kind.Timid) && e.GlobalPosition.DistanceTo(P.GlobalPosition) < within)
+            .Where(e => e.State != EnemyState.Dead && !e.Friendly && e.Hero is null && !e.FightingCompany && (e.Kind.Wary || e.Peaceable || e.Watch || e.Kind.Timid) && e.GlobalPosition.DistanceTo(P.GlobalPosition) < within)
             .OrderBy(e => e.GlobalPosition.DistanceTo(P.GlobalPosition));
 
         IEnumerable<Enemy> Foes(float within) => main.Enemies()
-            .Where(e => e.State != EnemyState.Dead && !e.Friendly && e.Hero is null && !e.Kind.Timid && (!e.Kind.Wary || e.FightingCompany) && !e.Watch && e.GlobalPosition.DistanceTo(P.GlobalPosition) < within) // nothing peaceful, unless it's started on you
+            .Where(e => e.State != EnemyState.Dead && !e.Friendly && e.Hero is null && !e.Kind.Timid && (!(e.Kind.Wary || e.Peaceable) || e.FightingCompany) && !e.Watch && e.GlobalPosition.DistanceTo(P.GlobalPosition) < within) // nothing peaceful, unless it's started on you
             .OrderBy(e => e.GlobalPosition.DistanceTo(P.GlobalPosition));
 
         // ---- deviants, as the Deviants tab shows them -------------------------------------------------------------------
@@ -967,12 +972,14 @@ public partial class Main
             // Carrying a fortune: to the nearest shop of his an apprentice keeps (home, wagon, ship, a colony's stall), to
             // leave most of it in the till. Whatever he carries, he can lose (Vann-Magus died with 2,712 crowns on him).
             // No such shop (Vann-Tres lost his apprentices, and died with 18,676 crowns on him), or a chest of his own nearer:
-            // to the chest in his colony's yard, his wagon's strongbox or his ship's sea chest.
+            // to the chest in his colony's yard, his wagon's strongbox or his ship's sea chest, or the one at his hall, at
+            // the hall of a guild he's joined, in his town guild's yard, or at home (Vann-Magus, with no shop and no colony,
+            // died carrying 12,995). With none of those he has nowhere to leave them: there's no bank.
             if (ShouldBank && !P.InFight && Nearer(Bank(p), ChestBank(p)) is { } bank)
                 m.Add(bank);
             // Saving for something (a colony, a hall, a piece of gear) and short of it, with the rest in his tills: go and
             // take the takings. Otherwise the tills would only ever fill.
-            else if (!P.InFight && ShortOf() is { } want && Withdraw(p, want) is { } withdraw)
+            else if (!P.InFight && ShortOf() is { } want && (Withdraw(p, want) ?? ChestWithdraw(p, want)) is { } withdraw)
                 m.Add(withdraw);
             foreach (var e in Foes(40).Where(e => Reachable($"foe {e.GetInstanceId()}")).Take(3).ToList())
             {
@@ -2914,21 +2921,30 @@ public partial class Main
         static Choice? Nearer(Choice? a, Choice? b) => a is null ? b : b is null || a.Distance <= b.Distance ? a : b;
 
         /// <summary>
-        /// The way to the nearest chest of his own (a colony's yard, his wagon's strongbox, his ship's sea chest), to put
-        /// most of his crowns in it: walked to, then opened. Not the same chest again for five minutes after opening it.
+        /// The way to the nearest chest of his own (a colony's yard, his wagon's strongbox, his ship's sea chest, his hall
+        /// or his guild's, his town guild's yard, his house), to put most of his crowns in it: walked to, then opened. Not
+        /// the same chest again for five minutes after opening it. A real fortune on him is worth a longer walk.
         /// </summary>
-        Choice? ChestBank(Vector3 p)
+        Choice? ChestBank(Vector3 p) => ToChest(p, "bank", _ => true, P.Crowns >= 5 * BankAbove ? 8000 : 3000, (where, far, way) =>
+            ($"Take your crowns ({P.Crowns}) to {where} ({far} {way}) and put most of them in it: crowns you carry can be lost when you die, a chest's crowns can't.", $"taking the crowns to {where}"));
+
+        /// <summary>The way to the nearest chest of his own with crowns in it, to take them out for what he's saving for (as the takings come out of a till).</summary>
+        Choice? ChestWithdraw(Vector3 p, (int Crowns, string What) want) => ToChest(p, "withdraw", place => main.ChestCrownsAt(place) > 0, 3000, (where, far, way) =>
+            ($"Go to {where} ({far} {way}) and take out the crowns in it: you want {want.Crowns} on you for {want.What}, and have {P.Crowns}.", $"going to {where} for the crowns in it"));
+
+        Choice? ToChest(Vector3 p, string kind, Func<string, bool> which, float reach, Func<string, string, string, (string Label, string Doing)> label)
         {
-            var best = main.MyChestSpots().Select(c => (c.Place, c.At, Now: c.At()))
-                .Where(c => c.Now is { } at && Flat(p, at) < 3000 && _clock - _bankTried.GetValueOrDefault($"chest {c.Place}", -1e9) > 300)
+            var best = main.MyChestSpots().Where(c => which(c.Place)).Select(c => (c.Place, c.At, Now: c.At()))
+                .Where(c => c.Now is { } at && Flat(p, at) < reach && _clock - _bankTried.GetValueOrDefault($"chest {c.Place}", -1e9) > 300)
                 .OrderBy(c => Flat(p, c.Now!.Value)).FirstOrDefault();
             if (best.Place is not { } place || best.Now is not { } spot) return null;
-            var where = place == HeroChests.Wagon ? "your wagon's strongbox" : place == HeroChests.Ship ? "your ship's sea chest" : $"your chest in the yard of {main.ColonyAt(place)?.Name ?? "your colony"}";
+            var where = main.ChestWhere(place);
             var far = Flat(p, spot);
-            var key = $"bank chest {place}";
-            return new("bank", $"Take your crowns ({P.Crowns}) to {where} ({M(far)} {Way(p, spot)}) and put most of them in it: crowns you carry can be lost when you die, a chest's crowns can't.", () =>
+            var key = $"{kind} chest {place}";
+            var (text, doing) = label(where, M(far), Way(p, spot));
+            return new(kind, text, () =>
             {
-                if (far > 8) { Walk(spot, $"taking the crowns to {where}"); return; }
+                if (far > 8) { Walk(spot, doing); return; }
                 _doingWhat = $"opening {where}";
                 var spent = 0.0;
                 var at = best.At;
@@ -2969,7 +2985,7 @@ public partial class Main
         int TillTotal => main.Bonds.Where(b => b.Keeps is { Length: > 0 }).Select(b => b.Keeps!).Distinct().Sum(main.TillOf) + ChestCrowns;
 
         /// <summary>The crowns in his own chests (his colonies' yards, his wagon, his ship): kept safe like a till's, and counted with them.</summary>
-        int ChestCrowns => main.MyChestPlaces().Sum(place => main._city.ChestOf(Me, place)?.GetValueOrDefault(HeroChests.Crowns) ?? 0);
+        int ChestCrowns => main.MyChestPlaces().Append(HeroChests.Home).Sum(main.ChestCrownsAt);
 
         /// <summary>A piece of gear seen on a shelf, better than what he wears, that he couldn't pay for there and then.</summary>
         (int Price, string What, double At)? _gearWant;
@@ -3030,6 +3046,13 @@ public partial class Main
                 GD.PrintErr($"[claude] Taking the takings for {want.What}: {takings.Key}");
                 Event("withdrew", $"{Me} took the takings from one of his shops ({Price(takings.Key) ?? 0} crowns) for {want.What}, having {P.Crowns} on him.", false);
                 return takings;
+            }
+            // The same out of a chest of his own: every crown in it (what's over goes back in below).
+            if (Want() is { } wanted && P.Crowns < wanted.Crowns && options.FirstOrDefault(m => System.Text.RegularExpressions.Regex.IsMatch(m.Key, @"^Take out [\d,.\u00a0\u202f ]+ crowns?$")) is { } fromChest)
+            {
+                GD.PrintErr($"[claude] Taking crowns out of a chest for {wanted.What}: {fromChest.Key}");
+                Event("withdrew", $"{Me} took the crowns out of a chest of his own for {wanted.What}, having {P.Crowns} on him.", false);
+                return fromChest;
             }
             if (ShouldBank && options.FirstOrDefault(m => m.Key == KeepSafeLine) is { } safe) { GD.PrintErr($"[claude] Leaving crowns in the till ({P.Crowns} on him, keeping {KeepBack})."); return safe; }
             var keep = KeepBack;
@@ -5978,6 +6001,12 @@ public partial class Main
               1,000 crowns or more, take them to the nearest of your shops before heading out again, but keep on you what
               you're saving for (the next colony, your hall, a piece of gear you saw). Short of that, with the rest in your
               tills, go and take the takings: crowns in a till are yours to spend, not a hoard.
+              A chest of your own keeps crowns as safely ("Put in ... crowns"; "Take out ... crowns" brings them back),
+              and you have one wherever a place is yours: in a finished house, on your wagon, aboard your ship, in the
+              yard of each colony, at any hall you founded, at the hall of a hero's guild whose rolls you're on, and in
+              the yard of your class's guild in Tristinwold once it counts you a Member (25 standing; an Initiate has
+              none). With none of those you have nowhere to leave crowns: there is no bank. Joining a hero's guild at its
+              hall ("Join ...") is the quickest way to a chest if you have nothing else.
             - Colonies: from level 5, 800 crowns founds a colony where you stand, on open dry land at least as far from any
               town as Tristinwold is from its neighbours (a little over a kilometre). It starts with a tavern; bring its reeve
               timber, stone, iron and crowns and it grows a market, a council chamber, a barracks (then guards can be hired),

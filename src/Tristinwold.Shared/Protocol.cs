@@ -379,6 +379,14 @@ public static class Wire
     public const string ChestFeature = "chests1";
 
     /// <summary>
+    /// A server that keeps heroes' chests at the later places too (a hall, a town guild's yard, a hold in the Hells, a
+    /// colony on another world: see <see cref="Gameplay.HeroChests.Later"/>) says so in its <see cref="Welcome"/>'s
+    /// flags. Against an older one a game keeps those chests in the hero's own save and never sends them up: that
+    /// server would refuse them.
+    /// </summary>
+    public const string MoreChestsFeature = "chests2";
+
+    /// <summary>
     /// A server that can put a hero's lost hall back up as it stood (a <c>hall_restore</c> city action) says so in its
     /// <see cref="Welcome"/>'s flags. Against an older one, a game founds it again instead.
     /// </summary>

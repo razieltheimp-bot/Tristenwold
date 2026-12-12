@@ -9,9 +9,11 @@ namespace Tristinwold.Game;
 /// The Nine Hells (see <see cref="Hells"/>), through the Rift behind Duragon's throne in the Dark Depths, once two of
 /// the Sins are loose. Nine great levels, one under the next: each a country of cinder or ash or ice under a burning
 /// sky, with pools that burn, poison or freeze whoever wades in, and the demons that live there. The first is the
-/// gate, with demon colonies crowded right up against the way in, and the ninth is the Regent's. The hero is the most
-/// wanted soul in the Hells: every demon knows their face, and the wardens come at them the moment they see them.
-/// Demi-crowns off the dead and out of a colony's coffers; Skrell the Turncoat, hiding at the gate, changes them.
+/// gate, with demon colonies crowded right up against the way in, and the ninth is the Regent's. Nobody down there
+/// likes a living soul, but nobody goes for one either until they draw blood: then there's a price on them, and
+/// every demon in the nine comes for it (see HellsStanding for all of that: the legions, tribute, a hold of the
+/// hero's own, the hunters). Demi-crowns off the dead and out of a colony's coffers; Skrell the Turncoat, hiding at
+/// the gate, changes them.
 /// </summary>
 public partial class Main
 {
@@ -59,11 +61,11 @@ public partial class Main
         if (_hellLevel == 1 && Flat2(pos, _turncoatAt) < 4)
             return ("deal with Skrell the Turncoat", TurncoatTalk);
         foreach (var c in _hellColonies)
-            if (Flat2(pos, c.Coffer) < 3)
+            if (Flat2(pos, c.Coffer) < 3 && Flat2(pos, c.Coffer) <= Flat2(pos, c.At))
                 return c.Folk.Any(e => IsInstanceValid(e) && e.State != EnemyState.Dead)
-                    ? ($"try the coffers of {c.Name}", () => _hud.Toast($"Not with {c.Name}'s demons still standing. Clear them out first.", 5))
+                    ? ($"try the coffers of {c.Name}", () => _hud.Toast($"{c.Name}'s demons watch your hand on their coffers. Not while they're standing.", 5))
                     : ($"empty the coffers of {c.Name}", () => SackColony(c));
-        return null;
+        return HellStandingAction(pos);
     }
 
     /// <summary>Through the Rift, or down or up the stairs between the levels: onto a level of the Hells.</summary>
@@ -85,11 +87,23 @@ public partial class Main
         Hells.Reached(book, level);
         var l = Hells.Level(level);
         Sound.Ui("equip", -8);
-        _hud.Banner(level == 1 && !fromBelow ? "THE NINE HELLS" : $"THE {Ordinal(level).ToUpperInvariant()} HELL", $"{Capitalised(l.Name)}. {l.Line}", 7);
-        if (first)
-            _hud.Toast($"You step through the Rift, and the fire doesn't burn you: it knows you. So does everything on the other side. {Hells.Poster(_player.Company, book)} The wardens will come for you on sight.", 16);
+        // Only short words stay on the screen (the rest wait in the journal), so what a newcomer has to know goes in the banner.
+        var stranger = !book.Met && !Hells.Hunted(book);
+        book.Met = true;
+        _hud.Banner(level == 1 && !fromBelow ? "THE NINE HELLS" : $"THE {Ordinal(level).ToUpperInvariant()} HELL", stranger
+            ? $"{Capitalised(l.Name)}. Everything here stops and looks at you: nothing living ever came IN through the Rift. Nobody likes you, and nobody reaches for a blade. Draw blood, and that changes."
+            : $"{Capitalised(l.Name)}. {l.Line}", stranger ? 12 : 7);
+        if (Hells.Hunted(book) && (first || (level == 1 && !fromBelow)))
+        {
+            _hud.Warn($"The posters are up: {Hells.Bounty(book):N0} Demi-crowns on you. They'll come on sight.");
+            _hud.Log($"{(first ? "You step through the Rift" : "Back at the gate of the Hells")}, and the posters are up. {Hells.Poster(_player.Company, book)}");
+        }
+        else if (stranger)
+            _hud.Toast(l.Line + " " + "You step through the Rift, and the fire doesn't burn you. On the other side, everything stops and looks. Nothing living has ever come IN this way, and they don't know what to make of you. "
+                + $"Nobody likes you (you're {Hells.Standing(book)}), but nobody's reaching for a blade. What you make of that is yours: a muster-captain by the gate takes anything that will fight, the colonies' fires take tribute, and there's ground to be bought. "
+                + "Draw blood, and there'll be a price on you in Demi-crowns and every demon in the nine after it.", 22);
         else if (level == 1 && !fromBelow)
-            _hud.Toast($"Back at the gate of the Hells. The posters are up again, with a higher price: {Hells.Bounty(book):N0} Demi-crowns.", 8);
+            _hud.Toast($"They stop and look, as always. You're {Hells.Standing(book)}.", 8);
         Save();
     }
 
@@ -168,6 +182,7 @@ public partial class Main
             var at = level == 1
                 ? new Vector3(stage.X + side * ring * Mathf.Cos(round), stage.Y, room.WayIn.Z - ring * Mathf.Sin(round) - 6)
                 : stage + new Vector3(side * (70 + rng.Next(100)), 0, -140 + rng.Next(260));
+            for (var nudge = 0; nudge < 3 && HellSiteNear(at, 24); nudge++) at.Z += 64; // clear of the bare rise and of where the Unbowed camp
             BuildColony(room, level, i, at, rng);
         }
 
@@ -251,17 +266,13 @@ public partial class Main
             if (wardensLeft-- > 0) c.Folk.Add(HellFoe("hell_warden", c.At + new Vector3(4, 0.4f, 4), hard, roam: 14));
         for (var z = deep / 2 - 90; wardensLeft-- > 0; z -= 70)
             HellFoe("hell_warden", stage + new Vector3(rng.Chance(0.5) ? -16 : 16, 0.4f, Math.Max(-deep / 2 + 40, z)), hard, roam: 20);
-        if (level == 1)
-        {
-            foreach (var (x, z) in new[] { (-14f, 238f), (14f, 230f), (-24f, 190f), (24f, 160f), (0f, 120f) })
-                Sign3D(room, stage + new Vector3(x, 3.2f, z), $"WANTED\n{_player.Company}\n{Hells.Bounty(book):N0} Demi-crowns", "#ff6a4a", 30);
-            Turncoat(room, stage);
-        }
+        if (level == 1) Turncoat(room, stage);
         if (level == Hells.Levels) Throne(room, stage, rock, gold, book);
+        FurnishHellStanding(room, level);
     }
 
     bool Crowded(Vector3 at, float clear) =>
-        _hellColonies.Any(c => Flat2(c.At, at) < 24 + clear) || _hellPools.Any(p => Flat2(p.At, at) < p.Radius + clear) || Flat2(at, _hellDown) < 30 + clear
+        _hellColonies.Any(c => Flat2(c.At, at) < 24 + clear) || _hellPools.Any(p => Flat2(p.At, at) < p.Radius + clear) || Flat2(at, _hellDown) < 30 + clear || HellSiteNear(at, clear)
         || at.Z > Indoors.StageAt.Z + HellDeep / 2 - 30 || (_hellLevel == 1 && Flat2(at, Indoors.StageAt + new Vector3(190, 0, -40)) < 16 + clear);
 
     static void Solid(Node3D room, Mesh mesh, Material mat, Vector3 at, Shape3D shape)
@@ -283,6 +294,8 @@ public partial class Main
     {
         var e = Enemy.Create(Bestiary.Get(kind), at, danger);
         (e.Faction, e.Roam) = (Hell, roam);
+        e.Peaceable = !Hells.Hunted(_standing.Hells); // they leave a living soul be, until there's a price on it
+        e.Struck = (_, _, _, _) => HellBlooded(e);
         AddEnemy(e);
         _hellFoes.Add(e);
         return e;
@@ -310,8 +323,7 @@ public partial class Main
         room.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.2f, BottomRadius = 0.8f, Height = 1.2f }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("#1a1210"), Metallic = 0.5f }, Position = at + Vector3.Up * 0.6f });
         room.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1, Height = 1.4f }, MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(l.Glow), EmissionEnabled = true, Emission = new Color(l.Glow), EmissionEnergyMultiplier = 3, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }, Position = at + Vector3.Up * 1.5f });
         room.AddChild(Lairfolk.Placed(Lairfolk.Light(l.Glow, 2, 28, flicker: 0.3f), at + Vector3.Up * 4));
-        var sacked = _standing.Hells.Sacked.Contains(Hells.ColonyId(level, index));
-        c.Sign = Sign3D(room, at + new Vector3(0, 11, 0), sacked ? $"{c.Name}\n(its coffers emptied)" : c.Name, l.Glow, 60);
+        c.Sign = Sign3D(room, at + new Vector3(0, 11, 0), ColonySign(c), l.Glow, 60);
         // The coffers: an iron-bound chest by the fire.
         var coffer = new StandardMaterial3D { AlbedoColor = new Color("#3a1a10"), Roughness = 0.8f };
         room.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.6f, 0.9f, 1f) }, MaterialOverride = coffer, Position = c.Coffer + Vector3.Up * 0.45f });
@@ -330,6 +342,7 @@ public partial class Main
         if (c.Sign is { } sign && IsInstanceValid(sign)) sign.Text = $"{c.Name}\n(its coffers emptied)";
         Sound.Ui("pickup", -2);
         _hud.Toast($"You break open {c.Name}'s coffers: {got:N0} Demi-crowns, black coins stamped with a horned face. Word will get round. The price on you is {Hells.Bounty(_standing.Hells):N0} now.", 9);
+        HellsMood();
         Save();
     }
 
@@ -356,9 +369,11 @@ public partial class Main
         if (book.Demi >= lot) ways.Add(($"Change {lot:N0} Demi-crowns for 100 crowns", () => ChangeDemi(lot)));
         if (book.Demi >= Hells.DemiPerCrown * 2 && book.Demi > lot) ways.Add(($"Change all of it: {book.Demi:N0} Demi-crowns for {Hells.CrownsFor(book.Demi):N0} crowns", () => ChangeDemi(book.Demi - book.Demi % Hells.DemiPerCrown)));
         if (book.Demi >= RiftCrystalDemi) ways.Add(($"Buy a Rift Crystal off him ({RiftCrystalDemi:N0} Demi-crowns)", BuyRiftCrystal));
+        ways.AddRange(TurncoatExtras());
         ways.Add(("Leave him to it.", _hud.EndTalk));
-        _hud.Talk("Skrell the Turncoat", (book.Demi > 0 ? $"\"Demi-crowns! {book.Demi:N0} of them, and you with the biggest price on your head in all nine. " : "\"You. The one on the posters. ")
-            + $"I sold out my own colony, so we're friends, you and I. Coin for coin: {Hells.DemiPerCrown} of theirs for one of yours, and I don't ask where you got them.\"", [.. ways]);
+        var hunted = Hells.Hunted(book);
+        _hud.Talk("Skrell the Turncoat", (book.Demi > 0 ? $"\"Demi-crowns! {book.Demi:N0} of them{(hunted ? $", and you with {Hells.Bounty(book):N0} on your head" : "")}. " : hunted ? "\"You. The one on the posters. " : "\"You. The living one they're all staring at. ")
+            + $"I sold out my own colony, so we're friends, you and I. Coin for coin: {Hells.DemiPerCrown} of theirs for one of yours, and I don't ask where you got them. Or I sell them: {Hells.DemiForCrown} to the crown.\"", [.. ways]);
     }
 
     void ChangeDemi(long demi)
@@ -463,21 +478,31 @@ public partial class Main
     /// <summary>A demon put down by the hero in the Hells: its Demi-crowns, and the price on them goes up.</summary>
     void HellSlain(Enemy e)
     {
-        if (_indoors is not { Kind: HellsKind } || !_hellFoes.Contains(e)) return;
+        if (_indoors is not { Kind: HellsKind }) return;
         var book = _standing.Hells;
+        if (_hellRebels.Contains(e))
+        {
+            if (!_hellTallied.Add(e.GetInstanceId())) return;
+            _hud.Log($"+{Hells.RebelSlain(book, e.Kind.Id, _hellLevel):N0} Demi-crowns off one of the Unbowed.");
+            return;
+        }
+        if (!_hellFoes.Contains(e) || !_hellTallied.Add(e.GetInstanceId())) return;
         if (e == _regent)
         {
             var got = Hells.RegentDown(book, _city.Day);
             GainXp(400 + 60 * _player.Hero.Level);
-            _hud.Banner("THE REGENT FALLS", $"Vael Moragh goes down on the steps of his own throne. His treasury is yours: {got:N0} Demi-crowns. The Hells will want a new Regent, and they'll want you more than ever.", 9);
+            _hud.Banner("THE REGENT FALLS", $"Vael Moragh goes down on the steps of his own throne. His treasury is yours: {got:N0} Demi-crowns. The Hells will want a new Regent, and there's {Hells.Bounty(book):N0} on your head for the old one.", 9);
             Repute.Deed(5, null);
             _regent = null;
+            HellsMood(quiet: true);
             Save();
             return;
         }
+        var was = Hells.Bounty(book);
         var demi = Hells.Slain(book, e.Kind.Id, _hellLevel);
-        _hud.Log($"+{demi:N0} Demi-crowns off the {e.Kind.Name}.");
-        if (e.Kind.Id == "hell_warden") _hud.Toast($"A warden down. {demi:N0} Demi-crowns on it, and the price on your head goes up by a quarter of a million: {Hells.Bounty(book):N0}.", 6);
+        _hud.Log($"+{demi:N0} Demi-crowns off the {e.Kind.Name}. The price on you: {Hells.Bounty(book):N0}.");
+        if (e.Kind.Id == "hell_warden" && was > 0) _hud.Toast($"A warden down. {demi:N0} Demi-crowns on it, and {Hells.PriceFor(e.Kind.Id, _hellLevel):N0} more on your head: {Hells.Bounty(book):N0}.", 6);
+        HellsMood();
     }
 
     void TendHells(double delta)
@@ -502,18 +527,26 @@ public partial class Main
         if ((_hellTick -= delta) > 0) return;
         _hellTick = 0.5;
         _hellFoes.RemoveAll(e => !IsInstanceValid(e));
-        // Every demon down here knows your face: the wardens come from far off, the rest when you're close.
-        if (!_player.Downed)
+        TendHellStanding(0.5);
+        // With a price on you, every demon down here is after it: the wardens come from far off, the rest when you're close.
+        if (!_player.Downed && Hells.Hunted(book))
             foreach (var e in _hellFoes)
                 if (e.State == EnemyState.Idle && Flat2(e.GlobalPosition, pos) < (e.Kind.Id is "hell_warden" or "hell_regent" ? 55 : 26))
                     e.Provoke(_player);
-        _hud.HellsLine($"{Capitalised(l.Name)}, the {Ordinal(_hellLevel)} of the Nine Hells\n{book.Demi:N0} Demi-crowns   ·   wanted for {Hells.Bounty(book):N0}");
+        _hud.HellsLine($"{Capitalised(l.Name)}, the {Ordinal(_hellLevel)} of the Nine Hells\n{book.Demi:N0} Demi-crowns   ·   {Hells.Standing(book)}"
+            + (Hells.Hunted(book) ? $"   ·   wanted for {Hells.Bounty(book):N0}" : Hells.Sworn(book) ? $"   ·   {Hells.RankTitle(book.Rank)}{(book.Muster is { } m ? m.Done ? " (report to Vhorr)" : $" (muster: {Hells.Level(m.Level).Name})" : "")}" : ""));
     }
 
     public void LeftTheHells()
     {
-        foreach (var e in _hellFoes.Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead)) e.QueueFree();
+        foreach (var e in _hellFoes.Concat(_hellRebels).Concat(_hellSquad).Concat(_hellPlatoon).Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead)) e.QueueFree();
         _hellFoes.Clear();
+        _hellRebels.Clear();
+        _hellSquad.Clear();
+        _hellPlatoon.Clear();
+        _hellHunters.Clear();
+        _hellBlooded.Clear();
+        _hellPosters.Clear();
         _hellColonies.Clear();
         _hellPools.Clear();
         _regent = null;

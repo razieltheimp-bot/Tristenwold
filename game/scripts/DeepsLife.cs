@@ -232,6 +232,7 @@ public partial class Main
         spots.AddRange(SpotsAbout(stage + new Vector3(0, 0.4f, 30), 4)); // and at the way in, behind them
         foreach (var m in room.SideRooms.Take(4)) spots.AddRange(SpotsAbout(room.RoomSpan(m).At + Vector3.Up * 0.4f, 2)); // and through the old roads
         foreach (var e in DemonHorde(spots, 8, deviants: 2, foe: Deep)) _deepFoes.Add(e); // (they find the hero soon enough)
+        RaidKnowsTheBrand(_deepFoes); // (unless the legion sent the hero up with this raid)
         var level = Math.Max(8, _player.Hero.Level);
         for (var i = 0; i < 3; i++)
         {
@@ -444,6 +445,9 @@ public partial class Main
         if (_raidMet == r.Id)
         {
             if (far > 260) { ClearRaidBand(); _raidMet = null; return; }
+            // Sent up with it, or taken off it, since the band was last met: it forms up again the way it stands with them now.
+            if (_legionRaid != OnLegionRaid(r) && (!_legionRaid || _raidMilitia.Any(e => IsInstanceValid(e) && e.State != EnemyState.Dead))) { ClearRaidBand(); _raidMet = null; return; }
+            if (_legionRaid) { TendLegionRaid(r); return; } // the hero's with the raid, not against it (see HellsLegion)
             if (_raidBand.Count > 0 && _raidBand.Where(e => IsInstanceValid(e) && e.Faction == Hell).All(e => e.State == EnemyState.Dead))
             {
                 DoCity(CityAction.RaidEnded(r.Id, _player.Company, !r.Heaven));
@@ -457,6 +461,7 @@ public partial class Main
         _raidMet = r.Id;
         _terrain.EnsureAround(at, 1);
         var level = Math.Max(10, _player.Hero.Level + 1);
+        var legion = OnLegionRaid(r);
         for (var i = 0; i < 8; i++)
         {
             var spot = at + new Vector3(Mathf.Cos(i * 0.8f) * 8, 0, Mathf.Sin(i * 0.8f) * 8);
@@ -464,10 +469,11 @@ public partial class Main
             var e = Enemy.Create(Bestiary.Get(kind), spot with { Y = City.FloorAt(spot) + 0.5f }, Northwood.DangerFor(level), look: kind == "demon_grunt" ? kind : null);
             (e.Faction, e.Roam) = (Hell, 16);
             AddEnemy(e);
-            e.Provoke(_player);
+            if (!legion) e.Provoke(_player);
             _raidBand.Add(e);
         }
-        _hud.Toast($"Demons! Up out of {r.MineName} from the Dark Depths, brutes with bone axes and imps by the dozen, making for {r.TownName}.", 9);
+        if (legion) MusterLegionRaid(r, at, level);
+        else _hud.Toast($"Demons! Up out of {r.MineName} from the Dark Depths, brutes with bone axes and imps by the dozen, making for {r.TownName}.", 9);
         if (r.Heaven) _heavenIn = 7;
     }
 
@@ -515,6 +521,7 @@ public partial class Main
     {
         foreach (var e in _raidBand.Where(e => IsInstanceValid(e) && e.State != EnemyState.Dead)) e.QueueFree();
         _raidBand.Clear();
+        ClearLegionRaid();
     }
 
     void RaidPaid(string said)

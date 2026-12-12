@@ -806,6 +806,7 @@ public partial class Main
         {
             due > 0 ? ($"Take the takings. ({due:N0} crowns)", () => { TheVoid.Emptied(c, day); _player.Crowns += due; Sound.Ui("coin"); _hud.EndTalk(); _hud.Toast($"{due:N0} crowns out of the strongbox.", 5); Save(); }) : ("Leave it to fill.", _hud.EndTalk),
         };
+        if (HeroChests.Later(HeroChests.StarPlace(w.Id))) options.Add(("Open your chest here.", () => OpenChest(HeroChests.StarPlace(w.Id), () => ColonyBox(w)))); // a chest of the hero's own beside the strongbox
         options.AddRange(CrewTalk(place));
         if (SteamToCharge) options.Add(($"Have them fill {_sea.ShipName}'s fire from the colony's stores.", () => ChargeSteam($"Your people on {w.Name} bring up coal by the barrow, and")));
         options.Add(("Not yet.", _hud.EndTalk));

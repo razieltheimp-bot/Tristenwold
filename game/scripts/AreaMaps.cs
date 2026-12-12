@@ -177,6 +177,10 @@ public partial class Main
         var dots = new List<ChartDot> { new(up, _hellLevel == 1 ? "The way up, out of the Hells" : $"The way up, to {Hells.Level(_hellLevel - 1).Name}", "#a8f0b0", 4.5f) };
         if (_hellLevel < Hells.Levels) dots.Add(new(down, $"Down to {Hells.Level(_hellLevel + 1).Name}", "#ff9060", 4.5f));
         dots.AddRange(_hellColonies.Select(c => new ChartDot(p(c.At), c.Name, "#ffd27a", 4)));
+        dots.Add(Hells.HoldOn(_standing.Hells, _hellLevel) is { } hold ? new(p(HoldSite), $"{hold.Name}, your hold", "#8ab4ff", 4.5f) : new(p(HoldSite), "A bare rise (ground for a hold)", "#c8c0b0", 3));
+        if (_hellLevel == 1) dots.Add(new(p(CaptainSite), "Muster-Captain Vhorr (the legions)", "#ffb080", 3.5f));
+        if (_hellLevel == 1) dots.Add(new(p(_turncoatAt), "Skrell the Turncoat", "#ffd8a0", 3));
+        if (_hellRebels.Any(e => IsInstanceValid(e) && e.State != EnemyState.Dead)) dots.Add(new(p(RebelSite), "The Unbowed (your muster)", "#b0ff80", 4.5f));
         return new StructureChart($"{Capital(level.Name)}: Hell {_hellLevel} of {Hells.Levels}", [], [], Square(HellWide, HellDeep), [], me, facing, HellDeep / 560f, Walls: road, Rings: rings, Dots: dots,
             Paper: "#140606", Ground: "#4a1a12", Note: "The road runs from the way up to the way down. Scroll or pinch to zoom, drag to pan, M to close.");
     }
