@@ -281,6 +281,7 @@ public partial class SelfTest
         await Frames(5);
         main.ShrineTalkForTest();
         Check(hud.Options.Any(o => o == "Join the Ninth Bell"), $"with no faith of their own, a hero can join another's ({string.Join(" / ", hud.Options)})");
+        while (p.Hero.Level < Faiths.JoinLevel) main.GainXp(Hero.XpToNext(p.Hero.Level)); // a faith takes in nobody who hasn't made a name
         hud.Choose("Join the Ninth Bell");
         Check(city.Follows(p.Company, cult), "and is one of its faithful");
         hud.Choose("Pray for its blessing");

@@ -387,6 +387,7 @@ public partial class Main
                 ("No.", () => Say(person, "Thought not."))));
         }
         foreach (var o in GuildTalk(person, h)) yield return o; // its guild: join, leave, or (its founder) the rolls
+        foreach (var o in TheirsToJoin(h.Owner, () => Talk(person), guild: h.Kind == HallKind.Colony)) yield return o; // and whatever else its founder leads: their faith, and (at a colony) their guild
         foreach (var o in KeepTalk(person, h)) yield return o; // one of its fighters, along with you
         if (HallService(person, h, mine) is { } service) yield return service;
     }

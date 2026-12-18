@@ -29,6 +29,7 @@ public partial class Main
 
     void JoinGuild(Person person, Hall h)
     {
+        if (TooGreenToJoin is { } green) { Sound.Ui("error"); Say(person, green); return; }
         if (_city.GuildOf(Me) is { } other)
         {
             Sound.Ui("error");

@@ -114,6 +114,7 @@ public partial class Main
         var owner = person.Npc.Id["store:".Length..];
         yield return ("Let me see what's for sale.", () => StoreBuying(person, owner));
         yield return ("I've things to sell.", () => StoreSelling(person, owner));
+        foreach (var o in TheirsToJoin(owner.Split('#')[0], () => Talk(person))) yield return o; // whatever its owner leads can be joined at their counter: their faith, their guild
     }
 
     void StoreBuying(Person person, string owner)

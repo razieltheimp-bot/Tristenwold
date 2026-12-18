@@ -270,9 +270,8 @@ public class HellsTests
         var id = Hells.ColonyId(2, 1);
         Assert.Contains("think well of", Hells.WhyNoSeat(b, id));
         b.Regard = Hells.SeatRegard;
-        Assert.Contains("own fire", Hells.WhyNoSeat(b, id));
-        Assert.True(Hells.GiveTribute(b, id, 5));
-        Assert.Null(Hells.WhyNoSeat(b, id));
+        Assert.Contains("paid for in the living", Hells.WhyNoSeat(b, id, apprentices: 0)); // the price is one of their own, given to the fire
+        Assert.Null(Hells.WhyNoSeat(b, id, apprentices: 1));
         Assert.True(Hells.TakeSeat(b, id, 5));
         Assert.False(Hells.TakeSeat(b, id, 5));
         Assert.Equal(3, Hells.Council(2, 1).Distinct().Count());

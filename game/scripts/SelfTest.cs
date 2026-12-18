@@ -50,6 +50,7 @@ public partial class SelfTest(Main main) : Node
             if (OS.GetCmdlineUserArgs().Contains("--jobs-only")) { await JobBoardTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--guards-only")) { await VesselGuardsTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--shrines-only")) { await ShrineTest(); Finish(0); return; }
+            if (OS.GetCmdlineUserArgs().Contains("--faithkeep-only")) { await FaithKeepTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--skypirates-only")) { await SkyPiratesTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--skyride-only")) { await SkyRideTest(); Finish(0); return; }
             if (OS.GetCmdlineUserArgs().Contains("--quick-only")) { await QuickTest(); Finish(0); return; }
@@ -3504,6 +3505,7 @@ public partial class SelfTest(Main main) : Node
         var monastery = city.HallOf("Mira", HallKind.Monastery)!;
         var elder = main.SharedFolkForTest.FirstOrDefault(x => x.Npc.Id == $"hall:{monastery.Key}");
         if (elder is null) { Check(false, "Mira's monastery has its elder"); return; }
+        while (p.Hero.Level < Faiths.JoinLevel) main.GainXp(Hero.XpToNext(p.Hero.Level)); // a guild takes in nobody who hasn't made a name
         main.Talk(elder);
         Check(hud.Options.Any(o => o == "Join Mira's Monastery") && hud.Options.Any(o => o.StartsWith("Train with the disciples (40")), $"its keeper offers to put you on the rolls ({string.Join(" | ", hud.Options)})");
         Check(hud.Choose("Join Mira's Monastery") && monastery.Guild.Contains(p.Company) && link.Sent.OfType<CityTrade>().Any(t => t.Action is { Kind: "guild_join" } a && a.Item == p.Company),

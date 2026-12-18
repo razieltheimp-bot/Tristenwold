@@ -325,29 +325,58 @@ public partial class Main
         ways.Add(("Step back.", _hud.EndTalk));
         var says = seated
             ? $"Your place at the fire of {c.Name} is kept, between {council[0]} and {council[2]}. A seat here is a twentieth of the colony's tithe, {Hells.SeatShare(_hellLevel, c.Index):N0} Demi-crowns a day, kept by for you up to {Hells.SeatDays} days; and once a day the council will speak for you in the Hells, for nothing."
-            : $"Every colony keeps a fire, and its council sits round it: {council[0]}, {council[1]} and {council[2]}, here. What's put in the fire is the colony's. The demons of {c.Name} watch to see what you'll do. Tribute is {Hells.TributeCost:N0} Demi-crowns, once a day, and they'll think a little better of you for it (you're {Hells.Standing(book)}; you have {book.Demi:N0}).";
+            : $"Every colony keeps a fire, and its council sits round it: {council[0]}, {council[1]} and {council[2]}, here. What's put in the fire is the colony's. The demons of {c.Name} watch to see what you'll do. Tribute is {Hells.TributeCost:N0} Demi-crowns, once a day, and they'll think a little better of you for it (you're {Hells.Standing(book)}; you have {book.Demi:N0}). A seat at the fire costs more than coin: one of your own, an apprentice or a squire, given to it.";
         if (noTribute is not null) says += $"\n\n{noTribute}";
         _hud.Talk($"The fire of {c.Name}", says, [.. ways]);
     }
 
-    /// <summary>Asking a colony's council for a seat: the Hells have to think well of the hero, and this colony has to have seen their coin in its own fire.</summary>
+    /// <summary>The hero's apprentices and squires who are with them, and so can be given to a fire: living ones, not off keeping shop, on watch or at sea.</summary>
+    List<Bond> ToGiveToTheFire() => [.. _bonds.Where(b => PartyRules.Living(b) && b.Following && b.Keeps is null && b.Posted is null && b.Sails is null)];
+
+    /// <summary>
+    /// Asking a colony's council for a seat: the Hells have to think well of the hero, and the seat is paid for with one
+    /// of their own. An apprentice or a squire goes into the colony's fire, and comes out of it a demon, new-made, that
+    /// serves the hero from then on.
+    /// </summary>
     void AskHellSeat(HellColony c)
     {
         var book = _standing.Hells;
         var id = Hells.ColonyId(_hellLevel, c.Index);
         var elder = Hells.Council(_hellLevel, c.Index)[0];
-        if (Hells.WhyNoSeat(book, id) is { } why)
+        var mine = ToGiveToTheFire();
+        if (Hells.WhyNoSeat(book, id, mine.Count) is { } why)
         {
             _hud.Talk($"{elder}, of the council of {c.Name}", $"\"A living thing, at our fire?\" {elder} doesn't laugh. Nothing here does. \"{why}\"", ("Step back.", _hud.EndTalk));
             return;
         }
+        var ways = mine.Select(b => ($"Give {b.Name} to the fire", (Action)(() => GiveToTheFire(c, b)))).ToList();
+        ways.Add(("Step back.", _hud.EndTalk));
+        _hud.Talk($"{elder}, of the council of {c.Name}",
+            $"\"A seat is paid for in the living,\" says {elder}. \"One of yours, into our fire. What walks out of it is ours in the making and yours in the keeping: a demon, new and small, that answers to the name it had and does as you say.\" Whoever you give is your apprentice no longer; what they carried comes back to you.",
+            [.. ways]);
+    }
+
+    /// <summary>One of the hero's own into a colony's fire, for a seat at it: they come out an imp of the first level, in the hero's service.</summary>
+    void GiveToTheFire(HellColony c, Bond given)
+    {
+        var book = _standing.Hells;
+        var id = Hells.ColonyId(_hellLevel, c.Index);
+        var elder = Hells.Council(_hellLevel, c.Index)[0];
         _hud.EndTalk();
-        if (!Hells.TakeSeat(book, id, _city.Day)) return;
+        if (!_bonds.Contains(given) || !PartyRules.Living(given) || !Hells.TakeSeat(book, id, _city.Day)) return;
         _hellSeats = book.Seats.Count;
+        var was = given.Role == BondRole.Squire ? "squire" : "apprentice";
+        var at = BodyOf(given)?.GlobalPosition ?? _player.GlobalPosition + new Vector3(1.5f, 0, 1.5f);
+        foreach (var slot in given.Gear.Keys.ToList()) Kit.TakeBack(given, _player.Pack, slot); // what the hero gave them, back to the hero
+        if (BodyOf(given) is { } body) { _companions.Remove(body); body.QueueFree(); }
+        (given.Role, given.KindId, given.Level, given.Xp, given.Trains, given.Health, given.Fed, given.Renamed) = (BondRole.Pet, Hells.FireBorn, 1, 0, null, 1, 100, true);
+        given.Following = MayFollow(given);
+        if (given.Following) BringCompanion(given, at);
+        Effects.Burst(this, at + Vector3.Up, DamageKind.Fire, 2.2f);
         Sound.Ui("quest");
         if (c.Sign is { } sign && IsInstanceValid(sign)) sign.Text = ColonySign(c);
-        _hud.Banner("A SEAT AT THE FIRE", $"{elder} moves along the stone, and the council of {c.Name} makes room for something living. A share of its tithe is yours each day, and the council speaks for you. Draw blood down here, and the seat's gone.", 10);
-        _hud.Log($"Seated on the council of {c.Name}, on {Hells.Level(_hellLevel).Name}.");
+        _hud.Banner("A SEAT AT THE FIRE", $"{given.Name} walks into the fire of {c.Name}, and what walks out is an imp that still answers to the name. It's yours{(given.Following ? "" : $", and waits at {WaitsAt}")}. {elder} moves along the stone: a share of the colony's tithe is yours each day, and the council speaks for you. Draw blood down here, and the seat's gone.", 12);
+        _hud.Log($"{given.Name}, your {was}, given to the fire of {c.Name} for a seat on its council, on {Hells.Level(_hellLevel).Name}: a demon of the first level now, and yours.");
         Save();
     }
 

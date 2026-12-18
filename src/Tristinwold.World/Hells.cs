@@ -287,6 +287,8 @@ public static class Hells
     public const int PlatoonSize = 6;
     /// <summary>What a muster moves the Hells' regard, and what tribute at a colony's fire does (and costs).</summary>
     public const double MusterRegard = 0.5, TributeRegard = 0.25;
+    /// <summary>What comes out of a colony's fire when one of the hero's own is given to it for a seat: the least of demons, at the first level.</summary>
+    public const string FireBorn = "imp";
     public const int TributeCost = 2_000;
 
     public static bool Sworn(HellsBook b) => b.Rank != LegionRank.None;
@@ -419,12 +421,16 @@ public static class Hells
 
     public static bool Seated(HellsBook b, string colony) => b.Seats.ContainsKey(colony);
 
-    /// <summary>Why a colony's council won't seat the hero, or null if it will: thought well of in the Hells, and their coin seen in this colony's own fire.</summary>
-    public static string? WhyNoSeat(HellsBook b, string colony) => Seated(b, colony) ? "You sit at this table already."
+    /// <summary>
+    /// Why a colony's council won't seat the hero, or null if it will: thought well of in the Hells, and with one of
+    /// their own to give to this colony's fire. The seat's price is an apprentice or a squire, sacrificed there; what
+    /// comes out of the fire is a demon, new-made, that serves whoever gave it.
+    /// </summary>
+    public static string? WhyNoSeat(HellsBook b, string colony, int apprentices = 1) => Seated(b, colony) ? "You sit at this table already."
         : Hunted(b) ? "No council seats someone with a price on their head."
         : b.Sacked.Contains(colony) ? "You emptied this colony's coffers. Its council remembers."
         : b.Regard < SeatRegard ? $"A council seats those the Hells think well of ({ReputationBook.Number(SeatRegard)} or better). You're {Standing(b)}."
-        : !b.Tribute.ContainsKey(colony) ? "They've never seen your coin in their own fire. Leave tribute here first."
+        : apprentices <= 0 ? "A seat at this fire is paid for in the living: an apprentice or a squire of yours, given to it. You've none with you."
         : null;
 
     public static bool TakeSeat(HellsBook b, string colony, int day)

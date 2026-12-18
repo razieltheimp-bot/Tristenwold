@@ -36,6 +36,9 @@ public sealed partial class ServerCore
         if (t.Action.Kind.StartsWith("job_", StringComparison.Ordinal) && !City.JobActionAllowed(player, t.Action)) return [Refused(player, "That notice isn't yours.")];
         // A shrine's its founder's to pull down and collect from; everyone joins, leaves, prays and gives in their own name.
         if (t.Action.Kind.StartsWith("faith_", StringComparison.Ordinal) && !City.FaithActionAllowed(player, t.Action)) return [Refused(player, "That shrine isn't yours.")];
+        // Nobody's taken into a faith, a cult or another hero's guild before they've made a name (when the server knows their level).
+        if (t.Action.Kind is "faith_join" or "guild_join" && LevelOf(player) is > 0 and < Faiths.JoinLevel)
+            return [Refused(player, $"Nobody takes in a beginner. Come back at level {Faiths.JoinLevel}.")];
         // What a hero asks for in their own words is kept for whoever runs the world to read, too: the game can't always do it yet.
         if (t.Action is { Kind: "job_post", Town: nameof(BoardKind.Request) } asked && JobBoard.Tidy(asked.Items?.FirstOrDefault()) is { Length: >= 3 } words)
         {
@@ -50,8 +53,12 @@ public sealed partial class ServerCore
             return [Refused(player, "That isn't yours.")];
         // A hall that won't stand where it was founded: its founder hears why, rather than seeing it simply vanish.
         var founding = t.Action.Kind is "hall_found" or "hall_restore" ? City.WhyNoHall(t.Action) : null;
+        // And a shrine the same: raised here in the founder's game, and refused there, it would vanish with what it cost and no word why.
+        var raising = t.Action.Kind is "faith_found" or "faith_restore" ? City.WhyNoShrine(t.Action) : null;
+        var shrines = City.NextShrine;
         City.Apply(t.Action);
         _cityChanged = true;
+        if (raising is not null && City.NextShrine == shrines) return [Refused(player, $"Your shrine couldn't be raised there. {raising}")];
         if (founding is not null && t.Action.Hall is { } unbuilt && (t.Action.Contract is not { } key || !City.Halls.ContainsKey(key)))
             return [Refused(player, $"{unbuilt.Name} couldn't be founded there. {founding}")];
         // A gift that finishes the works is news for everybody else (the giver's game has already said so).

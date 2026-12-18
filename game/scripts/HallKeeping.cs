@@ -41,6 +41,7 @@ public partial class Main
         _client?.Send(new CityTrade(a));
         if (a.Kind is "hall_found" or "hall_restore" && a.Contract is { } key) _hallSentAt[key] = _clock;
         if (a is { Kind: "council_seat", Town: { } town }) _seatSentAt[town] = _clock;
+        if (a.Kind is "faith_found" or "faith_restore") _shrineSentAt[ShrineSpot(a.X, a.Z)] = _clock;
     }
 
     /// <summary>With the server's first word in: what was done before it, done to its city and sent.</summary>

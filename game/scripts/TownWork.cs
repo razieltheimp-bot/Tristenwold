@@ -46,6 +46,7 @@ public partial class Main
         _sharedCity = true;
         KeepOwnHalls(); // the hero's own halls and colonies, looked for in the server's city as it came, and kept up whatever it said
         KeepOwnSeats(); // and their council seats: one the server's lost for no reason it gives is claimed back
+        KeepOwnShrines(); // and their shrines, and the faith they follow
         if (first)
         {
             SendHeld(); // what was done before the server's first word goes to it now

@@ -56,16 +56,23 @@ public partial class SelfTest
         hud.EndTalk();
         book.Regard = Hells.SeatRegard;
         main.HellsActionForTest(fire + new Vector3(0, 0, 2))?.Act();
+        foreach (var b in main.Bonds.Where(PartyRules.Living).ToList()) b.Following = false; // nobody of theirs with them
         hud.Choose("Ask for a seat");
-        Check(!Hells.Seated(book, id), "nor until they've seen your coin in their own fire");
+        Check(!Hells.Seated(book, id) && hud.TalkText.Contains("paid for in the living"), $"nor without one of their own to give to the fire ({hud.TalkText})");
         hud.EndTalk();
-        main.HellsActionForTest(fire + new Vector3(0, 0, 2))?.Act();
-        hud.Choose("Put");
+        var pupil = new Bond { Id = "test/wyn", KindId = "apprentice", Role = BondRole.Apprentice, Name = "Wyn", Race = "human", JoinAge = 16, Trains = p.Class.Id };
+        main.JoinForTest(pupil);
+        var pets = main.Bonds.Count(b => b.Role == BondRole.Pet);
         main.HellsActionForTest(fire + new Vector3(0, 0, 2))?.Act();
         hud.Choose("Ask for a seat");
+        Check(Has("Give Wyn to the fire"), $"thought well of, the council names its price: an apprentice ({string.Join(" | ", hud.Options)})");
+        hud.Choose("Give Wyn to the fire");
         await Hold(3);
         var seat = main.HellsActionForTest(fire + new Vector3(0, 0, 2));
-        Check(Hells.Seated(book, id) && hud.BannerShowing == "A SEAT AT THE FIRE" && seat?.Verb == $"sit at the council fire of {colonies[1].Name}", $"thought well of, with tribute left there: a seat at the fire ({hud.BannerShowing}; {seat?.Verb})");
+        Check(Hells.Seated(book, id) && hud.BannerShowing == "A SEAT AT THE FIRE" && seat?.Verb == $"sit at the council fire of {colonies[1].Name}", $"one of their own given to it: a seat at the fire ({hud.BannerShowing}; {seat?.Verb})");
+        Check(pupil is { Role: BondRole.Pet, KindId: Hells.FireBorn, Level: 1, Name: "Wyn" } && main.Bonds.Contains(pupil) && main.Bonds.Count(b => b.Role == BondRole.Pet) == pets + 1 && !PartyRules.IsApprentice(pupil),
+            $"and who was given is a demon of the first level now, and still theirs ({pupil.Role} {pupil.KindId} level {pupil.Level})");
+        main.ForgetForTest(pupil);
         (book.Seats[id], book.Tribute[id]) = (city.Day - 3, city.Day - 1);
         var had = book.Demi;
         seat?.Act();

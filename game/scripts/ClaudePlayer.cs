@@ -6007,6 +6007,9 @@ public partial class Main
               the yard of your class's guild in Tristinwold once it counts you a Member (25 standing; an Initiate has
               none). With none of those you have nowhere to leave crowns: there is no bank. Joining a hero's guild at its
               hall ("Join ...") is the quickest way to a chest if you have nothing else.
+              A hero's guild, and their faith or cult, take in nobody below level 5; from level 5 either can be
+              joined at anything that hero holds (their shrine, hall, colony, or the keeper of their shop, wagon or
+              ship), not only at the hall or the shrine itself.
             - Colonies: from level 5, 800 crowns founds a colony where you stand, on open dry land at least as far from any
               town as Tristinwold is from its neighbours (a little over a kilometre). It starts with a tavern; bring its reeve
               timber, stone, iron and crowns and it grows a market, a council chamber, a barracks (then guards can be hired),

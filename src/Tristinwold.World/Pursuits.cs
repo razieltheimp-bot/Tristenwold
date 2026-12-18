@@ -50,6 +50,8 @@ public sealed class PursuitBook
     public HallBook Halls { get; set; } = new();
     /// <summary>The council seats the hero holds on a shared world: their own copy, to claim back a seat the server's city has lost.</summary>
     public SeatBook Seats { get; set; } = new();
+    /// <summary>The shrines the hero raised on a shared world, and the faith they follow: their own copy, to put back what the server's city has lost.</summary>
+    public ShrineBook Shrines { get; set; } = new();
     public List<Snare> Snares { get; set; } = [];
     public TreasureHunt? Hunt { get; set; }
     public Dictionary<string, double> WaryUntil { get; set; } = [];

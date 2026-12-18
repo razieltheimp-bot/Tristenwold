@@ -107,7 +107,7 @@ public sealed partial class ServerCore
 
         var outgoing = new List<Outgoing>
         {
-            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.BoardFeature, Wire.FaithFeature, Wire.ChestFeature, Wire.MoreChestsFeature, Wire.HallFeature, Wire.ManyHallsFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature, Wire.FoesFeature, Wire.VesselsFeature])),
+            new(name, new Welcome(name, State.Campaign, [.. State.Flags, Wire.ChatFeature, Wire.BoardFeature, Wire.FaithFeature, Wire.FaithKeepFeature, Wire.ChestFeature, Wire.MoreChestsFeature, Wire.HallFeature, Wire.ManyHallsFeature, Wire.RideFeature, Wire.DeviantsFeature, Wire.CreaturesFeature, Wire.FoesFeature, Wire.VesselsFeature])),
             new(name, new DeviantSnapshot(World.ToJson())),
             new(name, new Board(PublicBoard())),
             new(name, CityMessage()),

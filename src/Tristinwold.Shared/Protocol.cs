@@ -441,6 +441,11 @@ public static class Wire
     /// game leaves both alone: what it pinned up or raised would only be lost at the next word from the server.
     /// </summary>
     public const string BoardFeature = "board1", FaithFeature = "faith1";
+    /// <summary>
+    /// The server puts a lost shrine back as its founder last saw it ("faith_restore"), says why a shrine couldn't be
+    /// raised, counts a faith's influence and its gods, and takes nobody into a faith or a guild before level 5.
+    /// </summary>
+    public const string FaithKeepFeature = "faith2";
 
     /// <summary>
     /// A server's refusal in plain words. A server too old to say which side is behind ("Version mismatch: server speaks

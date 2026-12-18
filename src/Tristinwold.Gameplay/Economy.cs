@@ -57,7 +57,7 @@ public sealed class Contract
 /// it's sent on and done to the one city everybody shares (see <see cref="CityEconomy.Apply"/>).
 /// </summary>
 public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0, string? Contract = null, IReadOnlyList<string>? Items = null, Good? Good = null, int N = 0,
-    string? Town = null, TownMarket? Market = null, PlayerStore? Store = null, Hall? Hall = null, double X = 0, double Z = 0, Hire? Hire = null, DemonRaid? Raid = null, Rumour? Word = null, Assault? Assault = null, House? Base = null)
+    string? Town = null, TownMarket? Market = null, PlayerStore? Store = null, Hall? Hall = null, double X = 0, double Z = 0, Hire? Hire = null, DemonRaid? Raid = null, Rumour? Word = null, Assault? Assault = null, House? Base = null, Shrine? Shrine = null)
 {
     public static CityAction Sold(string item, int crowns) => new("sold", item, crowns);
     public static CityAction Bought(string item, int crowns) => new("bought", item, crowns);
@@ -146,6 +146,8 @@ public sealed record CityAction(string Kind, string? Item = null, int Crowns = 0
     public static CityAction JobClose(string id) => new("job_close", Contract: id);
     /// <summary>A shrine raised, and its faith founded (or another raised to it); and what's done at one (see <see cref="Faiths"/>).</summary>
     public static CityAction FaithFound(string owner, string hero, string faith, string to, bool cult, double x, double z) => new("faith_found", hero, Contract: owner, Town: faith, Items: [to], N: cult ? 1 : 0, X: x, Z: z);
+    /// <summary>A shrine the shared world lost, put back as its founder last saw it.</summary>
+    public static CityAction FaithRestore(Shrine shrine) => new("faith_restore", Contract: shrine.Owner, Shrine: shrine, X: shrine.X, Z: shrine.Z);
     public static CityAction FaithJoin(int shrine, string who) => new("faith_join", who, N: shrine);
     public static CityAction FaithLeave(string who) => new("faith_leave", who);
     public static CityAction FaithBless(int shrine, string who) => new("faith_bless", who, N: shrine);

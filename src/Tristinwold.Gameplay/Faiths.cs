@@ -48,6 +48,33 @@ public static class Faiths
     /// <summary>How strong its blessing is, 0 to 1: a shrine with nobody at it does little.</summary>
     public static double Strength(Shrine s, int followers) => Math.Clamp(0.25 + s.Flock / 80.0 + followers * 0.1, 0.25, 1);
 
+    /// <summary>The level a hero has to have reached before a faith, a cult or another hero's guild will take them in.</summary>
+    public const int JoinLevel = 5;
+    /// <summary>
+    /// What makes a god of a faith's founder: this many of the country people at its shrines, and this many heroes
+    /// following it besides the founder (they can be the founder's own other characters).
+    /// </summary>
+    public const int GodFlock = 100, GodHeroes = 4;
+    /// <summary>What each hero who follows a faith, and each shrine raised to it, adds to its influence; the country people add one each.</summary>
+    public const int HeroSway = 10, ShrineSway = 5;
+
+    /// <summary>How strong a faith's blessing is by its influence, 0 to 1; a god's own faith blesses at full strength.</summary>
+    public static double StrengthOf(int influence, bool god) => god ? 1 : Math.Clamp(0.3 + influence / 120.0, 0.3, 1);
+
+    /// <summary>What a faith's influence amounts to, in a word.</summary>
+    public static string Standing(int influence, bool god) => god ? "a god's own" : influence switch
+    {
+        >= 150 => "a power in the land",
+        >= 90 => "a church",
+        >= 45 => "a congregation",
+        >= 20 => "a following",
+        _ => "a handful",
+    };
+
+    /// <summary>Who founded a faith, from its key.</summary>
+    public static string FounderOf(string key) => key.IndexOf('|') is var bar and > 0 ? key[..bar] : key;
+    public static string NameOf(string key) => key[(key.IndexOf('|') + 1)..];
+
     public static string What(Shrine s) => s.Cult ? "cult" : "faith";
     public static string Called(Shrine s) => s.To.Length > 0 ? $"{s.Faith}, {(s.Cult ? "sworn" : "raised")} to {s.To}" : s.Faith;
 }
@@ -67,6 +94,43 @@ public sealed partial class CityEconomy
     /// <summary>The heroes who follow a shrine's faith (its founder among them).</summary>
     public IEnumerable<string> FollowersOf(Shrine s) => Faithful.Where(f => f.Value == FaithKey(s)).Select(f => f.Key).Order(StringComparer.OrdinalIgnoreCase);
     public bool Follows(string hero, Shrine s) => Faithful.GetValueOrDefault(hero) == FaithKey(s);
+
+    /// <summary>The faiths whose founders are held to be gods now (by key): kept so the day it happens, and the day it ends, are news.</summary>
+    public List<string> Gods { get; set; } = [];
+
+    /// <summary>The first shrine a hero raised: their faith, if they founded one.</summary>
+    public Shrine? FaithFoundedBy(string founder) => Shrines.Where(s => s.Owner.Equals(founder, StringComparison.OrdinalIgnoreCase)).MinBy(s => s.Id);
+    public IEnumerable<Shrine> ShrinesOf(string key) => Shrines.Where(s => FaithKey(s) == key);
+    /// <summary>The country people at all a faith's shrines.</summary>
+    public int FlockOf(string key) => ShrinesOf(key).Sum(s => s.Flock);
+    /// <summary>The heroes who follow a faith, its founder apart.</summary>
+    public int HeroesOf(string key) => Faithful.Count(f => f.Value == key && !f.Key.Equals(Faiths.FounderOf(key), StringComparison.OrdinalIgnoreCase));
+    /// <summary>A faith's influence: its country people, and more for every hero who follows it and every shrine raised to it.</summary>
+    public int InfluenceOf(string key) => FlockOf(key) + Faiths.HeroSway * HeroesOf(key) + Faiths.ShrineSway * ShrinesOf(key).Count();
+    /// <summary>Whether a faith's founder is a god: enough of the country people, and enough heroes, on their knees to them.</summary>
+    public bool Deified(string key) => FlockOf(key) >= Faiths.GodFlock && HeroesOf(key) >= Faiths.GodHeroes;
+    /// <summary>Whether a hero is held a god by a faith they founded.</summary>
+    public bool IsGod(string hero) => FaithFoundedBy(hero) is { } s && Deified(FaithKey(s));
+    /// <summary>How strong the blessing at a shrine is, by its whole faith's influence.</summary>
+    public double BlessingOf(Shrine s) => Faiths.StrengthOf(InfluenceOf(FaithKey(s)), Deified(FaithKey(s)));
+
+    /// <summary>The gods made and unmade since this was last looked at: each is news (a cult's without a name to it).</summary>
+    void CheckGods()
+    {
+        var keys = Shrines.Select(FaithKey).Distinct().ToList();
+        foreach (var key in keys.Where(k => !Gods.Contains(k) && Deified(k)))
+        {
+            Gods.Add(key);
+            var s = ShrinesOf(key).First();
+            News.Add(s.Cult ? "Out in the country a cult has made a god of whoever founded it. Nobody will say who."
+                : $"{s.Hero} is prayed to as a god: {FlockOf(key)} of the country people and {HeroesOf(key)} heroes kneel to {s.Faith}.");
+        }
+        foreach (var key in Gods.Where(k => !keys.Contains(k) || !Deified(k)).ToList())
+        {
+            Gods.Remove(key);
+            if (ShrinesOf(key).FirstOrDefault() is { Cult: false } s) News.Add($"{s.Hero} is a god no longer: the faithful of {s.Faith} have thinned.");
+        }
+    }
 
     /// <summary>Why a shrine can't be raised here in this name, if it can't.</summary>
     public string? WhyNoShrine(string owner, string faith, double x, double z)
@@ -89,6 +153,7 @@ public sealed partial class CityEconomy
         return a.Kind switch
         {
             "faith_found" => Me(a.Contract),
+            "faith_restore" => a.Shrine is { } lost && Me(lost.Owner),
             "faith_collect" or "faith_down" => ShrineOf(a.N) is { } s && Me(s.Owner),
             "faith_join" or "faith_leave" or "faith_bless" or "faith_offer" => Me(a.Item),
             _ => true,
@@ -97,6 +162,21 @@ public sealed partial class CityEconomy
 
     /// <summary>The shrines' business: raised, joined, left, prayed at, given to, collected from, pulled down.</summary>
     bool FaithAct(CityAction a)
+    {
+        var done = FaithDone(a);
+        if (done) CheckGods();
+        return done;
+    }
+
+    /// <summary>Why a shrine a game sent to be raised, or put back up, can't be; or null if it can.</summary>
+    public string? WhyNoShrine(CityAction a) => a switch
+    {
+        { Kind: "faith_found", Contract: { Length: > 0 and <= 60 } owner } => WhyNoShrine(owner, a.Town ?? "", a.X, a.Z),
+        { Kind: "faith_restore", Shrine: { Owner: { Length: > 0 and <= 60 } owner } lost } => WhyNoShrine(owner, lost.Faith, lost.X, lost.Z),
+        _ => "Nothing was sent to raise.",
+    };
+
+    bool FaithDone(CityAction a)
     {
         switch (a.Kind)
         {
@@ -111,6 +191,18 @@ public sealed partial class CityEconomy
                 Shrines.Add(s);
                 Faithful[owner] = FaithKey(s);
                 if (first && !s.Cult) News.Add($"{s.Hero} has raised a shrine, and founded {Faiths.Called(s)}."); // a cult doesn't make the news
+                return true;
+            }
+            // A shrine the world lost (a restart from an older save, say), put back as its founder last saw it: its flock with it, though not what lay on its altar.
+            case "faith_restore" when a.Shrine is { Owner: { Length: > 0 and <= 60 } owner } lost && WhyNoShrine(a) is null:
+            {
+                var s = new Shrine
+                {
+                    Id = NextShrine++, Owner = owner, Hero = Faiths.Tidy(lost.Hero) is { Length: > 0 } hero ? hero : owner, Faith = Faiths.Tidy(lost.Faith), To = Faiths.Tidy(lost.To),
+                    Cult = lost.Cult, X = lost.X, Z = lost.Z, Day = Math.Clamp(lost.Day, 0, Day), Flock = Math.Clamp(lost.Flock, 0, Faiths.MostFlock),
+                };
+                Shrines.Add(s);
+                Faithful[owner] = FaithKey(s);
                 return true;
             }
             case "faith_join" when ShrineOf(a.N) is { } s && a.Item is { Length: > 0 and <= 60 } who:
@@ -155,5 +247,6 @@ public sealed partial class CityEconomy
             if (s.Flock < most) s.Flock = Math.Min(most, s.Flock + 1 + heroes / 2 + (rng.Chance(0.5) ? 1 : 0));
             s.Offerings = Math.Min(Faiths.MostOfferings, s.Offerings + s.Flock * (s.Cult ? 3 : 2));
         }
+        CheckGods();
     }
 }
