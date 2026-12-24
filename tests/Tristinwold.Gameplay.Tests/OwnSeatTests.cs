@@ -120,6 +120,28 @@ public class OwnSeatTests
     }
 
     [Fact]
+    public void A_save_the_server_holds_in_its_own_shorter_form_is_still_known_to_be_there()
+    {
+        // The server's given the save without the city, so what it holds is never the text on the device: each has its mark.
+        const string onDevice = "{\"save\":2,\"city\":{}}", asSent = "{\"save\":2}", older = "{\"save\":1}";
+        var (device, sent) = (UnsentBook.Mark(onDevice), UnsentBook.Mark(asSent));
+        static (bool, int) Count((bool UseLocal, IReadOnlyList<CityAction> Actions) r) => (r.UseLocal, r.Actions.Count);
+
+        // The server has it: nothing to keep, though the two texts differ.
+        Assert.Null(UnsentBook.Keep(World, account: true, serverHas: sent, local: device, [], sent));
+        // It doesn't yet (it holds the one before): kept, and at the next start the device's save is the one to play.
+        var kept = UnsentBook.FromJson(UnsentBook.Keep(World, account: true, serverHas: UnsentBook.Mark(older), local: device, [], sent)!.ToJson())!;
+        Assert.Equal((true, 0), Count(UnsentBook.Resume(kept, World, true, older, onDevice)));
+        // And if the server got it after all (the game was shut before hearing so), the server's is played: they're the same save.
+        Assert.Equal((false, 0), Count(UnsentBook.Resume(kept, World, true, asSent, onDevice)));
+
+        // A note written before the two differed has one mark for both, and still reads as it did.
+        var old = UnsentBook.FromJson(UnsentBook.Keep(World, account: true, serverHas: UnsentBook.Mark(older), local: sent, [])!.ToJson())!;
+        Assert.Equal("", old.Sent);
+        Assert.Equal((true, 0), Count(UnsentBook.Resume(old, World, true, older, asSent)));
+    }
+
+    [Fact]
     public void What_was_never_sent_is_taken_up_again_only_where_nothing_has_moved_on()
     {
         var seat = CityAction.CouncilSeat(Town, "Hiese");

@@ -121,6 +121,15 @@ public sealed class HttpGateway : IDisposable
                 idle.CancelAfter(IdleTimeout);
                 var request = await ReadRequest(stream, idle.Token).ConfigureAwait(false);
                 if (request is null) return;
+                if (request.Value.TooLarge > 0)
+                {
+                    // Told, not dropped without a word: a game that hears nothing takes it for a lost link, and tries again for ever.
+                    LogTooLarge(request.Value.Path, request.Value.TooLarge);
+                    var (code, why) = Reply(413, new SyncResponse(null, [], "too large"));
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {Reason(code)}\r\nContent-Type: application/json\r\nContent-Length: {why.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"), _cts.Token).ConfigureAwait(false);
+                    await stream.WriteAsync(why, _cts.Token).ConfigureAwait(false);
+                    return;
+                }
                 var keepAlive = !request.Value.Close;
                 if (request.Value.Method == "GET" && request.Value.Path.StartsWith("/update/"))
                 {
@@ -162,7 +171,24 @@ public sealed class HttpGateway : IDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Head(404, 0, "application/json")), _cts.Token).ConfigureAwait(false);
     }
 
-    readonly record struct Request(string Method, string Path, string Body, bool Close);
+    /// <param name="TooLarge">Not zero: the request's body was this many bytes, more than is taken, and wasn't kept.</param>
+    readonly record struct Request(string Method, string Path, string Body, bool Close, long TooLarge = 0);
+
+    /// <summary>A body over the limit is read and thrown away up to this, so its sender gets an answer; past it the connection's just closed.</summary>
+    const long MostDiscarded = 4L * Wire.MaxBodyBytes;
+
+    long _refusedAt = long.MinValue;
+    int _refusedQuiet;
+
+    /// <summary>A request too large to take: said in the log, but not once a second by a game that keeps sending the same one.</summary>
+    void LogTooLarge(string path, long bytes)
+    {
+        var now = Environment.TickCount64;
+        if (_refusedAt != long.MinValue && now - Interlocked.Read(ref _refusedAt) < 60_000) { Interlocked.Increment(ref _refusedQuiet); return; }
+        Interlocked.Exchange(ref _refusedAt, now);
+        var quiet = Interlocked.Exchange(ref _refusedQuiet, 0);
+        _log($"Refused a request to {path} of {bytes / 1048576.0:0.0} MB: the most taken is {Wire.MaxBodyBytes / 1048576} MB{(quiet > 0 ? $" ({quiet} more like it since the last time this was said)" : "")}. The game that sent it is told so.");
+    }
 
     /// <summary>Reads one request: its line, its headers, and its body (by length, or chunked). Null when the client hung up.</summary>
     static async Task<Request?> ReadRequest(NetworkStream stream, CancellationToken token)
@@ -185,30 +211,51 @@ public sealed class HttpGateway : IDisposable
             await stream.WriteAsync("HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray(), token).ConfigureAwait(false);
 
         byte[] body;
+        long tooLarge = 0;
         if (headers.TryGetValue("Transfer-Encoding", out var te) && te.Contains("chunked", StringComparison.OrdinalIgnoreCase))
         {
             var all = new MemoryStream();
+            long total = 0;
             while (true)
             {
                 var size = Convert.ToInt32((await ReadLine(stream, token).ConfigureAwait(false)).Split(';')[0].Trim(), 16);
                 if (size == 0) { await ReadLine(stream, token).ConfigureAwait(false); break; }
-                if (all.Length + size > Wire.MaxLineBytes) throw new InvalidDataException("too large");
-                all.Write(await ReadExactly(stream, size, token).ConfigureAwait(false));
+                if (size < 0 || (total += size) > MostDiscarded) throw new InvalidDataException("too large");
+                if (total > Wire.MaxBodyBytes) { all.SetLength(0); await Discard(stream, size, token).ConfigureAwait(false); } // too much to take: read past, to answer it
+                else all.Write(await ReadExactly(stream, size, token).ConfigureAwait(false));
                 await ReadLine(stream, token).ConfigureAwait(false);
             }
-            body = all.ToArray();
+            if (total > Wire.MaxBodyBytes) tooLarge = total;
+            body = tooLarge > 0 ? [] : all.ToArray();
         }
         else
         {
-            var length = headers.TryGetValue("Content-Length", out var cl) && int.TryParse(cl, out var n) ? n : 0;
-            if (length > Wire.MaxLineBytes) throw new InvalidDataException("too large");
-            body = await ReadExactly(stream, length, token).ConfigureAwait(false);
+            var length = headers.TryGetValue("Content-Length", out var cl) && long.TryParse(cl, out var n) ? n : 0;
+            if (length < 0 || length > MostDiscarded) throw new InvalidDataException("too large");
+            if (length > Wire.MaxBodyBytes)
+            {
+                await Discard(stream, length, token).ConfigureAwait(false);
+                (tooLarge, body) = (length, []);
+            }
+            else body = await ReadExactly(stream, (int)length, token).ConfigureAwait(false);
         }
         var path = first[1].Split('?')[0];
         if (Uri.TryCreate(path, UriKind.Absolute, out var absolute)) path = absolute.AbsolutePath; // a proxy may send the full URL
         var close = headers.TryGetValue("Connection", out var connection) ? connection.Equals("close", StringComparison.OrdinalIgnoreCase)
             : first.Length > 2 && first[2] == "HTTP/1.0";
-        return new Request(first[0], path, Encoding.UTF8.GetString(body), close);
+        return new Request(first[0], path, Encoding.UTF8.GetString(body), close, tooLarge);
+    }
+
+    /// <summary>Reads past so many bytes of a body that isn't wanted, keeping none of it.</summary>
+    static async Task Discard(NetworkStream stream, long count, CancellationToken token)
+    {
+        var buffer = new byte[64 * 1024];
+        while (count > 0)
+        {
+            var got = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, count)), token).ConfigureAwait(false);
+            if (got == 0) throw new IOException("closed");
+            count -= got;
+        }
     }
 
     static async Task<byte[]> ReadExactly(NetworkStream stream, int count, CancellationToken token)
@@ -242,7 +289,7 @@ public sealed class HttpGateway : IDisposable
         try
         {
             if (method != "POST") return Reply(405, new SyncResponse(null, [], "POST only"));
-            if (body.Length > Wire.MaxLineBytes) return Reply(413, new SyncResponse(null, [], "too large"));
+            if (body.Length > Wire.MaxBodyBytes) return Reply(413, new SyncResponse(null, [], "too large"));
             switch (path)
             {
                 case "/v1/join":

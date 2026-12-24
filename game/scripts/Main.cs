@@ -841,6 +841,7 @@ public partial class Main : Node3D
         if (_player is null) return; // still on the start screen
         _clock += delta;
         while (_client is { } c && c.TryReceive(out var m)) Handle(m);
+        while (_client is { } link && link.TryTakeRefused(out var no)) LinkRefused(no);
         var pos = _player.GlobalPosition;
 
         _terrain.Update(pos, 2);
@@ -1236,6 +1237,7 @@ public partial class Main : Node3D
                 _guilds = save.Guilds ?? new GuildBook();
                 _raids = save.Raids ?? new RaidBook();
                 _city = save.City ?? CityEconomy.Start(_world.Seed);
+                if (save.City is null && save.CityRenown is { } renown) _city.Renown = renown; // the server's copy of a save: the city's its own, the regard is ours
                 _trade.Roads = _city.Roads;
                 _pursuits = save.Pursuits ?? new PursuitBook();
                 if (!scripted && save.Where is { } where) StandAt(where);
@@ -1248,6 +1250,31 @@ public partial class Main : Node3D
     public string SavePath => _savePath;
 
     string? _lastSent;
+    /// <summary>The save just written, as the server's given it (see <see cref="CompanySave.ToServerJson"/>); null for a character with no account.</summary>
+    string? _forServer;
+    int _saveMbTold;
+    bool _saveRefusedTold;
+
+    /// <summary>
+    /// The link gave up on something: this server can't take a message that size. For a save, that's said once, and the
+    /// save isn't taken for delivered: the one on this device stays the one to carry on from.
+    /// </summary>
+    void LinkRefused(Message m)
+    {
+        if (m is not SaveProgress save)
+        {
+            GD.PrintErr($"[net] The server couldn't take a {m.GetType().Name} ({_client?.LastError}); it was let go.");
+            return;
+        }
+        _saveOnItsWay = false;
+        if (_lastSent == save.Save) _lastSent = null;
+        if (_saveRefusedTold) return;
+        _saveRefusedTold = true;
+        var mb = save.Save.Length / 1048576.0;
+        GD.PrintErr($"[net] The server can't take this character's save: it's {mb:0.0} MB as sent ({CompanySave.Sizes(save.Save)}). It's kept on this device only until the server takes larger ones.");
+        _hud.Toast($"This server can't keep a save as large as yours has grown ({mb:0.0} MB). Your progress is kept on this device.", 12);
+        _hud.Log($"The server can't keep a save as large as yours ({mb:0.0} MB): it's kept on this device.");
+    }
 
     /// <summary>Saves on this device and, for a logged-in character, on the server too.</summary>
     public string Save()
@@ -1257,11 +1284,18 @@ public partial class Main : Node3D
         var json = snapshot.ToJson();
         using (var file = Godot.FileAccess.Open(_savePath, Godot.FileAccess.ModeFlags.Write)) file?.StoreString(json);
         _savedAt = _clock;
-        if (Choice.Account is not null && _client?.Status == ClientStatus.Connected && json != _lastSent)
+        // The server's given the save without the city (its own, and most of the save) and without the indenting.
+        _forServer = Choice.Account is null ? null : snapshot.ToServerJson();
+        if (_forServer is { } sent && _client?.Status == ClientStatus.Connected && sent != _lastSent)
         {
-            _client.Send(new SaveProgress(json, _player.Crowns, _area));
-            _lastSent = json;
+            _client.Send(new SaveProgress(sent, _player.Crowns, _area));
+            _lastSent = sent;
             _saveOnItsWay = true;
+        }
+        if (json.Length >> 20 > _saveMbTold)
+        {
+            _saveMbTold = json.Length >> 20; // said once for each megabyte it grows past: a save's size was nowhere to be seen
+            GD.Print($"[save] The save is {json.Length / 1048576.0:0.0} MB on this device{(_forServer is { } s ? $", {s.Length / 1048576.0:0.0} MB as the server keeps it" : "")}. Biggest parts: {CompanySave.Sizes(json)}.");
         }
         KeepUnsent(json); // what the server hasn't had yet, written beside the save
         return json;

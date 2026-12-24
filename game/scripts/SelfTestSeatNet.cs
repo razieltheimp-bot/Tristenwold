@@ -115,6 +115,35 @@ public partial class SelfTest
         main.TendUnsentForTest();
         Check(main.UnsentKeptForTest is null, "and let go once the link's back and has sent it");
 
+        // Logged in: the server's given the save without the city (its own, and most of the save), and the game still
+        // knows when the server has it, though that copy is never the text on the device.
+        main.AccountForTest("selftest");
+        link.Sent.Clear();
+        main.Economy.Renown += 7;
+        var whole = main.Save();
+        var sentSave = link.Sent.OfType<SaveProgress>().LastOrDefault();
+        Check(sentSave is not null && sentSave.Save.Length * 2 < whole.Length && !sentSave.Save.Contains('\n')
+            && CompanySave.FromJson(sentSave.Save) is { City: null } slim && slim.CityRenown == main.Economy.Renown && CompanySave.FromJson(whole).City is not null,
+            $"a logged-in character's save goes to the server without the city, and keeps what the Exchange thinks of them ({sentSave?.Save.Length} characters against {whole.Length} on the device)");
+        Check(main.UnsentKeptForTest is { Sent.Length: > 0 } onWay && onWay.Sent != onWay.Local, "till the server's known to have it, that's noted beside the save");
+        main.TendUnsentForTest(); // nothing waiting on the link: it's got away
+        main.Save();
+        Check(main.UnsentKeptForTest is null, "and once it has, nothing's kept beside the save");
+        // A server that can't take a save that size: the game's told, once, and doesn't take the save for delivered.
+        main.Economy.Renown += 1;
+        main.Save();
+        var tooBig = link.Sent.OfType<SaveProgress>().Last();
+        link.Waiting.Add(tooBig); // given up on, and still counted as unsent till the game's told
+        main.TendUnsentForTest();
+        main.LinkRefusedForTest(tooBig);
+        link.Waiting.Clear();
+        main.TendUnsentForTest();
+        Check(main.UnsentKeptForTest is not null && hud.Heard("can't keep a save"), "a save the server can't take isn't taken for delivered, and the hero's told");
+        main.Economy.Renown -= 8;
+        main.AccountForTest(null);
+        main.Save();
+        Check(main.UnsentKeptForTest is null, "with no account again, nothing's owed the server");
+
         main.Economy.CouncilOf(town).Heroes.Remove(me);
         main.OwnSeatsForTest.Seats.Clear();
         main.UseLinkForTest(null);

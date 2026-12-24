@@ -14,6 +14,8 @@ public partial class Main
 {
     /// <summary>The mark of the save the server's known to hold, and of the one last written here.</summary>
     string _serverHas = UnsentBook.Mark(null), _localMark = "";
+    /// <summary>The mark of the save on this device as the server would hold it (without the city): what <see cref="_serverHas"/> is set beside.</summary>
+    string _localSent = "";
     bool _unsentKept, _saveOnItsWay;
     double _unsentTick;
     string? _resumeNote;
@@ -63,10 +65,11 @@ public partial class Main
     {
         if (_client is null) return;
         _localMark = UnsentBook.Mark(json);
+        _localSent = UnsentBook.Mark(_forServer ?? json);
         var held = _unshared.ToList();
         if (leaving || _client.Status != ClientStatus.Connected)
             held.AddRange(_client.Unsent.OfType<CityTrade>().Select(t => t.Action));
-        if (UnsentBook.Keep(SharedWorld, Choice.Account is not null, _serverHas, _localMark, held) is not { } keep)
+        if (UnsentBook.Keep(SharedWorld, Choice.Account is not null, _serverHas, _localMark, held, _localSent) is not { } keep)
         {
             DropUnsent();
             return;
@@ -98,7 +101,7 @@ public partial class Main
         if (_client.Status != ClientStatus.Connected) return;
         var waiting = _client.Unsent;
         if (_saveOnItsWay && _lastSent is not null && !waiting.Any(m => m is SaveProgress)) ServerHasSave(_lastSent);
-        if (_unsentKept && _unshared.Count == 0 && !waiting.Any(m => m is CityTrade) && (Choice.Account is null || _localMark == _serverHas)) DropUnsent();
+        if (_unsentKept && _unshared.Count == 0 && !waiting.Any(m => m is CityTrade) && (Choice.Account is null || _localSent == _serverHas)) DropUnsent();
     }
 
     /// <summary>Leaving, with the link shut: whatever it never sent is kept beside the last save.</summary>
@@ -113,4 +116,7 @@ public partial class Main
     public UnsentBook? UnsentKeptForTest => Godot.FileAccess.FileExists(UnsentPath) ? UnsentBook.FromJson(Godot.FileAccess.GetFileAsString(UnsentPath)) : null;
     public int HeldForServerForTest => _unshared.Count;
     public void TendUnsentForTest() => TendUnsent(1);
+    /// <summary>Plays as a logged-in character (or not), as far as saving goes.</summary>
+    public void AccountForTest(string? account) => Choice = Choice with { Account = account };
+    public void LinkRefusedForTest(Message m) => LinkRefused(m);
 }

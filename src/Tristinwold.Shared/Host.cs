@@ -28,6 +28,41 @@ public sealed class SharedWorldHost(
     readonly Dictionary<string, IClientSink> _sinks = new(StringComparer.OrdinalIgnoreCase);
     readonly Action<string> _log = log ?? (_ => { });
 
+    /// <summary>The time, for telling how often something's been logged (a test's own clock).</summary>
+    public Func<DateTime> Now { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>A player's logins over a session of their own that was still open: when the minute being counted began, how many were logged in it, how many went unlogged, and when the last was.</summary>
+    readonly Dictionary<string, (DateTime Since, int Told, int Quiet, DateTime Last)> _again = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The most logins over an open session that get a line each, in any one minute.</summary>
+    public const int MostAgainLines = 3;
+
+    /// <summary>
+    /// A login over a session that was still open is worth a line: now and then it's a game that crashed and came back.
+    /// But a game that's turned away straight after joining joins again a second later, and again, for as long as it's
+    /// left running, and a line a second buried the log (and grew it without end). The first few in a minute get their
+    /// line; after that it's one line a minute, saying how many there were.
+    /// </summary>
+    void LogJoinedAgain(string player)
+    {
+        var now = Now();
+        var (since, told, quiet, last) = _again.GetValueOrDefault(player);
+        if (told == 0 || now - last > TimeSpan.FromMinutes(1)) (since, told, quiet) = (now, 0, 0); // the first in a while: counted afresh
+        if (told < MostAgainLines)
+        {
+            _log($"{player} joined again: an older session was still open (closed or lost without a goodbye); ended, and the new login takes its place.");
+            _again[player] = (since, told + 1, quiet, now);
+            return;
+        }
+        quiet++;
+        if (now - since >= TimeSpan.FromMinutes(1))
+        {
+            _log($"{player} has joined again {quiet} more time{(quiet == 1 ? "" : "s")} in the last minute, each over a session of its own that was still open: its game keeps starting over. Look at that game (its link is being dropped straight after it joins); the server's fine.");
+            (since, quiet) = (now, 0);
+        }
+        _again[player] = (since, told, quiet, now);
+    }
+
     public ServerCore Core => core;
 
     /// <summary>
@@ -84,15 +119,13 @@ public sealed class SharedWorldHost(
                 return null;
             }
             var player = hello.Player.Trim();
-            if (stale is not null && stale != sink)
-            {
-                stale.Close();
-                _log($"{player}: an older session was still open (closed or lost without a goodbye); ended, and the new login takes its place.");
-            }
+            var again = stale is not null && stale != sink;
+            if (again) stale!.Close();
             _sinks[player] = sink;
             if (owner is not null) _accountOf[player] = owner;
             else _accountOf.Remove(player);
-            _log($"{player} joined.");
+            if (again) LogJoinedAgain(player); // one line, and not one a second from a game that keeps starting over
+            else _log($"{player} joined.");
             Deliver(outgoing);
             SaveIfDirty();
         }

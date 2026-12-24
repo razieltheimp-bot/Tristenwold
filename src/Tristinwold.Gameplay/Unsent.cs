@@ -22,6 +22,11 @@ public sealed class UnsentBook
     public string Base { get; set; } = "";
     /// <summary>The mark of the save on this device that these belong with.</summary>
     public string Local { get; set; } = "";
+    /// <summary>
+    /// The mark of that save as the server would hold it, where that isn't the save itself (the server's copy leaves the
+    /// city out). Empty in a note written before there was a difference: <see cref="Local"/> does for both then.
+    /// </summary>
+    public string Sent { get; set; } = "";
     /// <summary>What was done to the city and never reached the server, oldest first.</summary>
     public List<CityAction> Actions { get; set; } = [];
 
@@ -40,11 +45,12 @@ public sealed class UnsentBook
     }
 
     /// <summary>What's worth keeping beside a save just written, or null when the server has everything.</summary>
-    public static UnsentBook? Keep(string server, bool account, string serverHas, string local, IEnumerable<CityAction> actions)
+    /// <param name="sent">The mark of the save as the server would hold it, when that's not <paramref name="local"/>.</param>
+    public static UnsentBook? Keep(string server, bool account, string serverHas, string local, IEnumerable<CityAction> actions, string? sent = null)
     {
         var held = actions.Take(Most).ToList();
-        if (held.Count == 0 && !(account && local != serverHas)) return null;
-        return new UnsentBook { Server = server, Base = serverHas, Local = local, Actions = held };
+        if (held.Count == 0 && !(account && (sent ?? local) != serverHas)) return null;
+        return new UnsentBook { Server = server, Base = serverHas, Local = local, Sent = sent ?? "", Actions = held };
     }
 
     /// <summary>
@@ -58,6 +64,6 @@ public sealed class UnsentBook
         if (!account) return (false, kept.Actions.Take(Most).ToList());
         var theirs = Mark(serverSave);
         if (kept.Base != theirs) return (false, []);
-        return (theirs != kept.Local, kept.Actions.Take(Most).ToList());
+        return (theirs != (kept.Sent.Length > 0 ? kept.Sent : kept.Local), kept.Actions.Take(Most).ToList());
     }
 }

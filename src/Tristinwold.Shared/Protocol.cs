@@ -461,7 +461,28 @@ public static class Wire
     public static string Mismatch(int server, int game) => game > server
         ? $"This server is running an older version of Tristinwold than your game (the server is on {server}, your game on {game}). Whoever runs the server needs to update it, or join a server that's up to date."
         : $"Your game is older than this server (your game is on {game}, the server on {server}). Update the game: on Windows, start it again and let it update itself; on a phone or a Mac, download the new version.";
-    public const int MaxLineBytes = 4 * 1024 * 1024; // a big deviant world is still well under this
+    /// <summary>The most one message may be. A long-played character's save is the big one: see <see cref="BigMessagesFeature"/>.</summary>
+    public const int MaxLineBytes = 16 * 1024 * 1024;
+
+    /// <summary>What <see cref="MaxLineBytes"/> was before <see cref="BigMessagesFeature"/>: all a server without that flag takes.</summary>
+    public const int OldMaxLineBytes = 4 * 1024 * 1024;
+
+    /// <summary>The most one HTTP request to the gateway may be: a sync carries several messages.</summary>
+    public const int MaxBodyBytes = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// A server that takes messages up to <see cref="MaxLineBytes"/> (and requests up to <see cref="MaxBodyBytes"/>) says
+    /// so in its <see cref="Welcome"/>'s flags. One that doesn't stops at <see cref="OldMaxLineBytes"/>, and dropped
+    /// anything bigger without a word: a game whose save had outgrown that joined, was dropped, and joined again, once a
+    /// second, for good (Vann-Magus, December 2026). A game now never sends a server more than it takes.
+    /// </summary>
+    public const string BigMessagesFeature = "big1";
+
+    /// <summary>Room left under a limit for what's wrapped round a message on its way (a sync's own few fields).</summary>
+    public const int Headroom = 64 * 1024;
+
+    /// <summary>The most a game sends this server in one message, by its <see cref="Welcome"/>'s flags.</summary>
+    public static int MostFor(IReadOnlyList<string>? flags) => flags is not null && flags.Contains(BigMessagesFeature) ? MaxLineBytes : OldMaxLineBytes;
 
     public static JsonSerializerOptions Options { get; } = new(DeviantJson.Options) { WriteIndented = false };
 

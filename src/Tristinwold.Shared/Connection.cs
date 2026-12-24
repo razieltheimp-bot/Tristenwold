@@ -19,9 +19,12 @@ public sealed class LineConnection(Stream stream) : IDisposable
         return Wire.Decode(line);
     }
 
-    public async Task WriteAsync(Message message, CancellationToken ct)
+    public Task WriteAsync(Message message, CancellationToken ct) => WriteAsync(Wire.Encode(message), ct);
+
+    /// <summary>A message already encoded (its size was wanted first).</summary>
+    public async Task WriteAsync(string encoded, CancellationToken ct)
     {
-        var bytes = Encoding.UTF8.GetBytes(Wire.Encode(message) + "\n");
+        var bytes = Encoding.UTF8.GetBytes(encoded + "\n");
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -57,6 +60,13 @@ public interface IGameLink : IDisposable
     IReadOnlyList<Message> Unsent => [];
 
     /// <summary>
+    /// A message the link gave up on because this server can't take one that size (see <see cref="Wire.MostFor"/>): the
+    /// game is told, rather than the link sending it for ever. Until the game takes it here it still counts as
+    /// <see cref="Unsent"/>, so nothing takes it for delivered.
+    /// </summary>
+    bool TryTakeRefused(out Message message) { message = null!; return false; }
+
+    /// <summary>
     /// Whether the game is busy (another hero about, a fight on): an HTTPS link syncs quickly then and slowly
     /// otherwise, to spare the server's daily allowance of requests. A TCP link is always live and ignores it.
     /// </summary>
@@ -83,6 +93,11 @@ public sealed class GameClient : IGameLink
 {
     readonly ConcurrentQueue<Message> _inbox = new();
     readonly ConcurrentQueue<Message> _outbox = new();
+    readonly ConcurrentQueue<Message> _refused = new();
+    /// <summary>The most this server takes in one message: the old limit until its welcome says more.</summary>
+    volatile int _most = Wire.OldMaxLineBytes;
+    /// <summary>A connection has to have lasted this long before the next one is tried at once again.</summary>
+    public TimeSpan SteadyAfter { get; init; } = TimeSpan.FromSeconds(10);
     readonly CancellationTokenSource _cts = new();
     readonly Func<Hello> _hello;
     readonly string _host;
@@ -107,15 +122,18 @@ public sealed class GameClient : IGameLink
         if (Status != ClientStatus.Rejected) _outbox.Enqueue(message);
     }
 
-    public IReadOnlyList<Message> Unsent => [.. _outbox];
+    public IReadOnlyList<Message> Unsent => [.. _refused, .. _outbox];
 
     public bool TryReceive(out Message message) => _inbox.TryDequeue(out message!);
+
+    public bool TryTakeRefused(out Message message) => _refused.TryDequeue(out message!);
 
     async Task RunAsync(CancellationToken ct)
     {
         var delay = TimeSpan.FromSeconds(1);
         while (!ct.IsCancellationRequested)
         {
+            long welcomedAt = -1;
             try
             {
                 Status = ClientStatus.Connecting;
@@ -135,7 +153,12 @@ public sealed class GameClient : IGameLink
                         _inbox.Enqueue(message);
                         return; // a rejection won't fix itself by retrying
                     }
-                    if (message is Welcome) { Status = ClientStatus.Connected; delay = TimeSpan.FromSeconds(1); }
+                    if (message is Welcome w)
+                    {
+                        _most = Wire.MostFor(w.Flags);
+                        Status = ClientStatus.Connected;
+                        welcomedAt = Environment.TickCount64;
+                    }
                     _inbox.Enqueue(message);
                 }
                 linked.Cancel();
@@ -151,6 +174,10 @@ public sealed class GameClient : IGameLink
                 LastError = ex.Message;
             }
             Status = ClientStatus.Disconnected;
+            // Only a connection that held is tried again at once. One that's welcomed and dropped straight after (the
+            // server not liking what it was then sent, say) used to start the wait over each time, and so joined once a
+            // second for as long as the game ran; now each such try waits longer than the last, up to half a minute.
+            if (welcomedAt >= 0 && Environment.TickCount64 - welcomedAt >= SteadyAfter.TotalMilliseconds) delay = TimeSpan.FromSeconds(1);
             try { await Task.Delay(delay, ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
             delay = TimeSpan.FromSeconds(Math.Min(30, delay.TotalSeconds * 2));
         }
@@ -163,7 +190,14 @@ public sealed class GameClient : IGameLink
         {
             while (!ct.IsCancellationRequested)
             {
-                while (_outbox.TryDequeue(out var message)) await conn.WriteAsync(message, ct).ConfigureAwait(false);
+                while (_outbox.TryPeek(out var message))
+                {
+                    var line = Wire.Encode(message);
+                    // More than this server takes in one message: it would drop the connection on it, every time. The game's told instead.
+                    if (Encoding.UTF8.GetByteCount(line) > _most - Wire.Headroom) _refused.Enqueue(message);
+                    else await conn.WriteAsync(line, ct).ConfigureAwait(false);
+                    _outbox.TryDequeue(out _); // only this pump takes from it
+                }
                 await Task.Delay(20, ct).ConfigureAwait(false);
             }
         }

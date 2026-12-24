@@ -137,6 +137,11 @@ public sealed class CompanySave
     public HerbBook? Herbs { get; set; }
     /// <summary>Tristinwold's economy as this company has known it: its stock, prices, contracts, works and what it thinks of them.</summary>
     public CityEconomy? City { get; set; }
+    /// <summary>
+    /// What the Exchange thinks of this company, in a save that leaves <see cref="City"/> out (<see cref="ToServerJson"/>):
+    /// the one thing in the city that's the company's own on a shared world.
+    /// </summary>
+    public int? CityRenown { get; set; }
     /// <summary>Gardens, house, snares, treasure hunts and feats.</summary>
     public PursuitBook? Pursuits { get; set; }
     /// <summary>Where the hero stood, so the next session starts there.</summary>
@@ -191,6 +196,41 @@ public sealed class CompanySave
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+    static readonly JsonSerializerOptions Compact = new(Options) { WriteIndented = false };
+
+    /// <summary>
+    /// The save as a shared world's server is given it to keep: without the city, and without the indenting. The city
+    /// there is the server's own, sent to the game whole when it joins, so the copy in the save was never read back; it
+    /// was most of the save all the same, and with the indenting made a long-played character's save too large for the
+    /// server to take at all. Only <see cref="CityRenown"/> is kept of it. The save on the device stays whole.
+    /// </summary>
+    public string ToServerJson()
+    {
+        var city = City;
+        try
+        {
+            (City, CityRenown) = (null, city?.Renown);
+            return JsonSerializer.Serialize(this, Compact);
+        }
+        finally
+        {
+            (City, CityRenown) = (city, null);
+        }
+    }
+
+    /// <summary>What takes the room in a save: its biggest parts, largest first, for a line in the log ("city 1.4 MB, quests 0.3 MB").</summary>
+    public static string Sizes(string json, int top = 5)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return "";
+            return string.Join(", ", doc.RootElement.EnumerateObject().Select(p => (p.Name, Size: p.Value.GetRawText().Length))
+                .OrderByDescending(p => p.Size).Take(top).Select(p => $"{p.Name} {p.Size / 1048576.0:0.00} MB"));
+        }
+        catch (JsonException) { return ""; }
+    }
 
     public static CompanySave FromJson(string json) => JsonSerializer.Deserialize<CompanySave>(Tristinwold.Deviant.SaveUpgrade.Upgrade(json), Options) ?? new CompanySave();
 }
